@@ -40,10 +40,14 @@ pub(crate) use batch_store::{
 };
 #[cfg(test)]
 pub(crate) use dc_chain::{build_dc_chain, BuiltDc};
+pub(crate) use dc_chain::{election_key, share_layout};
 #[cfg(test)]
 pub(crate) use proving::load_chain_inputs;
 pub(crate) use proving::{prove_batch, ProveBatchRequest};
-pub(crate) use slot_plan::{random_alpha_v, PlannedSlot, SlotNullifierKey};
+pub(crate) use slot_plan::{
+    canonical_base, decode_round_id, load_planned_slots, random_alpha_v, PlannedSlot,
+    SlotNullifierKey,
+};
 
 /// One bundle's proxy batch as round planning reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
