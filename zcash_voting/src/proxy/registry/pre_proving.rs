@@ -3,10 +3,7 @@
 
 use zcash_vote_delegate::{DelegateStatus, ProxyDelegateEntry, VerifiedWalletList};
 
-use super::{
-    listing::listing, DelegateEntryError, ProvenDelegateEntry, ProvenRecord, ProvenValue,
-    RegistryProofRequest,
-};
+use super::{listing::listing, ProvenRecord, ProvenValue, RegistryProofRequest};
 use crate::wire::{
     DelegateCheck, ProxyAllocationRequest, ProxyDelegateChoice, ProxyDelegateListing,
 };
@@ -71,20 +68,19 @@ pub fn check_delegates(
                 .iter()
                 .find(|record| record.request.delegate_index == choice.delegate_index)
                 .map_or(&ProvenValue::Unavailable, |record| &record.value);
-            let (check, entry) = match ProvenDelegateEntry::from_proof(choice.delegate_index, proof)
-            {
-                Ok(Some(entry)) => (verdict(choice, entry.entry()), Some(entry)),
-                Ok(None) => (DelegateCheck::NotFound, None),
-                Err(
-                    DelegateEntryError::Unavailable
-                    | DelegateEntryError::Undecodable(_)
-                    | DelegateEntryError::WrongIndex { .. },
-                ) => (DelegateCheck::CannotVerify, None),
+            let (check, entry) = match proof {
+                ProvenValue::Present(bytes) => match ProxyDelegateEntry::decode(bytes) {
+                    Ok(entry) if entry.index == choice.delegate_index => {
+                        (verdict(choice, &entry), Some(entry))
+                    }
+                    _ => (DelegateCheck::CannotVerify, None),
+                },
+                ProvenValue::Absent => (DelegateCheck::NotFound, None),
+                ProvenValue::Unavailable => (DelegateCheck::CannotVerify, None),
             };
             ConfirmedDelegate {
                 check,
-                listing: entry
-                    .map(|entry| listing(entry.entry(), wallet_list, context.first_new_index)),
+                listing: entry.map(|entry| listing(&entry, wallet_list, context.first_new_index)),
             }
         })
         .collect()

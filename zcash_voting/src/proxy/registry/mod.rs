@@ -26,8 +26,7 @@ use thiserror::Error;
 
 pub use pre_proving::{check_delegates, confirm_proof_requests, ConfirmContext, ConfirmedDelegate};
 pub use proofs::{
-    DelegateEntryError, ProvenDelegateEntry, ProvenRecord, ProvenValue, RegistryProofRequest,
-    MAX_REGISTRY_ENTRY_BYTES, REGISTRY_PROOF_STORE,
+    ProvenRecord, ProvenValue, RegistryProofRequest, MAX_REGISTRY_ENTRY_BYTES, REGISTRY_PROOF_STORE,
 };
 pub use registry_cache::{
     parse_registry_page, registry_page_path, ChainReadError, RegistryCache, RegistryPage,
