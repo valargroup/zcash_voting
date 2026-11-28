@@ -26,7 +26,6 @@ mod chain_errors;
 mod dc_secrets;
 mod delegate_address;
 mod delegate_entry;
-mod digest_encoding;
 mod handle;
 mod lookalike;
 mod marker;
@@ -35,7 +34,7 @@ mod wallet_list;
 mod zip215;
 
 pub use batch_sighash::{
-    proxy_batch_digest, proxy_batch_sighash, ProxyDelegationActionFields,
+    proxy_batch_digest, proxy_batch_sighash, DigestError, ProxyDelegationActionFields,
     ProxyDelegationBatchFields, PROXY_DELEGATION_BATCH_SIGHASH_DOMAIN,
 };
 pub use chain_errors::{ProxyChainError, VOTE_CODESPACE};
@@ -45,8 +44,6 @@ pub use delegate_address::{
     DELEGATE_ADDRESS_HRP,
 };
 pub use delegate_entry::{DelegateStatus, EntryDecodeError, ProxyDelegateEntry};
-pub use digest_encoding::DigestError;
-use digest_encoding::DigestPreimage;
 pub use handle::{is_canonical_handle, is_canonical_proof_id, normalize_handle};
 pub use lookalike::{are_lookalikes, fold_handle};
 pub use marker::{DelegateMarker, MarkerError, MARKER_PREFIX, MARKER_VERSION};
