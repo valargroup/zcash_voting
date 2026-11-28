@@ -142,6 +142,33 @@ fn the_cache_finds_entries_by_index_address_and_fingerprint() {
     );
 }
 
+/// Regression: an address that retired and registered again resolves to its
+/// live entry, not the retired one with the lower index.
+#[test]
+fn an_address_lookup_prefers_the_live_entry() {
+    let mut cache = RegistryCache::new(CHAIN_ID);
+    cache.insert_page(RegistryPage {
+        entries: vec![
+            with_status(entry(5, "alice"), DelegateStatus::Retired),
+            ProxyDelegateEntry {
+                address: address(5),
+                ..entry(9, "alice_new")
+            },
+        ],
+        next_start_after: None,
+    });
+    assert_eq!(
+        cache.entry_with_address(&address(5)).map(|e| e.index),
+        Some(9)
+    );
+    assert_eq!(
+        cache
+            .entry_with_fingerprint(&address(5).fingerprint())
+            .map(|e| e.index),
+        Some(9)
+    );
+}
+
 /// A handle names its live entries: a retired entry no longer holds it.
 #[test]
 fn the_cache_finds_a_handle_s_live_entries() {

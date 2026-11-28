@@ -155,22 +155,35 @@ impl RegistryCache {
         self.entries.get(&index)
     }
 
-    /// The first cached entry by index with `address`. An address has at
-    /// most one live entry, but its retired entries keep it too.
+    /// The cached entry for `address`: its live entry, or else its newest
+    /// retired one. An address has at most one live entry, but a delegate
+    /// who retires can register the same address again under a new index.
     pub fn entry_with_address(&self, address: &DelegateAddress) -> Option<&ProxyDelegateEntry> {
-        self.entries
-            .values()
-            .find(|entry| entry.address == *address)
+        self.preferred_entry(|entry| entry.address == *address)
     }
 
-    /// The first cached entry by index whose address has `fingerprint`.
+    /// The cached entry whose address has `fingerprint`, preferring a live
+    /// entry as [`Self::entry_with_address`] does.
     pub fn entry_with_fingerprint(
         &self,
         fingerprint: &DelegateFingerprint,
     ) -> Option<&ProxyDelegateEntry> {
-        self.entries
-            .values()
-            .find(|entry| entry.address.fingerprint() == *fingerprint)
+        self.preferred_entry(|entry| entry.address.fingerprint() == *fingerprint)
+    }
+
+    /// The live entry matching `matches`, or else the highest-index match.
+    fn preferred_entry(
+        &self,
+        matches: impl Fn(&ProxyDelegateEntry) -> bool,
+    ) -> Option<&ProxyDelegateEntry> {
+        let mut newest = None;
+        for entry in self.entries.values().rev().filter(|entry| matches(entry)) {
+            if entry.status != DelegateStatus::Retired {
+                return Some(entry);
+            }
+            newest.get_or_insert(entry);
+        }
+        newest
     }
 
     /// The cached live entries with the canonical `handle`, in index order.
