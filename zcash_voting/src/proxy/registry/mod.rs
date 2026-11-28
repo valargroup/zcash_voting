@@ -2,7 +2,7 @@
 //! It is transport-agnostic. The host fetches bytes and runs the
 //! participation reader's proofs. In the order a round uses them:
 //!
-//! 1. [`proxy_service_urls`] reads the dynamic config's URL lists.
+//! 1. [`proxy_service_urls`] reads the dynamic config's URL list.
 //! 2. [`parse_registry_page`] fills a [`RegistryCache`].
 //! 3. [`resolve_wallet_list`] verifies the wallet's signed list.
 //! 4. A [`RegistryView`] browses, searches handles and answers a paste or

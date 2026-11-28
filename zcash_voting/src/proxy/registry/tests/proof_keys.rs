@@ -21,11 +21,11 @@ fn an_entry_request_round_trips_through_its_store_key() {
 
 #[test]
 fn keys_the_reader_never_proves_are_refused() {
-    let mut used_key_prefix = delegate_entry_store_key(1);
-    used_key_prefix[1] = 0x02;
+    let mut address_key_prefix = delegate_entry_store_key(1);
+    address_key_prefix[1] = 0x02;
     for key in [
         delegate_entry_store_key(0).to_vec(),
-        used_key_prefix.to_vec(),
+        address_key_prefix.to_vec(),
         [delegate_entry_store_key(1).as_slice(), &[0]].concat(),
     ] {
         assert_eq!(
