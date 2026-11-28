@@ -1,4 +1,4 @@
-//! The documents a wallet fetches: the config extension's URL lists, and the
+//! The documents a wallet fetches: the config extension's URL list, and the
 //! wallet list under its pinned keys and the newest-version rule.
 
 use ed25519_dalek::SigningKey;
@@ -12,10 +12,10 @@ use crate::proxy::registry::{
     proxy_service_urls, resolve_wallet_list, ProxyServiceUrls, RegistryError, WalletListUpdate,
 };
 
-/// The URL lists are read as published; an unknown member is ignored, and an
-/// absent list is empty.
+/// The URL list is read as published, an unknown member is ignored, and an
+/// absent extension is `None`.
 #[test]
-fn the_config_extension_gives_its_url_lists() {
+fn the_config_extension_gives_its_url_list() {
     let document = json!({
         "config_version": 1,
         "extensions": { "proxy_delegation_v1": {
@@ -26,7 +26,6 @@ fn the_config_extension_gives_its_url_lists() {
     assert_eq!(
         proxy_service_urls(document.to_string().as_bytes()),
         Ok(Some(ProxyServiceUrls {
-            verifier_api_urls: Vec::new(),
             proof_rpc_urls: vec!["https://rpc-a".to_owned(), "https://rpc-b".to_owned()],
         }))
     );

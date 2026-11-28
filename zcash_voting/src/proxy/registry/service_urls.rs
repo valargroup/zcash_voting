@@ -1,26 +1,24 @@
 //! The dynamic config's `extensions.proxy_delegation_v1` (contract §12.1).
-//! The URL lists are unsigned because everything fetched from them
-//! authenticates itself or is display data.
+//! The URL list is unsigned because every proof fetched from it
+//! authenticates itself.
 
 use serde::{Deserialize, Serialize};
 
 use super::RegistryError;
 
-/// The URL lists of `extensions.proxy_delegation_v1`. An absent list reads
+/// The URL list of `extensions.proxy_delegation_v1`. An absent list reads
 /// as empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProxyServiceUrls {
-    /// The verifier API the delegate app registers through.
-    pub verifier_api_urls: Vec<String>,
     /// RPC hosts that serve the participation reader's proofs, tried in turn.
     pub proof_rpc_urls: Vec<String>,
 }
 
-/// Reads the URL lists from one dynamic config document, or `None` without
-/// `extensions.proxy_delegation_v1`. Other members are ignored so older
-/// configs stay readable. An absent list reads as empty, and config CI checks
-/// list shapes. Fails with [`RegistryError::InvalidInput`] when the document
+/// Reads the URL list from one dynamic config document, or `None` without
+/// `extensions.proxy_delegation_v1`. Other members are ignored, as the
+/// contract has wallets do. An absent list reads as empty, and config CI
+/// checks its shape. Fails with [`RegistryError::InvalidInput`] when the document
 /// does not parse.
 pub fn proxy_service_urls(
     dynamic_config_bytes: &[u8],

@@ -6,8 +6,8 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{json, Value};
 use zcash_vote_delegate::{
-    DelegateKey, DelegateSigningKey, DelegateStatus, IdentityProvider, PinnedListKey,
-    ProxyDelegateEntry, VerifiedWalletList, WalletList, WalletListRow,
+    DelegateAddress, DelegateStatus, PinnedListKey, ProxyDelegateEntry, VerifiedWalletList,
+    WalletList, WalletListRow,
 };
 
 use crate::proxy::registry::{
@@ -26,17 +26,16 @@ pub(super) const WALLET_ID: &str = "vizor";
 /// The `key_id` the wallet pins.
 pub(super) const PINNED_KEY_ID: &str = "valargroup";
 
-/// Delegate key number `seed`.
-pub(super) fn dk(seed: u8) -> DelegateKey {
-    DelegateSigningKey::from_secret_seed([seed; 32]).delegate_key()
+/// Delegate address number `seed`.
+pub(super) fn address(seed: u8) -> DelegateAddress {
+    DelegateAddress::from_bytes([seed; 20])
 }
 
-/// The active X entry `index` of `handle`, with key number `index`.
+/// The active entry `index` of `handle`, with address number `index`.
 pub(super) fn entry(index: u32, handle: &str) -> ProxyDelegateEntry {
     ProxyDelegateEntry {
         index,
-        dk: dk(index as u8),
-        provider: IdentityProvider::X,
+        address: address(index as u8),
         handle: handle.to_owned(),
         proof_id: format!("17900000000000000{index:02}"),
         status: DelegateStatus::Active,
@@ -97,9 +96,8 @@ pub(super) fn pin() -> WalletListPin {
 pub(super) fn row(entry: &ProxyDelegateEntry) -> WalletListRow {
     WalletListRow {
         index: entry.index,
-        provider: entry.provider.code(),
         handle: entry.handle.clone(),
-        dk: entry.dk.encode(),
+        address: entry.address.encode(),
         name: format!("Delegate {}", entry.index),
     }
 }
@@ -132,9 +130,8 @@ pub(super) fn list_document(list: &WalletList, signer: &SigningKey, key_id: &str
         .map(|row| {
             json!({
                 "index": row.index,
-                "provider": row.provider,
                 "handle": row.handle,
-                "dk": row.dk,
+                "address": row.address,
                 "name": row.name,
             })
         })

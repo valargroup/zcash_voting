@@ -3,17 +3,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::ProxyDelegateProvider;
-
-/// A delegate key as people compare it: its `zvdk1…` string and fingerprint.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct DelegateKeyInfo {
-    /// The key's canonical lower-case bech32m string, `zvdk1…`.
-    pub dk: String,
-    /// The key's fingerprint, grouped as `xxxx-xxxx-xxxx-xxxx`.
-    pub fingerprint: String,
-}
-
 /// The answer to a paste or scan (contract §11.10).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -25,7 +14,7 @@ pub enum DelegateLookup {
     },
     /// The text names no delegate in the registry cache.
     NotFound,
-    /// The text is not a marker post, a key, an index or a fingerprint.
+    /// The text is not a marker post, an address, an index or a fingerprint.
     Unrecognized,
 }
 
@@ -37,7 +26,7 @@ pub enum DelegateEntryStatus {
     Active,
     /// Coordinators suspended the entry, so it cannot ballot or retire.
     Suspended,
-    /// The entry is retired for good, by its own key or by coordinators.
+    /// The entry is retired for good, by its own address or by coordinators.
     Retired,
 }
 
@@ -47,15 +36,15 @@ pub enum DelegateEntryStatus {
 pub struct ProxyDelegateListing {
     /// The registry index.
     pub index: u32,
-    /// The provider of the entry's account.
-    pub provider: ProxyDelegateProvider,
-    /// The entry's handle, without `@`.
+    /// The entry's X handle, without `@`.
     pub handle: String,
-    /// The entry's key. A choice of this delegate carries the index,
-    /// provider, handle and key shown here.
-    pub key: DelegateKeyInfo,
+    /// The entry's address, `sv1…`. A choice of this delegate carries the
+    /// index, handle and address shown here.
+    pub address: String,
+    /// The address's fingerprint, grouped as `xxxx-xxxx-xxxx-xxxx`.
+    pub fingerprint: String,
     /// A label: the wallet's list has a row for this index with the entry's
-    /// key, provider and handle, and the entry is active.
+    /// handle and address, and the entry is active.
     pub reviewed: bool,
     /// The name in the wallet list's row for this index, if it has one.
     pub display_name: Option<String>,
@@ -86,8 +75,7 @@ pub struct ProxyDelegateBrowse {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DelegateCheck {
-    /// The proven entry is active and holds the choice's key, provider and
-    /// handle.
+    /// The proven entry is active and holds the choice's handle and address.
     Ok,
     /// Coordinators suspended the entry.
     Suspended,
@@ -95,8 +83,8 @@ pub enum DelegateCheck {
     Retired,
     /// The chain has no entry with this index.
     NotFound,
-    /// The proven entry's key, provider or handle is not the choice's, so it
-    /// is not the delegate the delegator picked.
+    /// The proven entry's address or handle is not the choice's, so it is
+    /// not the delegate the delegator picked.
     Mismatch,
     /// The entry could not be proven. Retry later.
     CannotVerify,

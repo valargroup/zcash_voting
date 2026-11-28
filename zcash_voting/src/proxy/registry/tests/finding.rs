@@ -1,30 +1,18 @@
 //! Finding a delegate (contract §11.10): browse the wallet list, exact handle
 //! search over the cached registry, and paste or scan.
 
-use zcash_vote_delegate::{DelegateStatus, IdentityProvider, ProxyDelegateEntry};
+use zcash_vote_delegate::DelegateStatus;
 
-use super::fixtures::{cache, dk, entry, row, verified, wallet_list, with_status};
+use super::fixtures::{address, cache, entry, row, verified, wallet_list, with_status};
 use crate::{
     proxy::registry::{RegistryCache, RegistryView, VerifiedWalletList},
-    wire::{
-        DelegateEntryStatus, DelegateKeyInfo, DelegateLookup, ProxyDelegateListing,
-        ProxyDelegateProvider,
-    },
+    wire::{DelegateEntryStatus, DelegateLookup, ProxyDelegateListing},
 };
-
-/// Entry 23 `bob` on GitHub.
-fn github_bob() -> ProxyDelegateEntry {
-    ProxyDelegateEntry {
-        provider: IdentityProvider::GitHub,
-        proof_id: "aa5a315d61ae9438".to_owned(),
-        ..entry(23, "bob")
-    }
-}
 
 /// The registry the wallet cached:
 ///
-/// - 17 `alice` on X;
-/// - 19 `bob` on X and 23 `bob` on GitHub, new this round;
+/// - 17 `alice`;
+/// - 19 `bob`, and 23 `bob_dev`, new this round;
 /// - 31 `carol`, suspended;
 /// - 40 `dave`, retired, and 41 `dave`, his new entry;
 /// - 50 `alicee` and 52 `zcash`, which the wallet's list does not name.
@@ -32,7 +20,7 @@ fn registry() -> RegistryCache {
     cache(vec![
         entry(17, "alice"),
         entry(19, "bob"),
-        github_bob(),
+        entry(23, "bob_dev"),
         with_status(entry(31, "carol"), DelegateStatus::Suspended),
         with_status(entry(40, "dave"), DelegateStatus::Retired),
         entry(41, "dave"),
@@ -42,16 +30,16 @@ fn registry() -> RegistryCache {
 }
 
 /// The wallet's list: rows for 17, 23, 31 and 40, a row for 19 that reviewed
-/// another key, and a row for 60, which the cache lacks.
+/// another address, and a row for 60, which the cache lacks.
 fn list() -> VerifiedWalletList {
-    let mut stale_key = row(&entry(19, "bob"));
-    stale_key.dk = dk(119).encode();
+    let mut stale_address = row(&entry(19, "bob"));
+    stale_address.address = address(119).encode();
     verified(&wallet_list(
         3,
         vec![
             row(&entry(17, "alice")),
-            stale_key,
-            row(&github_bob()),
+            stale_address,
+            row(&entry(23, "bob_dev")),
             row(&entry(31, "carol")),
             row(&entry(40, "dave")),
             row(&entry(60, "erin")),
@@ -74,12 +62,9 @@ fn view<'a>(registry: &'a RegistryCache, list: Option<&'a VerifiedWalletList>) -
 fn alice() -> ProxyDelegateListing {
     ProxyDelegateListing {
         index: 17,
-        provider: ProxyDelegateProvider::X,
         handle: "alice".to_owned(),
-        key: DelegateKeyInfo {
-            dk: dk(17).encode(),
-            fingerprint: dk(17).fingerprint().to_string(),
-        },
+        address: address(17).encode(),
+        fingerprint: address(17).fingerprint().to_string(),
         reviewed: true,
         display_name: Some("Delegate 17".to_owned()),
         new_this_round: false,
@@ -97,8 +82,8 @@ fn found(lookup: DelegateLookup) -> ProxyDelegateListing {
 }
 
 /// Browse shows, in list order, each row the cache holds an entry for,
-/// with the row's name. Only an active entry with the row's key, provider
-/// and handle is reviewed.
+/// with the row's name. Only an active entry with the row's handle and
+/// address is reviewed.
 #[test]
 fn browse_shows_the_list_rows_the_cache_holds_with_their_reviewed_status() {
     let (registry, list) = (registry(), list());
@@ -164,17 +149,17 @@ fn a_lookalike_of_a_list_handle_or_reserved_name_is_flagged() {
     assert_eq!(view.search("dave")[0].lookalike_of.as_deref(), Some("dave"));
 }
 
-/// A paste is answered from the cache alone: a key, marker or fingerprint, in
-/// either case and grouped or not, finds the entry with that key, an index
-/// its entry, and what the cache lacks is not found.
+/// A paste is answered from the cache alone: an address, marker or
+/// fingerprint, in either case and grouped or not, finds the entry with that
+/// address, an index its entry, and what the cache lacks is not found.
 #[test]
 fn a_paste_finds_the_cached_entry_it_names() {
     let (registry, list) = (registry(), list());
     let view = view(&registry, Some(&list));
-    let fingerprint = dk(17).fingerprint().to_string();
+    let fingerprint = address(17).fingerprint().to_string();
     for text in [
-        dk(17).encode(),
-        format!("  zcash-vote-delegate v1 {}\n", dk(17)),
+        address(17).encode(),
+        format!("  zcash-vote-delegate v1 {}\n", address(17)),
         fingerprint.clone(),
         fingerprint.replace('-', "").to_uppercase(),
         "17".to_owned(),
@@ -186,6 +171,6 @@ fn a_paste_finds_the_cached_entry_it_names() {
         found(view.lookup("40")).status,
         DelegateEntryStatus::Retired
     );
-    assert_eq!(view.lookup(&dk(99).encode()), DelegateLookup::NotFound);
+    assert_eq!(view.lookup(&address(99).encode()), DelegateLookup::NotFound);
     assert_eq!(view.lookup("alice"), DelegateLookup::Unrecognized);
 }

@@ -56,7 +56,6 @@ pub fn delegate_ballot_store_key(vote_round_id: &[u8; 32], delegate_index: u32) 
 
 /// Key of delegate `d`'s pool share count in a round:
 /// `0x0B round(32) u32be(0) u32be(d)`. Its value is a `u64`, absent reads as 0.
-/// Unproven, read by a delegate's dashboard.
 pub fn pool_share_count_store_key(vote_round_id: &[u8; 32], delegate_index: u32) -> [u8; 41] {
     let mut key = [0u8; 41];
     key[0] = SHARE_COUNT_PREFIX;

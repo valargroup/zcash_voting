@@ -115,10 +115,3 @@ tower-service = "0.3"
 name = "pir_smoke"
 path = "examples/pir_smoke.rs"
 test = false
-
-# Dev-only reader of a dev stack round, run by the delegate verifier's
-# scripts/devstack/test.sh. Its argument parsing has a unit test.
-[[example]]
-name = "wallet_check"
-path = "examples/wallet_check.rs"
-test = true

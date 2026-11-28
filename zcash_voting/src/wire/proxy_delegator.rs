@@ -4,26 +4,22 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::ProxyDelegateProvider;
-
 /// One delegate the delegator chose and its share of the round's weight.
 ///
-/// `provider`, `handle` and `dk` are the listing's the delegator picked. An
-/// entry keeps all three for life, so the pre-proving check requires the
-/// proven entry at `delegate_index` to hold exactly them, and a lying or
-/// stale registry cache cannot redirect the delegation.
+/// `handle` and `address` are the listing's the delegator picked. An entry
+/// keeps both for life, so the pre-proving check requires the proven entry at
+/// `delegate_index` to hold exactly them, and a lying or stale registry cache
+/// cannot redirect the delegation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ProxyDelegateChoice {
     /// The delegate's registry index, at least 1.
     pub delegate_index: u32,
     /// The delegate's share of the round's weight, in basis points.
     pub percent_bps: u16,
-    /// The provider of the delegate's account.
-    pub provider: ProxyDelegateProvider,
-    /// The delegate's canonical handle, without `@`.
+    /// The delegate's canonical X handle, without `@`.
     pub handle: String,
-    /// The delegate's key, `zvdk1…`.
-    pub dk: String,
+    /// The delegate's address, `sv1…`.
+    pub address: String,
 }
 
 /// A delegator's request for one round. The delegator votes the weight the

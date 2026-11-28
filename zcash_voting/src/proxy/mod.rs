@@ -6,7 +6,6 @@
 //! lists and checks each chosen delegate's proven entry. No existing flow
 //! calls into this module yet.
 
-pub mod delegate;
 pub mod registry;
 
-pub use zcash_vote_delegate::DelegateKey;
+pub use zcash_vote_delegate::DelegateAddress;

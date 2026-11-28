@@ -86,12 +86,8 @@ mod proxy_delegator;
 mod proxy_registry;
 pub use proxy_delegator::{ProxyAllocationRequest, ProxyDelegateChoice};
 pub use proxy_registry::{
-    DelegateCheck, DelegateEntryStatus, DelegateKeyInfo, DelegateLookup, ProxyDelegateBrowse,
-    ProxyDelegateListing,
+    DelegateCheck, DelegateEntryStatus, DelegateLookup, ProxyDelegateBrowse, ProxyDelegateListing,
 };
-
-mod proxy_delegate;
-pub use proxy_delegate::ProxyDelegateProvider;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DelegationSubmissionWire {

@@ -2,20 +2,17 @@
 //! chosen entries, and each choice gets the first verdict that applies, with
 //! a confirm listing from the proven entry.
 
-use zcash_vote_delegate::{DelegateStatus, IdentityProvider, ProxyDelegateEntry};
+use zcash_vote_delegate::{DelegateStatus, ProxyDelegateEntry};
 
 use super::fixtures::{
-    dk, entry, entry_proof, proven, row, verified, wallet_list, with_status, ROUND_ID,
+    address, entry, entry_proof, proven, row, verified, wallet_list, with_status, ROUND_ID,
 };
 use crate::{
     proxy::registry::{
         check_delegates, confirm_proof_requests, ConfirmContext, ProvenRecord, ProvenValue,
         RegistryProofRequest,
     },
-    wire::{
-        DelegateCheck, DelegateEntryStatus, ProxyAllocationRequest, ProxyDelegateChoice,
-        ProxyDelegateProvider,
-    },
+    wire::{DelegateCheck, DelegateEntryStatus, ProxyAllocationRequest, ProxyDelegateChoice},
 };
 
 /// The choice a delegator makes from a listing of `picked`.
@@ -23,12 +20,8 @@ fn choice(picked: &ProxyDelegateEntry) -> ProxyDelegateChoice {
     ProxyDelegateChoice {
         delegate_index: picked.index,
         percent_bps: 1_000,
-        provider: match picked.provider {
-            IdentityProvider::X => ProxyDelegateProvider::X,
-            IdentityProvider::GitHub => ProxyDelegateProvider::GitHub,
-        },
         handle: picked.handle.clone(),
-        dk: picked.dk.encode(),
+        address: picked.address.encode(),
     }
 }
 
@@ -121,20 +114,15 @@ fn only_a_proven_active_entry_is_ok() {
     );
 }
 
-/// The proven entry must hold the key, provider and handle the delegator
-/// picked, so a registry cache cannot pass another delegate's entry off under
-/// a chosen index.
+/// The proven entry must hold the address and handle the delegator picked,
+/// so a registry cache cannot pass another delegate's entry off under a
+/// chosen index.
 #[test]
-fn a_proven_entry_with_another_key_provider_or_handle_is_a_mismatch() {
+fn a_proven_entry_with_another_address_or_handle_is_a_mismatch() {
     let alice = entry(17, "alice");
     for other in [
         ProxyDelegateEntry {
-            dk: dk(99),
-            ..alice.clone()
-        },
-        ProxyDelegateEntry {
-            provider: IdentityProvider::GitHub,
-            proof_id: "aa5a315d".to_owned(),
+            address: address(99),
             ..alice.clone()
         },
         ProxyDelegateEntry {
@@ -150,7 +138,7 @@ fn a_proven_entry_with_another_key_provider_or_handle_is_a_mismatch() {
     }
 }
 
-/// The confirm listing shows the proven entry's handle, key and status, with
+/// The confirm listing shows the proven entry's handle, address and status, with
 /// its reviewed status recomputed from them, and none without a proven
 /// entry.
 #[test]
@@ -167,7 +155,7 @@ fn the_confirm_listing_comes_from_the_proven_entry() {
     // The chain's entry 18 is not the delegate the list reviewed.
     let other = with_status(
         ProxyDelegateEntry {
-            dk: dk(99),
+            address: address(99),
             ..entry(18, "mallory")
         },
         DelegateStatus::Suspended,
@@ -182,13 +170,13 @@ fn the_confirm_listing_comes_from_the_proven_entry() {
     let alice = confirmed[0].listing.as_ref().unwrap();
     assert_eq!(confirmed[0].check, DelegateCheck::Ok);
     assert_eq!(alice.handle, "alice");
-    assert_eq!(alice.key.dk, dk(17).encode());
+    assert_eq!(alice.address, address(17).encode());
     assert!(alice.reviewed && !alice.new_this_round);
 
     let mallory = confirmed[1].listing.as_ref().unwrap();
     assert_eq!(confirmed[1].check, DelegateCheck::Mismatch);
     assert_eq!(mallory.handle, "mallory");
-    assert_eq!(mallory.key.fingerprint, dk(99).fingerprint().to_string());
+    assert_eq!(mallory.fingerprint, address(99).fingerprint().to_string());
     assert_eq!(mallory.status, DelegateEntryStatus::Suspended);
     assert!(!mallory.reviewed && mallory.new_this_round);
 

@@ -5,12 +5,12 @@
 use std::collections::BTreeMap;
 
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
+use thiserror::Error;
 use zcash_vote_delegate::{
-    DelegateFingerprint, DelegateKey, DelegateStatus, IdentityProvider, ProxyDelegateEntry,
+    DelegateAddress, DelegateFingerprint, DelegateStatus, ProxyDelegateEntry,
 };
 
-use super::{base64_array, base64_bytes};
-use crate::proxy::delegate::ChainReadError;
+use super::base64_bytes;
 
 /// The page size hosts ask for, and the largest `limit` the chain accepts.
 pub const REGISTRY_PAGE_LIMIT: u32 = 1_000;
@@ -18,6 +18,23 @@ pub const REGISTRY_PAGE_LIMIT: u32 = 1_000;
 /// The registry page of entries above `start_after`.
 pub fn registry_page_path(start_after: u32) -> String {
     format!("/shielded-vote/v1/delegates?start_after={start_after}&limit={REGISTRY_PAGE_LIMIT}")
+}
+
+/// An answer from the vote chain that cannot be used.
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum ChainReadError {
+    /// The chain answered with an unexpected HTTP status.
+    #[error("the vote chain answered HTTP {status}")]
+    Unavailable {
+        /// The HTTP status.
+        status: u16,
+    },
+    /// The answer is not in the shape the contract gives it.
+    #[error("malformed vote chain answer: {message}")]
+    Malformed {
+        /// The first problem found.
+        message: String,
+    },
 }
 
 /// One page of the registry.
@@ -138,23 +155,26 @@ impl RegistryCache {
         self.entries.get(&index)
     }
 
-    /// The first cached entry by index whose key is `dk`.
-    pub fn entry_with_key(&self, dk: &DelegateKey) -> Option<&ProxyDelegateEntry> {
-        self.entries.values().find(|entry| entry.dk == *dk)
+    /// The first cached entry by index with `address`. An address has at
+    /// most one live entry, but its retired entries keep it too.
+    pub fn entry_with_address(&self, address: &DelegateAddress) -> Option<&ProxyDelegateEntry> {
+        self.entries
+            .values()
+            .find(|entry| entry.address == *address)
     }
 
-    /// The first cached entry by index whose key has `fingerprint`.
+    /// The first cached entry by index whose address has `fingerprint`.
     pub fn entry_with_fingerprint(
         &self,
         fingerprint: &DelegateFingerprint,
     ) -> Option<&ProxyDelegateEntry> {
         self.entries
             .values()
-            .find(|entry| entry.dk.fingerprint() == *fingerprint)
+            .find(|entry| entry.address.fingerprint() == *fingerprint)
     }
 
     /// The cached live entries with the canonical `handle`, in index order.
-    /// The chain keeps at most one per provider.
+    /// The chain keeps at most one.
     pub fn live_entries_with_handle<'a>(
         &'a self,
         handle: &'a str,
@@ -216,15 +236,13 @@ struct PageWire {
     next_start_after: u32,
 }
 
-/// One `ProxyDelegateEntry`, with bytes in standard base64.
+/// One `ProxyDelegateEntry`, with the address as its `sv1…` string.
 #[derive(Deserialize)]
 struct EntryWire {
     #[serde(default)]
     index: u32,
     #[serde(default)]
-    dk: String,
-    #[serde(default)]
-    provider: u32,
+    address: String,
     #[serde(default)]
     handle: String,
     #[serde(default)]
@@ -244,11 +262,7 @@ impl EntryWire {
         let invalid = |field: &str| format!("entry {index}'s {field} is invalid");
         let entry = ProxyDelegateEntry {
             index,
-            dk: base64_array::<32>(&self.dk)
-                .and_then(|dk| DelegateKey::from_bytes(dk).ok())
-                .ok_or_else(|| invalid("dk"))?,
-            provider: IdentityProvider::from_code(self.provider)
-                .ok_or_else(|| invalid("provider"))?,
+            address: DelegateAddress::decode(&self.address).map_err(|_| invalid("address"))?,
             handle: self.handle,
             proof_id: self.proof_id,
             status: DelegateStatus::from_code(self.status).ok_or_else(|| invalid("status"))?,

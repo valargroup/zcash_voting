@@ -4,8 +4,8 @@
 use zcash_vote_delegate::{DelegateStatus, ProxyDelegateEntry, VerifiedWalletList};
 
 use super::{
-    listing::{identity_provider, listing},
-    DelegateEntryError, ProvenDelegateEntry, ProvenRecord, ProvenValue, RegistryProofRequest,
+    listing::listing, DelegateEntryError, ProvenDelegateEntry, ProvenRecord, ProvenValue,
+    RegistryProofRequest,
 };
 use crate::wire::{
     DelegateCheck, ProxyAllocationRequest, ProxyDelegateChoice, ProxyDelegateListing,
@@ -54,7 +54,7 @@ pub fn confirm_proof_requests(request: &ProxyAllocationRequest) -> Vec<RegistryP
 /// 1. entry unproven, or its bytes are not entry `delegate_index`:
 ///    `CannotVerify`
 /// 2. entry proven absent: `NotFound`
-/// 3. the entry's key, provider or handle is not the choice's: `Mismatch`
+/// 3. the entry's address or handle is not the choice's: `Mismatch`
 /// 4. `Suspended` or `Retired`
 /// 5. otherwise `Ok`
 pub fn check_delegates(
@@ -92,9 +92,7 @@ pub fn check_delegates(
 
 /// Steps 3 to 5 of [`check_delegates`] for a proven entry.
 fn verdict(choice: &ProxyDelegateChoice, entry: &ProxyDelegateEntry) -> DelegateCheck {
-    let picked = entry.dk.encode() == choice.dk
-        && entry.provider == identity_provider(choice.provider)
-        && entry.handle == choice.handle;
+    let picked = entry.address.encode() == choice.address && entry.handle == choice.handle;
     if !picked {
         return DelegateCheck::Mismatch;
     }

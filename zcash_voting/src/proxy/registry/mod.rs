@@ -30,7 +30,8 @@ pub use proofs::{
     MAX_REGISTRY_ENTRY_BYTES, REGISTRY_PROOF_STORE,
 };
 pub use registry_cache::{
-    parse_registry_page, registry_page_path, RegistryCache, RegistryPage, REGISTRY_PAGE_LIMIT,
+    parse_registry_page, registry_page_path, ChainReadError, RegistryCache, RegistryPage,
+    REGISTRY_PAGE_LIMIT,
 };
 pub use service_urls::{proxy_service_urls, ProxyServiceUrls};
 pub use view::{PasteQuery, RegistryView};
@@ -48,11 +49,6 @@ pub enum RegistryError {
         /// What is wrong.
         message: String,
     },
-}
-
-/// Exactly `N` bytes from canonical base64. See [`base64_bytes`].
-pub(in crate::proxy) fn base64_array<const N: usize>(text: &str) -> Option<[u8; N]> {
-    base64_bytes(text)?.try_into().ok()
 }
 
 /// Bytes from padded standard base64 with zero padding bits, as Go's

@@ -1,24 +1,22 @@
 //! The registry cache reads `GET /delegates` pages as the REST API encodes
 //! them, refuses a page a server could use to skip or garble an entry, finds
-//! entries by index, key, fingerprint and handle, and survives its serde
+//! entries by index, address, fingerprint and handle, and survives its serde
 //! form.
 
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde_json::{json, Value};
-use zcash_vote_delegate::{DelegateStatus, IdentityProvider, ProxyDelegateEntry};
+use zcash_vote_delegate::{DelegateStatus, ProxyDelegateEntry};
 
-use super::fixtures::{dk, entry, with_status, CHAIN_ID};
-use crate::proxy::{
-    delegate::ChainReadError,
-    registry::{parse_registry_page, registry_page_path, RegistryCache, RegistryPage},
+use super::fixtures::{address, entry, with_status, CHAIN_ID};
+use crate::proxy::registry::{
+    parse_registry_page, registry_page_path, ChainReadError, RegistryCache, RegistryPage,
 };
 
-/// `entry` as `encoding/json` writes it, zero values omitted.
+/// `entry` as the REST API writes it: the address as its `sv1…` string, zero
+/// values omitted.
 fn entry_json(entry: &ProxyDelegateEntry) -> Value {
     let mut value = json!({
         "index": entry.index,
-        "dk": BASE64.encode(entry.dk.to_bytes()),
-        "provider": entry.provider.code(),
+        "address": entry.address.encode(),
         "handle": entry.handle,
         "proof_id": entry.proof_id,
         "registered_height": entry.registered_height,
@@ -84,6 +82,11 @@ fn a_page_that_could_skip_or_garble_an_entry_is_refused() {
         ),
         ("a next page that skips entries", 0, page_body(&entries, 12)),
         ("an uppercase handle", 0, edited("handle", json!("Carol"))),
+        (
+            "an uppercase address",
+            0,
+            edited("address", json!(address(7).encode().to_uppercase())),
+        ),
     ] {
         assert!(
             matches!(
@@ -100,7 +103,7 @@ fn a_page_that_could_skip_or_garble_an_entry_is_refused() {
 }
 
 #[test]
-fn the_cache_finds_entries_by_index_key_and_fingerprint() {
+fn the_cache_finds_entries_by_index_address_and_fingerprint() {
     let mut cache = RegistryCache::new(CHAIN_ID);
     cache.insert_page(RegistryPage {
         entries: vec![entry(5, "alice"), entry(9, "bob")],
@@ -109,47 +112,44 @@ fn the_cache_finds_entries_by_index_key_and_fingerprint() {
     assert_eq!(cache.len(), 2);
     assert_eq!(cache.entry(9).map(|entry| entry.index), Some(9));
     assert_eq!(
-        cache.entry_with_key(&dk(5)).map(|entry| entry.index),
+        cache
+            .entry_with_address(&address(5))
+            .map(|entry| entry.index),
         Some(5)
     );
     assert_eq!(
         cache
-            .entry_with_fingerprint(&dk(9).fingerprint())
+            .entry_with_fingerprint(&address(9).fingerprint())
             .map(|entry| entry.index),
         Some(9)
     );
-    assert!(cache.entry_with_key(&dk(1)).is_none());
+    assert!(cache.entry_with_address(&address(1)).is_none());
 
-    // A refreshed entry replaces the cached one, key and all.
+    // A refreshed entry replaces the cached one, address and all.
     cache.insert_page(RegistryPage {
         entries: vec![ProxyDelegateEntry {
-            dk: dk(55),
+            address: address(55),
             ..entry(5, "alice")
         }],
         next_start_after: None,
     });
-    assert!(cache.entry_with_key(&dk(5)).is_none());
+    assert!(cache.entry_with_address(&address(5)).is_none());
     assert_eq!(
-        cache.entry_with_key(&dk(55)).map(|entry| entry.index),
+        cache
+            .entry_with_address(&address(55))
+            .map(|entry| entry.index),
         Some(5)
     );
 }
 
-/// A handle names its live entries: a retired entry no longer holds it, and
-/// the same text on the other provider is another account.
+/// A handle names its live entries: a retired entry no longer holds it.
 #[test]
 fn the_cache_finds_a_handle_s_live_entries() {
-    let github = ProxyDelegateEntry {
-        provider: IdentityProvider::GitHub,
-        proof_id: "aa5a315d".to_owned(),
-        ..entry(7, "alice")
-    };
     let cache = RegistryCache::from_pages(
         CHAIN_ID,
         [RegistryPage {
             entries: vec![
                 with_status(entry(5, "alice"), DelegateStatus::Retired),
-                github,
                 with_status(entry(9, "alice"), DelegateStatus::Suspended),
             ],
             next_start_after: None,
@@ -161,7 +161,7 @@ fn the_cache_finds_a_handle_s_live_entries() {
             .map(|entry| entry.index)
             .collect()
     };
-    assert_eq!(found("alice"), [7, 9]);
+    assert_eq!(found("alice"), [9]);
     assert_eq!(found("bob"), [0u32; 0]);
 }
 

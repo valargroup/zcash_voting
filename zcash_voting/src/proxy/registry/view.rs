@@ -3,7 +3,7 @@
 //! display only. Nothing here is trusted at commit.
 
 use zcash_vote_delegate::{
-    normalize_handle, DelegateFingerprint, DelegateKey, DelegateMarker, ProxyDelegateEntry,
+    normalize_handle, DelegateAddress, DelegateFingerprint, DelegateMarker, ProxyDelegateEntry,
     VerifiedWalletList, WalletList,
 };
 
@@ -28,8 +28,8 @@ pub struct RegistryView<'a> {
 /// What a pasted or scanned text names, after trimming whitespace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PasteQuery {
-    /// A key: typed or scanned `zvdk1…`, or a marker post's key.
-    Key(DelegateKey),
+    /// An address: typed or scanned `sv1…`, or a marker post's address.
+    Address(DelegateAddress),
     /// An index, `17` or `#17`, in canonical decimal of at least 1.
     Index(u32),
     /// A fingerprint: 16 bech32 characters, either case, grouped by `-` or not.
@@ -41,10 +41,10 @@ impl PasteQuery {
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
         if let Ok(marker) = DelegateMarker::parse(text) {
-            return Some(Self::Key(marker.dk));
+            return Some(Self::Address(marker.address));
         }
-        if let Ok(dk) = DelegateKey::decode(text) {
-            return Some(Self::Key(dk));
+        if let Ok(address) = DelegateAddress::decode(text) {
+            return Some(Self::Address(address));
         }
         let digits = text.strip_prefix('#').unwrap_or(text);
         let canonical =
@@ -92,14 +92,14 @@ impl RegistryView<'_> {
             .collect()
     }
 
-    /// Paste or scan: the cached entry `text` names by key, index or
+    /// Paste or scan: the cached entry `text` names by address, index or
     /// fingerprint.
     pub fn lookup(&self, text: &str) -> DelegateLookup {
         let Some(query) = PasteQuery::parse(text) else {
             return DelegateLookup::Unrecognized;
         };
         let found = match query {
-            PasteQuery::Key(dk) => self.cache.entry_with_key(&dk),
+            PasteQuery::Address(address) => self.cache.entry_with_address(&address),
             PasteQuery::Fingerprint(fingerprint) => self.cache.entry_with_fingerprint(&fingerprint),
             PasteQuery::Index(index) => self.cache.entry(index),
         };
