@@ -145,9 +145,7 @@ pub enum DelegateBallotView {
 pub struct ProxyDelegationView {
     /// The delegate's registry index.
     pub delegate_index: u32,
-    /// The provider of the delegate's account.
-    pub provider: ProxyDelegateProvider,
-    /// The delegate's handle, without `@`.
+    /// The delegate's X handle, without `@`.
     pub handle: String,
     /// The ballots in its DCs.
     pub ballots: u64,

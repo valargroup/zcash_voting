@@ -4,8 +4,7 @@
 //! `a_dc_planned_at_once_is_handed_off_before_its_reveal_which_completes_the_job`.
 
 use crate::wire::{
-    DelegateBallotView, ProxyDelegateProvider, ProxyDelegationProgress, ProxyDelegationStage,
-    ProxyDelegationView,
+    DelegateBallotView, ProxyDelegationProgress, ProxyDelegationStage, ProxyDelegationView,
 };
 
 use ProxyDelegationStage::{HandedOff, Included, NotCounted, Preparing, Submitting};
@@ -19,7 +18,6 @@ fn progress(stages: &[ProxyDelegationStage]) -> ProxyDelegationProgress {
             .zip(1..)
             .map(|(&stage, delegate_index)| ProxyDelegationView {
                 delegate_index,
-                provider: ProxyDelegateProvider::X,
                 handle: "alice".to_owned(),
                 ballots: 1,
                 stage,

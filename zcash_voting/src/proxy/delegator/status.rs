@@ -201,7 +201,6 @@ impl RoundDelegations {
                     .collect();
                 ProxyDelegationView {
                     delegate_index: choice.delegate_index,
-                    provider: choice.provider,
                     handle: choice.handle.clone(),
                     ballots: slots.iter().map(|slot| slot.weight_ballots).sum(),
                     stage: delegation_stage(slots.iter().map(|slot| {
