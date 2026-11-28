@@ -11,8 +11,7 @@ use serde::{de, Deserialize, Deserializer};
 use unicode_normalization::is_nfc;
 
 use crate::{
-    delegate_key::decode_key_string, is_canonical_handle, verify_zip215, DelegateStatus,
-    IdentityProvider, ProxyDelegateEntry,
+    is_canonical_handle, verify_zip215, DelegateAddress, DelegateStatus, ProxyDelegateEntry,
 };
 
 /// The wallet list's `format`.
@@ -57,25 +56,23 @@ pub struct WalletList {
 pub struct WalletListRow {
     /// The registry index.
     pub index: u32,
-    /// The provider code: 1 for X, 2 for GitHub.
-    pub provider: u32,
-    /// The entry's canonical handle (contracts-v1 §2.5).
+    /// The entry's canonical X handle (contracts-v1 §2.5).
     pub handle: String,
-    /// The entry's key the wallet reviewed, as its canonical `zvdk1…` string.
-    pub dk: String,
+    /// The entry's address the wallet reviewed, as its canonical `sv1…`
+    /// string.
+    pub address: String,
     /// The display name the wallet's signer chose.
     pub name: String,
 }
 
 impl WalletListRow {
     /// Whether `entry` shows as reviewed: it is the entry at the row's index,
-    /// active, with the row's key, provider and handle.
+    /// active, with the row's handle and address.
     pub fn reviews(&self, entry: &ProxyDelegateEntry) -> bool {
         entry.index == self.index
             && entry.status == DelegateStatus::Active
-            && entry.dk.encode() == self.dk
-            && entry.provider.code() == self.provider
             && entry.handle == self.handle
+            && entry.address.encode() == self.address
     }
 }
 
@@ -90,7 +87,7 @@ impl WalletList {
 
     /// Checks the field rules and builds `WalletListPayloadV1`, the bytes every
     /// signature covers: the domain, then each field raw or little-endian in
-    /// list order, and the key as its 32 bytes. Each field is checked just
+    /// list order, and the address as its 20 bytes. Each field is checked just
     /// before it is written, which is the contract's table order, so the error
     /// is the first rule broken, row by row.
     pub fn payload(&self) -> Result<Vec<u8>, WalletListError> {
@@ -137,19 +134,17 @@ impl WalletList {
                 return Err(WalletListError::IndexNotAscending);
             }
             previous_index = row.index;
-            let provider = IdentityProvider::from_code(row.provider)
-                .ok_or(WalletListError::InvalidProvider)?;
-            if !is_canonical_handle(provider, &row.handle) {
+            if !is_canonical_handle(&row.handle) {
                 return Err(WalletListError::InvalidHandle);
             }
-            let dk = decode_key_string(&row.dk).map_err(|_| WalletListError::InvalidKey)?;
+            let address = DelegateAddress::decode(&row.address)
+                .map_err(|_| WalletListError::InvalidAddress)?;
             if !is_display_text(&row.name, MAX_LIST_NAME_CHARS) {
                 return Err(WalletListError::InvalidName);
             }
             payload.extend_from_slice(&row.index.to_le_bytes());
-            payload.extend_from_slice(&row.provider.to_le_bytes());
             push_lp8(&mut payload, row.handle.as_bytes());
-            payload.extend_from_slice(&dk);
+            payload.extend_from_slice(&address.to_bytes());
             push_lp8(&mut payload, row.name.as_bytes());
         }
         Ok(payload)
@@ -268,13 +263,10 @@ pub enum WalletListError {
     InvalidIndex,
     /// A row's index is not above the previous row's.
     IndexNotAscending,
-    /// A row's provider is not 1 or 2.
-    InvalidProvider,
-    /// A row's handle is not canonical for its provider.
+    /// A row's handle is not a canonical X handle.
     InvalidHandle,
-    /// A row's key is not a canonical `zvdk1…` string. The Ed25519 key rule
-    /// is not applied here: the chain holds only keys that pass it.
-    InvalidKey,
+    /// A row's address is not a canonical `sv1…` string.
+    InvalidAddress,
     /// A row's name is not 1 to 50 scalar values of NFC display text.
     InvalidName,
     /// The list belongs to another wallet.
@@ -302,9 +294,8 @@ impl WalletListError {
             Self::TooManyDelegates => "TooManyDelegates",
             Self::InvalidIndex => "InvalidIndex",
             Self::IndexNotAscending => "IndexNotAscending",
-            Self::InvalidProvider => "InvalidProvider",
             Self::InvalidHandle => "InvalidHandle",
-            Self::InvalidKey => "InvalidKey",
+            Self::InvalidAddress => "InvalidAddress",
             Self::InvalidName => "InvalidName",
             Self::WrongWallet => "WrongWallet",
             Self::WrongChain => "WrongChain",
@@ -341,9 +332,8 @@ struct WalletListWire {
 #[serde(deny_unknown_fields)]
 struct WalletListRowWire {
     index: u32,
-    provider: u32,
     handle: String,
-    dk: String,
+    address: String,
     name: String,
 }
 
@@ -389,9 +379,8 @@ impl WalletListWire {
             .into_iter()
             .map(|row| WalletListRow {
                 index: row.index,
-                provider: row.provider,
                 handle: row.handle,
-                dk: row.dk,
+                address: row.address,
                 name: row.name,
             })
             .collect();

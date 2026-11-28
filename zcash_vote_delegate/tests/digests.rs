@@ -1,10 +1,9 @@
-//! What each §4 digest binds, and the length prefix that refuses an
-//! overlong chain id. The vectors pin every digest's value.
+//! What D1 binds (§4.1), and the length prefix that refuses an overlong
+//! chain id. The vectors pin D1's value.
 
 use zcash_vote_delegate::{
-    ballot_digest, proxy_batch_digest, proxy_batch_sighash, register_digest, retire_digest,
-    DelegateBallotFields, DelegateRegisterFields, DelegateRetireFields, DigestError,
-    IdentityProvider, ProxyDelegationActionFields, ProxyDelegationBatchFields,
+    proxy_batch_digest, proxy_batch_sighash, DigestError, ProxyDelegationActionFields,
+    ProxyDelegationBatchFields,
 };
 
 const CHAIN_ID: &str = "zvote-1";
@@ -27,32 +26,15 @@ fn batch_with_registration() -> ProxyDelegationBatchFields {
     }
 }
 
-/// The registration of `alice` on X.
-fn registration() -> DelegateRegisterFields<'static> {
-    DelegateRegisterFields {
-        dk: [4; 32],
-        provider: IdentityProvider::X,
-        handle: "alice",
-        proof_id: "1790000000000000000",
-    }
-}
-
-/// A chain id over 255 bytes cannot be length-prefixed, so every digest fails.
+/// A chain id over 255 bytes cannot be length-prefixed, so D1 fails.
 #[test]
-fn every_digest_rejects_an_overlong_chain_id() {
-    let chain_id = "z".repeat(256);
-    let overflow = Err(DigestError::LengthPrefixOverflow { actual: 256 });
+fn d1_rejects_an_overlong_chain_id() {
+    let batch = batch_with_registration();
     assert_eq!(
-        proxy_batch_sighash(&chain_id, &batch_with_registration()),
-        overflow
+        proxy_batch_sighash(&"z".repeat(256), &batch),
+        Err(DigestError::LengthPrefixOverflow { actual: 256 })
     );
-    assert_eq!(register_digest(&chain_id, &registration()), overflow);
-    let retirement = DelegateRetireFields {
-        delegate_index: 17,
-        dk: [4; 32],
-    };
-    assert_eq!(retire_digest(&chain_id, &retirement), overflow);
-    assert!(register_digest(&"z".repeat(255), &registration()).is_ok());
+    assert!(proxy_batch_sighash(&"z".repeat(255), &batch).is_ok());
 }
 
 /// The batch identity ignores the expiry, so every re-signed attempt shares it,
@@ -104,41 +86,4 @@ fn batch_sighash_binds_the_registration_flag_and_dc_order() {
         proxy_batch_sighash(CHAIN_ID, &batch_with_registration()),
         proxy_batch_sighash(CHAIN_ID, &reordered)
     );
-}
-
-/// The length prefixes keep a handle and a proof id apart: moving a byte
-/// from one to the other changes the digest.
-#[test]
-fn register_digest_separates_handle_from_proof_id() {
-    let moved = DelegateRegisterFields {
-        handle: "alice1",
-        proof_id: "790000000000000000",
-        ..registration()
-    };
-    assert_ne!(
-        register_digest(CHAIN_ID, &registration()).unwrap(),
-        register_digest(CHAIN_ID, &moved).unwrap()
-    );
-}
-
-/// BALLOT binds the option count, so a ballot for a shorter round is never a
-/// prefix-compatible preimage of a longer one.
-#[test]
-fn ballot_digest_binds_the_option_count() {
-    let ballot = |options: Vec<u32>| DelegateBallotFields {
-        vote_round_id: [8; 32],
-        delegate_index: 17,
-        options,
-    };
-    let digests = [
-        ballot_digest(CHAIN_ID, &ballot(vec![])).unwrap(),
-        ballot_digest(CHAIN_ID, &ballot(vec![0])).unwrap(),
-        ballot_digest(CHAIN_ID, &ballot(vec![0, 0])).unwrap(),
-        ballot_digest(CHAIN_ID, &ballot(vec![1, 0])).unwrap(),
-    ];
-    for (i, left) in digests.iter().enumerate() {
-        for right in &digests[i + 1..] {
-            assert_ne!(left, right);
-        }
-    }
 }

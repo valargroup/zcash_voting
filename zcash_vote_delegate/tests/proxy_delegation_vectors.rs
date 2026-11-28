@@ -23,7 +23,7 @@ use zcash_vote_delegate::{
 const WRITE_VECTORS_ENV: &str = "ZCASH_VOTE_DELEGATE_WRITE_VECTORS";
 
 /// The file's SHA-256, recorded in contracts-v1 §13.
-const VECTORS_SHA256: &str = "e50fb0e6978b82a114c8c26ff84648cf35e77400505bb2a3584e39b37262a918";
+const VECTORS_SHA256: &str = "a29cc11236a4f96de60abe5e3484227d5888a2463db32f9e61937a73bf2caeaa";
 
 /// The Pallas base field modulus p, big-endian.
 const PALLAS_BASE_MODULUS: &str =
@@ -73,32 +73,6 @@ fn every_case_recomputes_from_its_inputs() {
         &serde_json::to_value(&*COMMITTED).unwrap(),
         &serde_json::to_value(cases::recompute(&COMMITTED)).unwrap(),
     );
-}
-
-/// REGISTER, ATTEST, RETIRE and BALLOT signatures verify.
-#[test]
-fn registry_digest_signatures_verify() {
-    let delegate_signed = (COMMITTED.register.iter())
-        .map(|case| (&case.name, &case.expected))
-        .chain((COMMITTED.retire.iter()).map(|case| (&case.name, &case.expected)))
-        .chain((COMMITTED.ballot.iter()).map(|case| (&case.name, &case.expected)));
-    for (name, expected) in delegate_signed {
-        assert_signature(
-            name,
-            &expected.dk,
-            &decode_hex(&expected.digest),
-            &expected.dk_sig,
-        );
-    }
-    for case in &COMMITTED.attest {
-        let expected = &case.expected;
-        assert_signature(
-            &case.name,
-            &expected.verifier_key,
-            &decode_hex(&expected.digest),
-            &expected.sig,
-        );
-    }
 }
 
 /// Both domain families are prefix-free, and the wallet list domain is longer

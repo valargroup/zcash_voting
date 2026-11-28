@@ -4,11 +4,12 @@
 //!
 //! The chain writes deterministic protobuf: fields in number order, zero values
 //! omitted, minimal varints. [`ProxyDelegateEntry::decode`] accepts only those
-//! bytes, so a value the chain could not have written is refused.
+//! bytes, so a value the chain could not have written is refused. Field 3 is
+//! reserved and must be absent.
 
 use std::fmt;
 
-use crate::{is_canonical_handle, is_canonical_proof_id, DelegateKey, IdentityProvider};
+use crate::{is_canonical_handle, is_canonical_proof_id, DelegateAddress};
 
 const WIRE_VARINT: u8 = 0;
 const WIRE_LENGTH_DELIMITED: u8 = 2;
@@ -23,7 +24,7 @@ pub enum DelegateStatus {
     /// Suspended by coordinators: the delegate cannot ballot or retire. Wire
     /// code 1.
     Suspended = 1,
-    /// Retired by its own key or by coordinators, for good. Wire code 2.
+    /// Retired by its own address or by coordinators, for good. Wire code 2.
     Retired = 2,
 }
 
@@ -49,13 +50,11 @@ impl DelegateStatus {
 pub struct ProxyDelegateEntry {
     /// The entry's index `d`, at least 1.
     pub index: u32,
-    /// The entry's one key, for life.
-    pub dk: DelegateKey,
-    /// The account's provider.
-    pub provider: IdentityProvider,
-    /// The account's canonical handle (contracts-v1 §2.5).
+    /// The entry's account address, for life.
+    pub address: DelegateAddress,
+    /// The canonical X handle (contracts-v1 §2.5).
     pub handle: String,
-    /// The canonical id of the post or gist that carries the marker.
+    /// The canonical id of the X post that carries the marker.
     pub proof_id: String,
     /// Whether the entry is active, suspended or retired.
     pub status: DelegateStatus,
@@ -79,7 +78,7 @@ pub enum EntryDecodeError {
     },
     /// A defined field carries the wrong protobuf wire type.
     WrongWireType {
-        /// The field, such as `dk`.
+        /// The field, such as `address`.
         field: &'static str,
         /// The wire type found.
         wire_type: u8,
@@ -89,10 +88,9 @@ pub enum EntryDecodeError {
         /// The field, such as `index`.
         field: &'static str,
     },
-    /// A field holds a value no registration could have written: index 0, a
-    /// key that is not 32 bytes or fails the Ed25519 key rule, an unknown
-    /// provider or status, or a handle or proof id that is not canonical for
-    /// the provider.
+    /// A field holds a value no registration could have written: index 0, an
+    /// address that is not 20 bytes, an unknown status, or a handle or post
+    /// id that is not canonical.
     InvalidValue {
         /// The field, such as `handle`.
         field: &'static str,
@@ -129,16 +127,16 @@ impl std::error::Error for EntryDecodeError {}
 
 impl ProxyDelegateEntry {
     /// Checks the field rules the types do not already hold: an index of at
-    /// least 1, and a handle and proof id canonical for the provider.
+    /// least 1, and a canonical handle and post id.
     pub fn check_fields(&self) -> Result<(), EntryDecodeError> {
         let invalid = |field| Err(EntryDecodeError::InvalidValue { field });
         if self.index == 0 {
             return invalid("index");
         }
-        if !is_canonical_handle(self.provider, &self.handle) {
+        if !is_canonical_handle(&self.handle) {
             return invalid("handle");
         }
-        if !is_canonical_proof_id(self.provider, &self.proof_id) {
+        if !is_canonical_proof_id(&self.proof_id) {
             return invalid("proof_id");
         }
         Ok(())
@@ -149,8 +147,7 @@ impl ProxyDelegateEntry {
     pub fn decode(bytes: &[u8]) -> Result<Self, EntryDecodeError> {
         let mut reader = Reader::new(bytes);
         let mut index = 0;
-        let mut dk: &[u8] = &[];
-        let mut provider = 0;
+        let mut address: &[u8] = &[];
         let mut handle: &[u8] = &[];
         let mut proof_id: &[u8] = &[];
         let mut status = 0;
@@ -160,8 +157,7 @@ impl ProxyDelegateEntry {
             let (field_number, wire_type) = reader.field_key()?;
             match field_number {
                 1 => index = reader.uint32(wire_type, "index")?,
-                2 => dk = reader.length_delimited(wire_type, "dk")?,
-                3 => provider = reader.uint32(wire_type, "provider")?,
+                2 => address = reader.length_delimited(wire_type, "address")?,
                 4 => handle = reader.length_delimited(wire_type, "handle")?,
                 5 => proof_id = reader.length_delimited(wire_type, "proof_id")?,
                 6 => status = reader.uint32(wire_type, "status")?,
@@ -175,11 +171,9 @@ impl ProxyDelegateEntry {
             |bytes: &[u8], field| String::from_utf8(bytes.to_vec()).map_err(|_| invalid(field));
         let entry = Self {
             index,
-            dk: <[u8; 32]>::try_from(dk)
-                .ok()
-                .and_then(|dk| DelegateKey::from_bytes(dk).ok())
-                .ok_or(invalid("dk"))?,
-            provider: IdentityProvider::from_code(provider).ok_or(invalid("provider"))?,
+            address: <[u8; 20]>::try_from(address)
+                .map(DelegateAddress::from_bytes)
+                .map_err(|_| invalid("address"))?,
             handle: text(handle, "handle")?,
             proof_id: text(proof_id, "proof_id")?,
             status: DelegateStatus::from_code(status).ok_or(invalid("status"))?,
@@ -197,8 +191,7 @@ impl ProxyDelegateEntry {
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
         put_varint_field(&mut bytes, 1, u64::from(self.index));
-        put_bytes_field(&mut bytes, 2, &self.dk.to_bytes());
-        put_varint_field(&mut bytes, 3, u64::from(self.provider.code()));
+        put_bytes_field(&mut bytes, 2, &self.address.to_bytes());
         put_bytes_field(&mut bytes, 4, self.handle.as_bytes());
         put_bytes_field(&mut bytes, 5, self.proof_id.as_bytes());
         put_varint_field(&mut bytes, 6, u64::from(self.status.code()));

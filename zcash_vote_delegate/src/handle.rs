@@ -1,45 +1,23 @@
-//! Canonical handles and proof ids (contracts-v1 §2.5).
+//! Canonical X handles and post ids (contracts-v1 §2.5). X is the only
+//! provider.
 //!
 //! Lowercase is the only form on the wire and in state, so clients lowercase
-//! what a user types and what a provider returns ([`normalize_handle`]) before
-//! using it.
+//! what a user types ([`normalize_handle`]) before using it.
 
-use crate::IdentityProvider;
-
-/// Whether `handle` is the canonical handle of an account at `provider`: for
-/// X, 1 to 15 bytes of `[a-z0-9_]`; for GitHub, 1 to 39 bytes of `[a-z0-9-]`
-/// that neither start nor end with `-`.
-pub fn is_canonical_handle(provider: IdentityProvider, handle: &str) -> bool {
-    let (max_bytes, separator) = match provider {
-        IdentityProvider::X => (15, b'_'),
-        IdentityProvider::GitHub => (39, b'-'),
-    };
+/// Whether `handle` is a canonical X handle: 1 to 15 bytes of `[a-z0-9_]`.
+pub fn is_canonical_handle(handle: &str) -> bool {
     let bytes = handle.as_bytes();
-    (1..=max_bytes).contains(&bytes.len())
+    (1..=15).contains(&bytes.len())
         && bytes
             .iter()
-            .all(|&byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == separator)
-        && (provider == IdentityProvider::X || !(handle.starts_with('-') || handle.ends_with('-')))
+            .all(|&byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
-/// Whether `proof_id` is the canonical id of a proof at `provider`: for X, the
-/// post id as 1 to 20 decimal digits not starting with `0`; for GitHub, the
-/// gist id as 1 to 40 bytes of `[0-9a-f]`.
-pub fn is_canonical_proof_id(provider: IdentityProvider, proof_id: &str) -> bool {
+/// Whether `proof_id` is a canonical X post id: 1 to 20 decimal digits not
+/// starting with `0`.
+pub fn is_canonical_proof_id(proof_id: &str) -> bool {
     let bytes = proof_id.as_bytes();
-    match provider {
-        IdentityProvider::X => {
-            (1..=20).contains(&bytes.len())
-                && bytes.iter().all(u8::is_ascii_digit)
-                && bytes[0] != b'0'
-        }
-        IdentityProvider::GitHub => {
-            (1..=40).contains(&bytes.len())
-                && bytes
-                    .iter()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
-        }
-    }
+    (1..=20).contains(&bytes.len()) && bytes.iter().all(u8::is_ascii_digit) && bytes[0] != b'0'
 }
 
 /// `handle` trimmed, ASCII-lowercased and without one leading `@`. The result

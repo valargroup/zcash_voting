@@ -1,4 +1,4 @@
-//! The field encoding every proxy delegation digest shares (contract §0).
+//! The field encoding of D1, the proxy delegation batch digest (contract §0).
 //!
 //! A preimage is a raw ASCII domain (no length prefix, no NUL), then
 //! `lp8(chain_id)`, then fixed-width fields, hashed with unkeyed BLAKE2b-256.

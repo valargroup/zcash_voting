@@ -25,15 +25,10 @@ pub struct VectorFile {
     pub d1: Vec<Case<D1Inputs, D1Expected>>,
     pub handle: Vec<Case<HandleInputs, CanonicalExpected>>,
     pub proof_id: Vec<Case<ProofIdInputs, CanonicalExpected>>,
-    pub register: Vec<Case<RegisterInputs, SignedDigestExpected>>,
-    pub attest: Vec<Case<AttestInputs, AttestExpected>>,
-    pub retire: Vec<Case<RetireInputs, SignedDigestExpected>>,
-    pub ballot: Vec<Case<BallotInputs, SignedDigestExpected>>,
     pub domains: DomainsSection,
     pub kv_keys: Vec<Case<KvKeyInputs, KvKeyExpected>>,
     pub entry: Vec<Case<EntryInputs, EntryExpected>>,
-    pub ed25519_keys: Ed25519Section,
-    pub delegate_key: DelegateKeySection,
+    pub delegate_address: DelegateAddressSection,
     pub dc_secrets: Vec<Case<DcSecretsInputs, DcSecretsExpected>>,
     pub marker: Vec<Case<MarkerInputs, MarkerExpected>>,
     pub lookalike: LookalikeSection,
@@ -70,79 +65,22 @@ pub struct D1Expected {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HandleInputs {
-    pub provider: u32,
     pub handle: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProofIdInputs {
-    pub provider: u32,
     pub proof_id: String,
 }
 
-/// Whether a handle or proof id is canonical for its provider.
+/// Whether an X handle or post id is canonical.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CanonicalExpected {
     pub canonical: bool,
 }
 
-/// REGISTER inputs. `dk` is the public key of `dk_sk`, which signs the digest.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RegisterInputs {
-    pub chain_id: String,
-    pub provider: u32,
-    pub handle: String,
-    pub proof_id: String,
-    pub dk_sk: String,
-}
-
-/// A digest signed by the delegate key derived from the case's `dk_sk`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SignedDigestExpected {
-    pub dk: String,
-    pub digest: String,
-    pub dk_sig: String,
-}
-
-/// ATTEST inputs; the verifier key is derived from `verifier_secret_seed`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AttestInputs {
-    pub chain_id: String,
-    pub dk: String,
-    pub provider: u32,
-    pub handle: String,
-    pub proof_id: String,
-    pub not_before: u64,
-    pub expires_at: u64,
-    pub verifier_secret_seed: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AttestExpected {
-    pub digest: String,
-    pub verifier_key: String,
-    pub sig: String,
-}
-
-/// RETIRE inputs; the entry's key is the public key of `dk_sk`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RetireInputs {
-    pub chain_id: String,
-    pub delegate_index: u32,
-    pub dk_sk: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BallotInputs {
-    pub chain_id: String,
-    pub vote_round_id: String,
-    pub delegate_index: u32,
-    pub options: Vec<u32>,
-    pub dk_sk: String,
-}
-
-/// The digest domains: the three existing `SVOTE_` sighash domains and the
-/// five proxy delegation domains, which together must be prefix-free.
+/// The digest domains: the three existing `SVOTE_` sighash domains and D1's,
+/// which together must be prefix-free.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DomainsSection {
     pub existing: Vec<String>,
@@ -152,15 +90,14 @@ pub struct DomainsSection {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KvKeyInputs {
-    /// `entry`, `used_key`, `handle`, `next_index`, `params`, `ballot` or
+    /// `entry`, `address`, `handle`, `next_index`, `params`, `ballot` or
     /// `pool_share_count`.
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegate_index: Option<u32>,
+    /// An `sv1…` address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dk: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider: Option<u32>,
+    pub address: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -184,12 +121,12 @@ pub struct EntryExpected {
     pub error: Option<String>,
 }
 
-/// A decoded `ProxyDelegateEntry`; `status` is 0 active, 1 suspended, 2 retired.
+/// A decoded `ProxyDelegateEntry`, with the address as its `sv1…` string;
+/// `status` is 0 active, 1 suspended, 2 retired.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EntryFields {
     pub index: u32,
-    pub dk: String,
-    pub provider: u32,
+    pub address: String,
     pub handle: String,
     pub proof_id: String,
     pub status: u32,
@@ -198,74 +135,34 @@ pub struct EntryFields {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Ed25519Section {
-    pub key_rule: Vec<Case<KeyRuleInputs, KeyRuleExpected>>,
-    pub zip215: Vec<Case<Zip215Inputs, Zip215Expected>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeyRuleInputs {
-    pub key: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeyRuleExpected {
-    pub error: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Zip215Inputs {
-    pub public_key: String,
-    pub message: String,
-    pub signature: String,
-}
-
-/// `error` is the ZIP-215 verdict; `key_rule_error` is the key rule's verdict
-/// on the same public key, which ZIP-215 alone does not apply.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Zip215Expected {
-    pub error: Option<String>,
-    pub key_rule_error: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DelegateKeySection {
-    pub encoding: Vec<Case<KeyEncodingInputs, KeyEncodingExpected>>,
-    pub decode: Vec<Case<KeyTextInputs, KeyDecodeExpected>>,
-    pub import: Vec<Case<KeyTextInputs, KeyImportExpected>>,
+pub struct DelegateAddressSection {
+    pub encoding: Vec<Case<AddressEncodingInputs, AddressEncodingExpected>>,
+    pub decode: Vec<Case<AddressTextInputs, AddressDecodeExpected>>,
 }
 
 /// `delegate_index` only feeds the display form.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeyEncodingInputs {
-    pub dk_sk: String,
+pub struct AddressEncodingInputs {
+    pub bytes: String,
     pub delegate_index: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeyEncodingExpected {
-    pub dk: String,
-    pub zvdk: String,
-    pub zvdsk: String,
+pub struct AddressEncodingExpected {
+    pub address: String,
     pub fingerprint: String,
     pub display: String,
 }
 
-/// A `zvdk1…` or `zvdsk1…` string as typed, pasted or scanned.
+/// An `sv1…` string as typed, pasted or scanned.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeyTextInputs {
+pub struct AddressTextInputs {
     pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeyDecodeExpected {
-    pub dk: Option<String>,
-    pub error: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeyImportExpected {
-    pub dk_sk: Option<String>,
+pub struct AddressDecodeExpected {
+    pub bytes: Option<String>,
     pub error: Option<String>,
 }
 
@@ -292,10 +189,10 @@ pub struct MarkerInputs {
     pub text: String,
 }
 
-/// For a valid marker, the parsed key and the canonical text.
+/// For a valid marker, the parsed address and the canonical text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MarkerExpected {
-    pub dk: Option<String>,
+    pub address: Option<String>,
     pub canonical_text: Option<String>,
     pub error: Option<String>,
 }
@@ -351,13 +248,12 @@ pub struct WalletListPayloadInputs {
     pub signer_secret_seed: String,
 }
 
-/// One wallet list row; `dk` is a `zvdk1…` string.
+/// One wallet list row; `address` is an `sv1…` string.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WalletListRowInputs {
     pub index: u32,
-    pub provider: u32,
     pub handle: String,
-    pub dk: String,
+    pub address: String,
     pub name: String,
 }
 

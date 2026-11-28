@@ -33,12 +33,11 @@ struct EntryValueCase {
     expected: EntryValueExpected,
 }
 
-/// An entry's fields, with the key as lowercase hex.
+/// An entry's fields, with the address as lowercase hex.
 #[derive(Debug, PartialEq, Deserialize)]
 struct EntryInputs {
     index: u32,
-    dk: String,
-    provider: u32,
+    address: String,
     handle: String,
     proof_id: String,
     status: u32,
@@ -76,8 +75,7 @@ fn entry_value_vectors_decode_and_encode() {
             .unwrap_or_else(|error| panic!("decode entry_value/{}: {error}", case.name));
         let decoded = EntryInputs {
             index: entry.index,
-            dk: hex::encode(entry.dk.to_bytes()),
-            provider: entry.provider.code(),
+            address: hex::encode(entry.address.to_bytes()),
             handle: entry.handle.clone(),
             proof_id: entry.proof_id.clone(),
             status: entry.status.code(),

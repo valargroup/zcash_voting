@@ -5,15 +5,13 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
 use zcash_vote_delegate::{
-    are_lookalikes, attest_digest, ballot_digest, dc_seed, delegate_ballot_store_key,
+    are_lookalikes, dc_seed, delegate_address_store_key, delegate_ballot_store_key,
     delegate_entry_store_key, delegate_handle_store_key, fold_handle, hotkey_round_key,
     is_canonical_handle, is_canonical_proof_id, pool_share_count_store_key, proxy_batch_digest,
-    proxy_batch_sighash, register_digest, retire_digest, used_delegate_key_store_key,
-    validate_ed25519_key, verify_wallet_list, verify_zip215, AttestationWindow, DcSeedInputs,
-    DcShareLayout, DelegateBallotFields, DelegateKey, DelegateMarker, DelegateRegisterFields,
-    DelegateRetireFields, DelegateSigningKey, IdentityProvider, PinnedListKey, ProxyChainError,
-    ProxyDelegateEntry, ProxyDelegationActionFields, ProxyDelegationBatchFields, WalletList,
-    WalletListRow, ZcashNetwork, NEXT_DELEGATE_INDEX_STORE_KEY, PROXY_DELEGATION_DOMAINS,
+    proxy_batch_sighash, verify_wallet_list, DcSeedInputs, DcShareLayout, DelegateAddress,
+    DelegateMarker, PinnedListKey, ProxyChainError, ProxyDelegateEntry,
+    ProxyDelegationActionFields, ProxyDelegationBatchFields, WalletList, WalletListRow,
+    ZcashNetwork, NEXT_DELEGATE_INDEX_STORE_KEY, PROXY_DELEGATION_BATCH_SIGHASH_DOMAIN,
     PROXY_PARAMS_STORE_KEY, VOTE_CODESPACE, WALLET_LIST_FORMAT,
 };
 
@@ -27,7 +25,7 @@ pub fn recompute(file: &VectorFile) -> VectorFile {
         .existing
         .iter()
         .cloned()
-        .chain(PROXY_DELEGATION_DOMAINS.map(str::to_owned))
+        .chain([PROXY_DELEGATION_BATCH_SIGHASH_DOMAIN.to_owned()])
         .collect();
     VectorFile {
         format: file.format.clone(),
@@ -36,25 +34,16 @@ pub fn recompute(file: &VectorFile) -> VectorFile {
         d1: section(&file.d1, d1),
         handle: section(&file.handle, handle),
         proof_id: section(&file.proof_id, proof_id),
-        register: section(&file.register, register),
-        attest: section(&file.attest, attest),
-        retire: section(&file.retire, retire),
-        ballot: section(&file.ballot, ballot),
         domains: DomainsSection {
             existing: file.domains.existing.clone(),
-            proxy_delegation: PROXY_DELEGATION_DOMAINS.map(str::to_owned).to_vec(),
+            proxy_delegation: vec![PROXY_DELEGATION_BATCH_SIGHASH_DOMAIN.to_owned()],
             prefix_free: prefix_free(&domains),
         },
         kv_keys: section(&file.kv_keys, kv_key),
         entry: section(&file.entry, entry),
-        ed25519_keys: Ed25519Section {
-            key_rule: section(&file.ed25519_keys.key_rule, key_rule),
-            zip215: section(&file.ed25519_keys.zip215, zip215),
-        },
-        delegate_key: DelegateKeySection {
-            encoding: section(&file.delegate_key.encoding, key_encoding),
-            decode: section(&file.delegate_key.decode, key_decode),
-            import: section(&file.delegate_key.import, key_import),
+        delegate_address: DelegateAddressSection {
+            encoding: section(&file.delegate_address.encoding, address_encoding),
+            decode: section(&file.delegate_address.decode, address_decode),
         },
         dc_secrets: section(&file.dc_secrets, dc_secrets),
         marker: section(&file.marker, marker),
@@ -116,83 +105,18 @@ fn d1(inputs: &D1Inputs) -> D1Expected {
     }
 }
 
-/// Whether a handle is canonical. An unknown provider has no canonical handle.
+/// Whether an X handle is canonical.
 fn handle(inputs: &HandleInputs) -> CanonicalExpected {
     CanonicalExpected {
-        canonical: IdentityProvider::from_code(inputs.provider)
-            .is_some_and(|provider| is_canonical_handle(provider, &inputs.handle)),
+        canonical: is_canonical_handle(&inputs.handle),
     }
 }
 
-/// Whether a proof id is canonical. An unknown provider has none.
+/// Whether an X post id is canonical.
 fn proof_id(inputs: &ProofIdInputs) -> CanonicalExpected {
     CanonicalExpected {
-        canonical: IdentityProvider::from_code(inputs.provider)
-            .is_some_and(|provider| is_canonical_proof_id(provider, &inputs.proof_id)),
+        canonical: is_canonical_proof_id(&inputs.proof_id),
     }
-}
-
-/// REGISTER for the key derived from `dk_sk`, signed by that key.
-fn register(inputs: &RegisterInputs) -> SignedDigestExpected {
-    let signing_key = DelegateSigningKey::from_secret_seed(hex32(&inputs.dk_sk));
-    let fields = DelegateRegisterFields {
-        dk: signing_key.delegate_key().to_bytes(),
-        provider: provider(inputs.provider),
-        handle: &inputs.handle,
-        proof_id: &inputs.proof_id,
-    };
-    signed_digest(
-        &signing_key,
-        register_digest(&inputs.chain_id, &fields).unwrap(),
-    )
-}
-
-/// ATTEST for one registration, signed by the verifier key.
-fn attest(inputs: &AttestInputs) -> AttestExpected {
-    let fields = DelegateRegisterFields {
-        dk: hex32(&inputs.dk),
-        provider: provider(inputs.provider),
-        handle: &inputs.handle,
-        proof_id: &inputs.proof_id,
-    };
-    let window = AttestationWindow {
-        not_before: inputs.not_before,
-        expires_at: inputs.expires_at,
-    };
-    let digest = attest_digest(&inputs.chain_id, &fields, &window).unwrap();
-    let (verifier_key, signing_key) = signer(&inputs.verifier_secret_seed);
-    AttestExpected {
-        digest: hex_of(&digest),
-        verifier_key,
-        sig: hex_of(&signing_key.sign(&digest).to_bytes()),
-    }
-}
-
-/// RETIRE of the entry whose key derives from `dk_sk`, signed by that key.
-fn retire(inputs: &RetireInputs) -> SignedDigestExpected {
-    let signing_key = DelegateSigningKey::from_secret_seed(hex32(&inputs.dk_sk));
-    let fields = DelegateRetireFields {
-        delegate_index: inputs.delegate_index,
-        dk: signing_key.delegate_key().to_bytes(),
-    };
-    signed_digest(
-        &signing_key,
-        retire_digest(&inputs.chain_id, &fields).unwrap(),
-    )
-}
-
-/// BALLOT signed by the key derived from `dk_sk`.
-fn ballot(inputs: &BallotInputs) -> SignedDigestExpected {
-    let signing_key = DelegateSigningKey::from_secret_seed(hex32(&inputs.dk_sk));
-    let fields = DelegateBallotFields {
-        vote_round_id: hex32(&inputs.vote_round_id),
-        delegate_index: inputs.delegate_index,
-        options: inputs.options.clone(),
-    };
-    signed_digest(
-        &signing_key,
-        ballot_digest(&inputs.chain_id, &fields).unwrap(),
-    )
 }
 
 /// Whether no string in `items` is a prefix of another, equal ones included.
@@ -210,11 +134,10 @@ fn kv_key(inputs: &KvKeyInputs) -> KvKeyExpected {
     let round_id = || hex32(inputs.vote_round_id.as_deref().unwrap());
     let key = match inputs.kind.as_str() {
         "entry" => delegate_entry_store_key(inputs.delegate_index.unwrap()).to_vec(),
-        "used_key" => used_delegate_key_store_key(&hex32(inputs.dk.as_deref().unwrap())).to_vec(),
-        "handle" => delegate_handle_store_key(
-            provider(inputs.provider.unwrap()),
-            inputs.handle.as_deref().unwrap(),
-        ),
+        "address" => {
+            delegate_address_store_key(&address(inputs.address.as_deref().unwrap())).to_vec()
+        }
+        "handle" => delegate_handle_store_key(inputs.handle.as_deref().unwrap()),
         "next_index" => NEXT_DELEGATE_INDEX_STORE_KEY.to_vec(),
         "params" => PROXY_PARAMS_STORE_KEY.to_vec(),
         "ballot" => delegate_ballot_store_key(&round_id(), inputs.delegate_index.unwrap()).to_vec(),
@@ -232,8 +155,7 @@ fn entry(inputs: &EntryInputs) -> EntryExpected {
         Ok(entry) => EntryExpected {
             entry: Some(EntryFields {
                 index: entry.index,
-                dk: hex_of(&entry.dk.to_bytes()),
-                provider: entry.provider.code(),
+                address: entry.address.encode(),
                 handle: entry.handle,
                 proof_id: entry.proof_id,
                 status: entry.status.code(),
@@ -249,63 +171,29 @@ fn entry(inputs: &EntryInputs) -> EntryExpected {
     }
 }
 
-/// The key rule's verdict.
-fn key_rule(inputs: &KeyRuleInputs) -> KeyRuleExpected {
-    KeyRuleExpected {
-        error: validate_ed25519_key(&hex32(&inputs.key))
-            .err()
-            .map(error_name),
+/// The `sv1…` string, fingerprint and display of one address.
+fn address_encoding(inputs: &AddressEncodingInputs) -> AddressEncodingExpected {
+    let address = DelegateAddress::from_bytes(bytes(&inputs.bytes));
+    AddressEncodingExpected {
+        address: address.encode(),
+        fingerprint: address.fingerprint().to_string(),
+        display: format!(
+            "#{} \u{b7} {}",
+            inputs.delegate_index,
+            address.fingerprint()
+        ),
     }
 }
 
-/// The ZIP-215 and key-rule verdicts for one signature.
-fn zip215(inputs: &Zip215Inputs) -> Zip215Expected {
-    let public_key = hex32(&inputs.public_key);
-    let signature: [u8; 64] = bytes(&inputs.signature);
-    Zip215Expected {
-        error: verify_zip215(&public_key, &decode_hex(&inputs.message), &signature)
-            .err()
-            .map(error_name),
-        key_rule_error: validate_ed25519_key(&public_key).err().map(error_name),
-    }
-}
-
-/// The public key, both strings and the display of one secret seed.
-fn key_encoding(inputs: &KeyEncodingInputs) -> KeyEncodingExpected {
-    let signing_key = DelegateSigningKey::from_secret_seed(hex32(&inputs.dk_sk));
-    let dk = signing_key.delegate_key();
-    KeyEncodingExpected {
-        dk: hex_of(&dk.to_bytes()),
-        zvdk: dk.encode(),
-        zvdsk: signing_key.export().to_string(),
-        fingerprint: dk.fingerprint().to_string(),
-        display: format!("#{} \u{b7} {}", inputs.delegate_index, dk.fingerprint()),
-    }
-}
-
-/// The key a `zvdk1…` string decodes to, or why it is refused.
-fn key_decode(inputs: &KeyTextInputs) -> KeyDecodeExpected {
-    match DelegateKey::decode(&inputs.text) {
-        Ok(dk) => KeyDecodeExpected {
-            dk: Some(hex_of(&dk.to_bytes())),
+/// The bytes an `sv1…` string decodes to, or why it is refused.
+fn address_decode(inputs: &AddressTextInputs) -> AddressDecodeExpected {
+    match DelegateAddress::decode(&inputs.text) {
+        Ok(address) => AddressDecodeExpected {
+            bytes: Some(hex_of(&address.to_bytes())),
             error: None,
         },
-        Err(error) => KeyDecodeExpected {
-            dk: None,
-            error: Some(error_name(error)),
-        },
-    }
-}
-
-/// The secret seed a `zvdsk1…` string imports, or why it is refused.
-fn key_import(inputs: &KeyTextInputs) -> KeyImportExpected {
-    match DelegateSigningKey::import(&inputs.text) {
-        Ok(signing_key) => KeyImportExpected {
-            dk_sk: Some(hex_of(signing_key.secret_seed())),
-            error: None,
-        },
-        Err(error) => KeyImportExpected {
-            dk_sk: None,
+        Err(error) => AddressDecodeExpected {
+            bytes: None,
             error: Some(error_name(error)),
         },
     }
@@ -348,12 +236,12 @@ fn dc_secrets(inputs: &DcSecretsInputs) -> DcSecretsExpected {
 fn marker(inputs: &MarkerInputs) -> MarkerExpected {
     match DelegateMarker::parse(&inputs.text) {
         Ok(marker) => MarkerExpected {
-            dk: Some(marker.dk.encode()),
+            address: Some(marker.address.encode()),
             canonical_text: Some(marker.to_text()),
             error: None,
         },
         Err(error) => MarkerExpected {
-            dk: None,
+            address: None,
             canonical_text: None,
             error: Some(error_name(error)),
         },
@@ -392,9 +280,8 @@ pub fn wallet_list(inputs: &WalletListPayloadInputs) -> WalletList {
             .iter()
             .map(|row| WalletListRow {
                 index: row.index,
-                provider: row.provider,
                 handle: row.handle.clone(),
-                dk: row.dk.clone(),
+                address: row.address.clone(),
                 name: row.name.clone(),
             })
             .collect(),
@@ -418,9 +305,8 @@ struct PublishedWalletList {
 #[derive(Serialize)]
 struct PublishedWalletListRow {
     index: u32,
-    provider: u32,
     handle: String,
-    dk: String,
+    address: String,
     name: String,
 }
 
@@ -447,9 +333,8 @@ pub fn render_wallet_list(list: &WalletList, signatures: &[(&str, [u8; 64])]) ->
             .iter()
             .map(|row| PublishedWalletListRow {
                 index: row.index,
-                provider: row.provider,
                 handle: row.handle.clone(),
-                dk: row.dk.clone(),
+                address: row.address.clone(),
                 name: row.name.clone(),
             })
             .collect(),
@@ -523,18 +408,9 @@ fn wallet_list_document(inputs: &WalletListDocumentInputs) -> WalletListDocument
     }
 }
 
-/// The provider for a vector's wire code.
-fn provider(code: u32) -> IdentityProvider {
-    IdentityProvider::from_code(code).expect("vectors use provider 1 or 2")
-}
-
-/// A digest with the signing key's public key and its signature.
-fn signed_digest(signing_key: &DelegateSigningKey, digest: [u8; 32]) -> SignedDigestExpected {
-    SignedDigestExpected {
-        dk: hex_of(&signing_key.delegate_key().to_bytes()),
-        digest: hex_of(&digest),
-        dk_sig: hex_of(&signing_key.sign_digest(&digest)),
-    }
+/// The address a vector's `sv1…` string names.
+fn address(text: &str) -> DelegateAddress {
+    DelegateAddress::decode(text).expect("vectors name canonical addresses")
 }
 
 /// The RFC 8032 key for a vector secret seed, as hex, and its signing key.

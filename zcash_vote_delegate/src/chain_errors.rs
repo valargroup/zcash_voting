@@ -18,7 +18,7 @@ pub enum ProxyChainError {
     RoundNotActive = 4,
     /// 5: a zero-knowledge proof does not verify.
     InvalidProof = 5,
-    /// 6: a RedPallas or Ed25519 signature does not verify.
+    /// 6: a signature does not verify.
     InvalidSignature = 6,
     /// 7: the commitment-tree anchor height has no root.
     InvalidAnchorHeight = 7,
@@ -30,7 +30,8 @@ pub enum ProxyChainError {
     ProxyDelegationPaused = 51,
     /// 52: the batch reached its `expiry_height` without landing.
     ProxyBatchExpired = 52,
-    /// 53: no delegate entry has this index.
+    /// 53: no delegate entry has this index, or the signer of a ballot or
+    /// retirement has no live entry.
     DelegateNotFound = 53,
     /// 54: the delegate is suspended.
     DelegateSuspended = 54,
@@ -40,20 +41,13 @@ pub enum ProxyChainError {
     DelegateBallotExists = 57,
     /// 58: the ballot has the wrong option count or an option out of range.
     InvalidBallot = 58,
-    /// 59: the params verifier set is empty, so registration is closed.
-    RegistrationClosed = 59,
-    /// 60: the registry has reached `max_delegates`.
+    /// 60: the registry has reached `max_delegates`, which is 0 while
+    /// registration is closed.
     RegistryFull = 60,
-    /// 61: the delegate key was registered before.
-    DelegateKeyReused = 61,
+    /// 61: the address already has a live entry.
+    DelegateAddressInUse = 61,
     /// 62: the handle already has a live entry.
     HandleTaken = 62,
-    /// 64: an attestation's verifier, window or signature is invalid.
-    InvalidAttestation = 64,
-    /// 65: too few distinct verifiers attested.
-    InsufficientAttestations = 65,
-    /// 66: a delegate or verifier key fails the Ed25519 key rule.
-    InvalidDelegateKey = 66,
     /// 68: the params payload is invalid.
     InvalidProxyParams = 68,
     /// 69: the round is not a proxy round, or proxy delegation is off.
@@ -62,7 +56,7 @@ pub enum ProxyChainError {
 
 impl ProxyChainError {
     /// Every error, in code order.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 20] = [
         Self::DuplicateNullifier,
         Self::RoundNotFound,
         Self::RoundNotActive,
@@ -78,13 +72,9 @@ impl ProxyChainError {
         Self::DelegateRetired,
         Self::DelegateBallotExists,
         Self::InvalidBallot,
-        Self::RegistrationClosed,
         Self::RegistryFull,
-        Self::DelegateKeyReused,
+        Self::DelegateAddressInUse,
         Self::HandleTaken,
-        Self::InvalidAttestation,
-        Self::InsufficientAttestations,
-        Self::InvalidDelegateKey,
         Self::InvalidProxyParams,
         Self::ProxyDelegationDisabled,
     ];
@@ -112,13 +102,9 @@ impl ProxyChainError {
             Self::DelegateRetired => "ErrDelegateRetired",
             Self::DelegateBallotExists => "ErrDelegateBallotExists",
             Self::InvalidBallot => "ErrInvalidBallot",
-            Self::RegistrationClosed => "ErrRegistrationClosed",
             Self::RegistryFull => "ErrRegistryFull",
-            Self::DelegateKeyReused => "ErrDelegateKeyReused",
+            Self::DelegateAddressInUse => "ErrDelegateAddressInUse",
             Self::HandleTaken => "ErrHandleTaken",
-            Self::InvalidAttestation => "ErrInvalidAttestation",
-            Self::InsufficientAttestations => "ErrInsufficientAttestations",
-            Self::InvalidDelegateKey => "ErrInvalidDelegateKey",
             Self::InvalidProxyParams => "ErrInvalidProxyParams",
             Self::ProxyDelegationDisabled => "ErrProxyDelegationDisabled",
         }

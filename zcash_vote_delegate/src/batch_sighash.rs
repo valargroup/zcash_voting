@@ -1,8 +1,14 @@
 //! D1, the 0x09 `MsgProxyDelegationBatch` sighash, and the batch identity
 //! derived from it (contract §4.1).
+//!
+//! D1 is signed with RedPallas under each DC's `r_vpk`. Its domain and the
+//! three existing `SVOTE_` sighash domains are prefix-free together, so no
+//! preimage of one digest can be read as another's.
 
-use super::PROXY_DELEGATION_BATCH_SIGHASH_DOMAIN;
 use crate::{DigestError, DigestPreimage};
+
+/// Domain of D1, the 0x09 batch sighash (§4.1).
+pub const PROXY_DELEGATION_BATCH_SIGHASH_DOMAIN: &str = "SVOTE_PROXY_DELEGATION_BATCH_SIGHASH_V1";
 
 /// The public fields of one `ProxyDelegationAction` that D1 binds, in D1 order.
 /// The ZKP4 proof binds them as public inputs and `vote_auth_sig` signs D1, so
