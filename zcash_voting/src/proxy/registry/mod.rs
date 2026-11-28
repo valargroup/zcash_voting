@@ -20,7 +20,6 @@ mod view;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 
-pub(in crate::proxy) use listing::identity_provider;
 pub use pre_proving::{check_delegates, confirm_proof_requests};
 pub use proofs::{ProvenRecord, ProvenValue, RegistryProofRequest, MAX_REGISTRY_ENTRY_BYTES};
 pub use registry_cache::{ChainReadError, RegistryCache, REGISTRY_LIMIT};

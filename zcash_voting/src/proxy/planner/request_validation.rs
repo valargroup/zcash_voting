@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 
 use super::BundleBallots;
-use zcash_vote_delegate::{is_canonical_handle, DelegateKey};
+use zcash_vote_delegate::{is_canonical_handle, DelegateAddress};
 
 use crate::{
-    proxy::{registry::identity_provider, MAX_PROXY_DELEGATES, WHOLE_ALLOCATION_BPS},
+    proxy::{MAX_PROXY_DELEGATES, WHOLE_ALLOCATION_BPS},
     wire::{ProxyDelegateChoice, ProxyDelegationError},
 };
 
@@ -60,14 +60,12 @@ fn admit_choices(choices: &[ProxyDelegateChoice]) -> Result<(), ProxyDelegationE
                 "delegate {delegate_index} needs a share of at least 1 basis point"
             )));
         }
-        // A handle not canonical for its provider, or a key that is not a
-        // canonical `zvdk1…` delegate key, no entry could hold.
-        let provider = identity_provider(choice.provider);
-        if !is_canonical_handle(provider, &choice.handle)
-            || DelegateKey::decode(&choice.dk).is_err()
+        // A handle that is not a canonical X handle, or an address that is
+        // not a canonical `sv1…` string, no entry could hold.
+        if !is_canonical_handle(&choice.handle) || DelegateAddress::decode(&choice.address).is_err()
         {
             return Err(ProxyDelegationError::other(format!(
-                "delegate {delegate_index}'s handle or key is malformed"
+                "delegate {delegate_index}'s handle or address is malformed"
             )));
         }
     }

@@ -170,17 +170,14 @@ pub(crate) fn bound_executor<T: ChainTransport>(
         .unwrap()
 }
 
-/// A choice of `delegate_index` for `percent_bps`: `delegate<index>` on X,
-/// with the key of a secret seed made of the index's low byte.
+/// A choice of `delegate_index` for `percent_bps`: `delegate<index>`, with
+/// an address of 20 copies of the index's low byte.
 pub(crate) fn delegate_choice(delegate_index: u32, percent_bps: u16) -> ProxyDelegateChoice {
-    let seed = [delegate_index as u8; 32];
     ProxyDelegateChoice {
         delegate_index,
         percent_bps,
-        provider: crate::wire::ProxyDelegateProvider::X,
         handle: format!("delegate{delegate_index}"),
-        dk: zcash_vote_delegate::DelegateSigningKey::from_secret_seed(seed)
-            .delegate_key()
+        address: zcash_vote_delegate::DelegateAddress::from_bytes([delegate_index as u8; 20])
             .encode(),
     }
 }

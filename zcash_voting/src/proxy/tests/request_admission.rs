@@ -49,10 +49,10 @@ fn each_choice_names_a_distinct_real_delegate_with_a_share() {
     );
 }
 
-/// A choice carries a handle canonical for its provider and a canonical
-/// `zvdk1` key, since no entry could hold anything else.
+/// A choice carries a canonical X handle and a canonical `sv1` address,
+/// since no entry could hold anything else.
 #[test]
-fn a_choice_names_a_canonical_handle_and_key() {
+fn a_choice_names_a_canonical_handle_and_address() {
     let good = choice(5, 5_000);
     let malformed = [
         ProxyDelegateChoice {
@@ -60,7 +60,7 @@ fn a_choice_names_a_canonical_handle_and_key() {
             ..good.clone()
         },
         ProxyDelegateChoice {
-            dk: "qqqs-yqcy-q5rq-wzqf".to_owned(),
+            address: "qqqs-yqcy-q5rq-wzqf".to_owned(),
             ..good
         },
     ];
@@ -68,7 +68,7 @@ fn a_choice_names_a_canonical_handle_and_key() {
         let request = vec![choice.clone()];
         assert_eq!(
             refusal(&request, &[100]),
-            ProxyDelegationError::other("delegate 5's handle or key is malformed"),
+            ProxyDelegationError::other("delegate 5's handle or address is malformed"),
             "{choice:?}"
         );
     }

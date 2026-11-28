@@ -92,7 +92,7 @@ END;
 -- `proxy::PROXY_DELEGATION_ENABLED` is set, so these tables stay empty.
 --
 -- A round's one proxy allocation per wallet: the choices exactly as
--- committed (`[{delegate_index, percent_bps, provider, handle, dk}]`).
+-- committed (`[{delegate_index, percent_bps, handle, address}]`).
 -- It is never amended.
 CREATE TABLE proxy_allocations (
     round_id        TEXT NOT NULL,
