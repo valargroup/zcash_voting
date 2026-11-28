@@ -10,9 +10,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{de, Deserialize, Deserializer};
 use unicode_normalization::is_nfc;
 
-use crate::{
-    is_canonical_handle, verify_zip215, DelegateAddress, DelegateStatus, ProxyDelegateEntry,
-};
+use crate::{is_canonical_handle, DelegateAddress, DelegateStatus, ProxyDelegateEntry};
 
 /// The wallet list's `format`.
 pub const WALLET_LIST_FORMAT: &str = "zcash-vote-wallet-list/v1";
@@ -189,9 +187,10 @@ impl VerifiedWalletList {
 /// first problem in this order: size, top level and `format`, shape, field
 /// rules, wallet, chain, signature.
 ///
-/// A signature counts only when its `key_id` is a pinned key's and it passes
-/// [`verify_zip215`] over [`WalletList::payload`] under that pinned key. Other
-/// signatures are ignored, so keys trusted elsewhere never widen who signs.
+/// A signature counts only when its `key_id` is a pinned key's and it
+/// verifies over [`WalletList::payload`] under that pinned key with ZIP-215
+/// rules (`ed25519-zebra`). Other signatures are ignored, so keys trusted
+/// elsewhere never widen who signs.
 pub fn verify_wallet_list(
     document: &[u8],
     wallet_id: &str,
@@ -220,7 +219,12 @@ pub fn verify_wallet_list(
         .iter()
         .find(|pinned| {
             signatures.iter().any(|(key_id, sig)| {
-                *key_id == pinned.key_id && verify_zip215(&pinned.public_key, &payload, sig).is_ok()
+                *key_id == pinned.key_id
+                    && ed25519_zebra::VerificationKey::try_from(pinned.public_key)
+                        .and_then(|key| {
+                            key.verify(&ed25519_zebra::Signature::from_bytes(sig), &payload)
+                        })
+                        .is_ok()
             })
         })
         .ok_or(WalletListError::NoPinnedSignature)?;

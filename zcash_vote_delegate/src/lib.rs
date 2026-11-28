@@ -15,7 +15,7 @@
 //! - Marker and lookalikes (§11.5, §11.7): [`DelegateMarker`] and
 //!   [`are_lookalikes`].
 //! - Wallet list (§12.3): [`verify_wallet_list`], with ZIP-215 signatures
-//!   ([`verify_zip215`], §0).
+//!   (§0).
 //! - Chain errors (§6): [`ProxyChainError`].
 //!
 //! Golden vectors live in `test-vectors/proxy_delegation_v1.json` and
@@ -31,7 +31,6 @@ mod lookalike;
 mod marker;
 mod store_keys;
 mod wallet_list;
-mod zip215;
 
 pub use batch_sighash::{
     proxy_batch_digest, proxy_batch_sighash, DigestError, ProxyDelegationActionFields,
@@ -59,4 +58,3 @@ pub use wallet_list::{
     MAX_WALLET_LIST_BYTES, MAX_WALLET_LIST_ROWS, MAX_WALLET_LIST_SIGNATURES, WALLET_LIST_DOMAIN,
     WALLET_LIST_FORMAT,
 };
-pub use zip215::{verify_zip215, SignatureError};

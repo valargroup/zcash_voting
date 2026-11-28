@@ -4499,7 +4499,6 @@ dependencies = [
  "base64",
  "bech32",
  "blake2b_simd",
- "curve25519-dalek",
  "ed25519-zebra",
  "hex",
  "serde",

@@ -16,7 +16,7 @@ use vectors::{
     cases, decode_hex, hex32, hex_of, model::*, render, COMMITTED_VECTORS, VECTOR_FILE_PATH,
 };
 use zcash_vote_delegate::{
-    verify_wallet_list, verify_zip215, PinnedListKey, ProxyDelegateEntry, WALLET_LIST_DOMAIN,
+    verify_wallet_list, PinnedListKey, ProxyDelegateEntry, WALLET_LIST_DOMAIN,
 };
 
 /// Environment variable that allows the writer test to rewrite the file.
@@ -60,7 +60,8 @@ fn assert_same(path: &str, committed: &Value, recomputed: &Value) {
 /// Asserts that an Ed25519 signature from the file verifies under ZIP-215.
 fn assert_signature(context: &str, public_key: &str, message: &[u8], signature: &str) {
     let signature: [u8; 64] = vectors::bytes(signature);
-    verify_zip215(&hex32(public_key), message, &signature)
+    ed25519_zebra::VerificationKey::try_from(hex32(public_key))
+        .and_then(|key| key.verify(&ed25519_zebra::Signature::from_bytes(&signature), message))
         .unwrap_or_else(|error| panic!("{context}: {error}"));
 }
 
