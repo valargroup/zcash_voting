@@ -3,7 +3,7 @@
 //! that setup. Every path that clears, replaces or prunes setup refuses such a
 //! bundle with its own error, and a proved batch counts as broadcast evidence.
 
-use super::fixtures::{commit, db_with_bundle_weights, request, ROUND_ID, WALLET_ID};
+use super::fixtures::{commit, db_with_bundle_weights, dump_table, request, ROUND_ID, WALLET_ID};
 use crate::{
     proxy::DcShareLayout,
     storage::{queries, VotingDb},
@@ -204,4 +204,18 @@ fn a_proved_batch_is_evidence_that_keeps_the_round() {
         db.discard_unbroadcast_delegation(ROUND_ID, Some(0)),
         Err(VotingError::DelegationAlreadyBroadcast { .. })
     ));
+}
+
+/// Without broadcast evidence, round deletion cascades to the allocation and
+/// its slots, although the slots' bundle reference does not cascade.
+#[test]
+fn deleting_a_round_removes_its_allocation() {
+    let db = db_with_bundle_weights(&[60, 40]);
+    commit_on_bundle_zero(&db);
+
+    db.clear_round(ROUND_ID).unwrap();
+
+    for table in ["proxy_allocations", "proxy_slots"] {
+        assert!(dump_table(&db, table).is_empty(), "{table}");
+    }
 }

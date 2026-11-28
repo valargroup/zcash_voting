@@ -3,7 +3,6 @@
 mod fixtures;
 pub(crate) mod submission_fixtures;
 
-mod account_deletion;
 mod allocation_lifecycle;
 mod availability;
 mod batch_attempt;
