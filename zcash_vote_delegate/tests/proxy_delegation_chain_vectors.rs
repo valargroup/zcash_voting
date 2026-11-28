@@ -16,7 +16,7 @@ const COMMITTED_CHAIN_VECTORS: &str =
 
 /// The file's SHA-256, recorded in contract §13.
 const CHAIN_VECTORS_SHA256: &str =
-    "fdfe5131df8bb8a37b9025567e3b6d8cd41e04a106f6d2f3102952efa5f3f244";
+    "cbeaa12d18039607950516aa06cd511e24aac9300152ea3d9dc74b61ba6c8fbf";
 
 /// The parts of the chain vector file this crate checks.
 #[derive(Deserialize)]
