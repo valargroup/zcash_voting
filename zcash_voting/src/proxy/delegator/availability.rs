@@ -24,7 +24,7 @@ use crate::{
 pub const PROXY_DELEGATION_WALLET_VERSION: &str = "v1";
 
 /// The chain's `proxy_delegation_version` (capability field 4) this build
-/// implements, tags 0x09 and 0x0B with 8 DC slots per registration.
+/// implements: tag 0x09 with 8 DC slots, and the delegate messages.
 pub const PROXY_DELEGATION_CHAIN_VERSION: u32 = 1;
 
 /// Capability field 5 fingerprints of this build's circuits, BLAKE2b-256 of
