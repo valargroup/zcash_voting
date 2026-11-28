@@ -36,7 +36,6 @@
 //! [`DelegationPipeline::ensure_delegation_setups`](crate::DelegationPipeline::ensure_delegation_setups),
 //! which builds any missing setup without PIR or proving.
 
-mod ballot_pages;
 pub(crate) mod batch;
 mod delegator;
 mod planner;
