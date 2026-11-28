@@ -967,11 +967,9 @@ impl VotingDb {
 
     /// Delete every durable voting row owned by the current wallet.
     ///
-    /// Round-owned state, including proxy allocations and their slots, is
-    /// removed through the `rounds` cascade. The same transaction also removes
-    /// the rows that belong to no round: the PIR proof cache, so a wallet
-    /// deletion cannot leave browse-only warm-up material behind, and the
-    /// account's delegate-mode keys and signed ballots.
+    /// Round-owned state is removed through the `rounds` cascade. The same
+    /// transaction also removes round-independent PIR proof-cache rows, so a
+    /// wallet deletion cannot leave browse-only warm-up material behind.
     pub fn clear_wallet_state(&self) -> Result<u32, VotingError> {
         let wallet_id = self.wallet_id();
         let _lease = self
@@ -1010,15 +1008,6 @@ impl VotingDb {
         .map_err(|e| VotingError::Internal {
             message: format!("failed to delete wallet PIR proof cache: {e}"),
         })?;
-        for table in ["proxy_delegate_ballots", "proxy_delegate_keys"] {
-            tx.execute(
-                &format!("DELETE FROM {table} WHERE wallet_id = :wallet_id"),
-                rusqlite::named_params! { ":wallet_id": &wallet_id },
-            )
-            .map_err(|e| VotingError::Internal {
-                message: format!("failed to delete wallet {table}: {e}"),
-            })?;
-        }
         tx.commit().map_err(|e| {
             VotingError::from_sqlite("failed to commit wallet voting-state cleanup", &e)
         })?;

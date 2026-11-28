@@ -69,7 +69,7 @@ fn without_combined_cast_rejections(schema: &str) -> String {
 }
 
 /// Every table version 26 adds.
-const PROXY_TABLES: [&str; 10] = [
+const PROXY_TABLES: [&str; 8] = [
     "proxy_allocations",
     "proxy_slots",
     "proxy_batches",
@@ -78,8 +78,6 @@ const PROXY_TABLES: [&str; 10] = [
     "proxy_dc_landings",
     "proxy_share_plans",
     "proxy_dc_shares",
-    "proxy_delegate_keys",
-    "proxy_delegate_ballots",
 ];
 
 /// Inserts a `proxy_delegation_batch` lifecycle row into the round of

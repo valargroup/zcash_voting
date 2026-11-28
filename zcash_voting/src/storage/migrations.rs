@@ -174,8 +174,6 @@ DROP TABLE IF EXISTS proxy_batch_dcs;
 DROP TABLE IF EXISTS proxy_batches;
 DROP TABLE IF EXISTS proxy_slots;
 DROP TABLE IF EXISTS proxy_allocations;
-DROP TABLE IF EXISTS proxy_delegate_ballots;
-DROP TABLE IF EXISTS proxy_delegate_keys;
 DROP TABLE IF EXISTS combined_cast_rejections;
 DROP TABLE IF EXISTS pir_proof_cache;
 DROP TABLE IF EXISTS ballot_intent;
@@ -330,9 +328,7 @@ fn reconcile_combined_preview(conn: &Connection) -> Result<bool, VotingError> {
              DROP TABLE IF EXISTS proxy_batch_dcs;
              DROP TABLE IF EXISTS proxy_batches;
              DROP TABLE IF EXISTS proxy_slots;
-             DROP TABLE IF EXISTS proxy_allocations;
-             DROP TABLE IF EXISTS proxy_delegate_ballots;
-             DROP TABLE IF EXISTS proxy_delegate_keys;",
+             DROP TABLE IF EXISTS proxy_allocations;",
         )
         .map_err(migration_error)?;
     let actual = preview_schema_fingerprint(conn)?;
