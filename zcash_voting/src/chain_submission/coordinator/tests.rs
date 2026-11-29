@@ -21,6 +21,7 @@ use crate::{
         generation::{ChainSubmissionRequest, ExpectedTreeLayout},
         protocol::ChainProtocolClient,
         store::memory::InMemoryChainSubmissionStore,
+        tests::scripted_chain::{block_height, chain_height},
         CandidateTransactionHash, ChainHttpRequest, ChainHttpResponse, ChainPostDispatch,
         ChainSubmissionGeneration, ChainSubmissionGenerationDigest, ChainSubmissionIdentity,
         ChainSubmissionPending, ChainSubmissionStateEvidence, ChainSubmissionTarget,
@@ -682,8 +683,8 @@ async fn nullifier_spent_pass_on_a_lagging_replica_keeps_the_vote_recovering() {
         422,
         br#"{"code":2,"log":"nullifier already spent"}"#.to_vec(),
     )));
-    transport.queue(Ok(chain_height_response(200)));
-    transport.queue(Ok(validator_set_height_response(199)));
+    transport.queue(chain_height(200));
+    transport.queue(block_height(199));
     for response in tree_responses(&[[8; 32]]) {
         transport.queue(Ok(response));
     }
@@ -1954,28 +1955,16 @@ fn pending() -> ChainHttpResponse {
     ChainHttpResponse::json(404, br#"{"error":"tx not found"}"#.to_vec())
 }
 
-/// The vote chain height route's answer at `height` (contracts-v1 §8).
-fn chain_height_response(height: u64) -> ChainHttpResponse {
-    ChainHttpResponse::json(200, format!(r#"{{"height":"{height}"}}"#).into_bytes())
-}
-
-/// A replica's validator-set answer when its last block is `height`, read
-/// before its snapshot. CometBFT reports the next block's height.
-fn validator_set_height_response(height: u64) -> ChainHttpResponse {
-    ChainHttpResponse::json(
-        200,
-        format!(r#"{{"block_height":"{}","validators":[]}}"#, height + 1).into_bytes(),
-    )
-}
-
 /// Queues what code 2's pass reads before its snapshot: the highest height
 /// the one endpoint reports, then its replica's height, both `height`.
 fn queue_code_two_heights(transport: &ScriptedTransport, height: u64) {
-    transport.queue(Ok(chain_height_response(height)));
-    transport.queue(Ok(validator_set_height_response(height)));
+    transport.queue(chain_height(height));
+    transport.queue(block_height(height));
 }
 
-fn tree_responses(leaves: &[[u8; 32]]) -> Vec<ChainHttpResponse> {
+/// One exact-tree pass over a tree holding `leaves`: its snapshot, then its
+/// one leaf page unless it is empty.
+pub(in crate::chain_submission) fn tree_responses(leaves: &[[u8; 32]]) -> Vec<ChainHttpResponse> {
     if leaves.is_empty() {
         return vec![ChainHttpResponse::json(
             200,

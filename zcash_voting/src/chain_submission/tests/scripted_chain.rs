@@ -6,13 +6,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
-use vote_commitment_tree::incrementalmerkletree::frontier::Frontier;
-use vote_commitment_tree::{MerkleHashVote, TREE_DEPTH};
 
 use crate::{
     chain_submission::{
-        ChainHttpRequest, ChainHttpResponse, ChainTransport, ChainTransportError,
+        coordinator::tests::tree_responses, ChainHttpRequest, ChainHttpResponse, ChainTransport, ChainTransportError,
         ChainTransportFuture,
     },
     proxy::{
@@ -258,40 +255,11 @@ pub(crate) fn landed(
 /// Scripts one exact-tree pass of a proxy batch over a tree holding
 /// `leaves`: the replica's snapshot, then its one leaf page.
 pub(crate) fn expect_tree_pass(chain: &ScriptedChain, leaves: &[[u8; 32]]) {
-    let snapshot = |tree: serde_json::Value| json(200, serde_json::json!({ "tree": tree }));
-    if leaves.is_empty() {
-        chain.expect(
-            "GET",
-            "/latest",
-            snapshot(serde_json::json!({ "next_index": 0, "height": 0 })),
-        );
-        return;
+    let mut responses = tree_responses(leaves).into_iter();
+    chain.expect("GET", "/latest", Ok(responses.next().unwrap()));
+    if let Some(page) = responses.next() {
+        chain.expect("GET", "/leaves", Ok(page));
     }
-    let mut frontier: Frontier<MerkleHashVote, { TREE_DEPTH as u8 }> = Frontier::empty();
-    for leaf in leaves {
-        assert!(frontier.append(MerkleHashVote::from_bytes(leaf).unwrap()));
-    }
-    let root = BASE64_STANDARD.encode(frontier.root().to_bytes());
-    let encoded = leaves
-        .iter()
-        .map(|leaf| BASE64_STANDARD.encode(leaf))
-        .collect::<Vec<_>>();
-    chain.expect(
-        "GET",
-        "/latest",
-        snapshot(serde_json::json!({ "next_index": leaves.len(), "root": root, "height": 1 })),
-    );
-    chain.expect(
-        "GET",
-        "/leaves",
-        json(
-            200,
-            serde_json::json!({
-                "blocks": [{ "height": 1, "start_index": 0, "leaves": encoded, "root": root }],
-                "next_from_height": 0,
-            }),
-        ),
-    );
 }
 
 /// [`expect_tree_pass`] on a replica at `height`, as a pass with a required

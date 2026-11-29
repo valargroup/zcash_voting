@@ -1767,4 +1767,4 @@ fn lookup_failure(
 
 mod proxy_batch;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
