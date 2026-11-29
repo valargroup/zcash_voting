@@ -1,6 +1,6 @@
 //! Behavior tests for proxy delegation, grouped by what they pin.
 
-mod fixtures;
+pub(crate) mod fixtures;
 pub(crate) mod submission_fixtures;
 
 mod allocation_lifecycle;

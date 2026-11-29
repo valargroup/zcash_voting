@@ -168,52 +168,22 @@ fn a_proxy_step_resolves_to_its_obligation() {
 /// committed slots plan a batch, and a bundle without slots has none.
 #[test]
 fn the_snapshot_reads_each_bundle_s_batch_progress() {
-    use crate::round::VotingDb;
+    use crate::proxy::{
+        tests::fixtures::{commit, db_with_bundle_weights, request, ROUND_ID, WALLET_ID},
+        DcShareLayout,
+    };
     use crate::round_planning::load_round_snapshot;
-    use crate::storage::queries;
 
-    const WALLET: &str = "proxy-hold";
-    let db = VotingDb::open_in_memory().unwrap();
-    db.set_wallet_id(WALLET);
-    {
-        let conn = db.conn();
-        queries::insert_round(
-            &conn,
-            WALLET,
-            crate::Network::Testnet,
-            &crate::types::VotingRoundParams {
-                vote_round_id: ROUND.to_string(),
-                snapshot_height: 1_000,
-                ea_pk: vec![0xEA; 32],
-                nc_root: vec![0xAA; 32],
-                nullifier_imt_root: vec![0xBB; 32],
-            },
-            None,
-        )
-        .unwrap();
-        for bundle_index in 0..3 {
-            queries::insert_bundle(&conn, ROUND, WALLET, bundle_index, &[]).unwrap();
-        }
-        conn.execute(
-            "INSERT INTO proxy_allocations
-                 (round_id, wallet_id, choices_json, committed_at)
-             VALUES (?1, ?2, '[{}]', 1)",
-            rusqlite::params![ROUND, WALLET],
-        )
-        .unwrap();
-        for (bundle_index, dc_slot) in [(0, 0), (0, 1), (1, 0)] {
-            conn.execute(
-                "INSERT INTO proxy_slots
-                     (round_id, wallet_id, bundle_index, dc_slot, delegate_index,
-                      weight_ballots, layout, dc_slot_nf, alpha_v)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 1, 0, zeroblob(32), zeroblob(32))",
-                rusqlite::params![ROUND, WALLET, bundle_index, dc_slot, 7 + dc_slot],
-            )
-            .unwrap();
-        }
-    }
+    // Shares of 50% and 25% over bundles of 60, 30 and 10 ballots pack two
+    // slots into bundle 0, one into bundle 1 and none into bundle 2.
+    let db = db_with_bundle_weights(&[60, 30, 10]);
+    commit(
+        &db,
+        &request(&[(17, 5_000), (3, 2_500)]),
+        DcShareLayout::Standard,
+    );
     let progress = || {
-        db.read_transaction("test", |tx| load_round_snapshot(tx, WALLET, ROUND))
+        db.read_transaction("test", |tx| load_round_snapshot(tx, WALLET_ID, ROUND_ID))
             .unwrap()
             .proxy_batches
             .into_iter()

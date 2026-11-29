@@ -23,10 +23,10 @@ use crate::{
 };
 
 /// A canonical 32-byte round id, so the round can own lifecycle identities.
-pub(super) const ROUND_ID: &str =
+pub(crate) const ROUND_ID: &str =
     "0101010101010101010101010101010101010101010101010101010101010101";
 /// The wallet every single-wallet fixture belongs to.
-pub(super) const WALLET_ID: &str = "proxy-wallet";
+pub(crate) const WALLET_ID: &str = "proxy-wallet";
 
 pub(super) use super::submission_fixtures::delegate_choice as choice;
 
@@ -58,7 +58,7 @@ pub(super) fn already_voted(bundle_index: u32) -> ProxyDelegationError {
 }
 
 /// A request choosing each `(delegate_index, percent_bps)` in order.
-pub(super) fn request(choices: &[(u32, u16)]) -> Vec<ProxyDelegateChoice> {
+pub(crate) fn request(choices: &[(u32, u16)]) -> Vec<ProxyDelegateChoice> {
     choices
         .iter()
         .map(|&(delegate_index, percent_bps)| choice(delegate_index, percent_bps))
@@ -138,7 +138,7 @@ pub(super) fn planning_case(
 /// `weights` whole ballots, each stored with a sub-ballot remainder of
 /// zatoshi that planning must drop, and the delegation setup the round
 /// hotkey reproduces (see [`add_round`]).
-pub(super) fn db_with_bundle_weights(weights: &[u64]) -> VotingDb {
+pub(crate) fn db_with_bundle_weights(weights: &[u64]) -> VotingDb {
     let db = VotingDb::open_in_memory().unwrap();
     db.set_wallet_id(WALLET_ID);
     add_round(&db, WALLET_ID, weights);
@@ -279,7 +279,7 @@ pub(super) fn hotkey_van(ballots: u64, van_comm_rand: &[u8; 32]) -> Vec<u8> {
 
 /// Previews and commits `request` with `layout`, slots drawn from a seeded
 /// CSPRNG.
-pub(super) fn commit(
+pub(crate) fn commit(
     db: &VotingDb,
     request: &[ProxyDelegateChoice],
     layout: DcShareLayout,
