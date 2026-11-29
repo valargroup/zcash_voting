@@ -1236,6 +1236,10 @@ where
     /// cannot complete, or on which no replica reaches that height, leaves the
     /// row `Recovering` with its dispatch evidence so a later pass converges.
     /// Status-only advancement has no scan and ends the generation at once.
+    ///
+    /// A 0x09 proxy batch settles here too, always under exact tree. Its
+    /// no-match leaves the row `Recovering` and pending, so a later step sends
+    /// the batch again, and its registration found alone splits it off.
     #[allow(
         clippy::too_many_arguments,
         reason = "the code-2 settlement keeps each captured authority explicit"
@@ -1288,18 +1292,23 @@ where
             ),
             // The no-match authorization is deliberately discarded: code 2
             // already proved the nullifiers spent, so nothing may dispatch.
+            RecoveryScan::NoMatch(_discarded_authorization) if derived.is_proxy_batch() => {
+                current.public_result()
+            }
             RecoveryScan::NoMatch(_discarded_authorization) => end_hashless(),
             RecoveryScan::Interrupted => current.public_result(),
             RecoveryScan::Lagging(record) => record.public_result(),
-            // Only a proxy batch probes for a split-off leaf, and a proxy
-            // batch settles code 2 in `settle_proxy_nullifier_spent`.
-            RecoveryScan::RegistrationLanded { .. } => {
-                Err(ChainSubmissionFailure::with_durable_state(
-                    ChainSubmissionFailureKind::InvariantViolation,
-                    ChainSubmissionState::Recovering,
-                    "only a proxy batch probes for a landed registration",
-                ))
-            }
+            // Only a proxy batch probes for a split-off leaf.
+            RecoveryScan::RegistrationLanded { position } => self
+                .retire_proxy(
+                    request,
+                    derived,
+                    ProxyRetirement::RegistrationLanded {
+                        registration_position: position,
+                    },
+                    Some(ChainSubmissionState::Recovering),
+                )?
+                .public_result(),
         }
     }
 

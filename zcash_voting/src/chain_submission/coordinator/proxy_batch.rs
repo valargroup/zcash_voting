@@ -2,18 +2,18 @@
 //! in `docs/chain_submission_invariants.md`, "Proxy delegation batches"
 //! (Classification).
 
-use super::{ChainSubmissionClock, ChainSubmissionCoordinator, RecoveryScan, SubmissionControl};
+use super::{ChainSubmissionClock, ChainSubmissionCoordinator, SubmissionControl};
 use crate::chain_submission::{
     coordination::{CapturedSubmissionOperation, SubmissionOperationLease},
     generation::DerivedChainSubmission,
     protocol::{proxy_batch_rejection_kind, ChainRejectionKind, CommittedTransaction},
-    recovery::RequiredReplicaHeight,
     state::SubmissionObservation,
     store::{
         ChainSubmissionStore, ProxyRetirement, StoreAdvancementRequest, StoredChainSubmission,
     },
-    ChainSubmissionDiagnostic, ChainSubmissionDiagnosticKind, ChainSubmissionFailure,
-    ChainSubmissionPending, ChainSubmissionResult, ChainSubmissionState, ChainTransport,
+    ChainRecoveryMode, ChainSubmissionDiagnostic, ChainSubmissionDiagnosticKind,
+    ChainSubmissionFailure, ChainSubmissionPending, ChainSubmissionResult, ChainSubmissionState,
+    ChainTransport,
 };
 
 /// A definite 0x09 failure a pass settles.
@@ -103,64 +103,17 @@ where
             // spent them first: an earlier attempt or a lifted registration.
             ChainRejectionKind::NullifierAlreadySpent => {
                 let current = record(&diagnostic)?;
-                self.settle_proxy_nullifier_spent(
-                    request, operation, lease, derived, current, control,
+                self.settle_nullifier_spent_after_dispatch(
+                    request,
+                    operation,
+                    lease,
+                    derived,
+                    &current,
+                    ChainRecoveryMode::ExactTree,
+                    control,
                 )
                 .await
             }
-        }
-    }
-
-    /// Resolves "nullifier already spent" for a hashless `Recovering` 0x09
-    /// row with one tree pass at the highest reported height.
-    ///
-    /// The layout confirms the batch, and the registration alone splits it
-    /// off. Otherwise the row stays `Recovering` and pending, and its retry
-    /// authorization is discarded, so a later step sends the batch again.
-    async fn settle_proxy_nullifier_spent(
-        &self,
-        request: &StoreAdvancementRequest,
-        operation: &CapturedSubmissionOperation,
-        lease: &SubmissionOperationLease,
-        derived: &DerivedChainSubmission,
-        current: StoredChainSubmission,
-        control: &dyn SubmissionControl,
-    ) -> Result<ChainSubmissionResult, ChainSubmissionFailure> {
-        match self
-            .scan_tree(
-                derived,
-                None,
-                RequiredReplicaHeight::HighestReported,
-                operation,
-                lease,
-                control,
-            )
-            .await?
-        {
-            RecoveryScan::Match {
-                final_van_position,
-                vote_commitment_positions,
-            } => self.confirm_tree(
-                request,
-                operation,
-                derived,
-                final_van_position,
-                vote_commitment_positions,
-                control,
-            ),
-            RecoveryScan::RegistrationLanded { position } => self
-                .retire_proxy(
-                    request,
-                    derived,
-                    ProxyRetirement::RegistrationLanded {
-                        registration_position: position,
-                    },
-                    Some(ChainSubmissionState::Recovering),
-                )?
-                .public_result(),
-            RecoveryScan::NoMatch(_discarded_authorization) => current.public_result(),
-            RecoveryScan::Interrupted => current.public_result(),
-            RecoveryScan::Lagging(record) => record.public_result(),
         }
     }
 
