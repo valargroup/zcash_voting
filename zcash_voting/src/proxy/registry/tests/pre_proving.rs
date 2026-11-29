@@ -35,10 +35,7 @@ fn request(picked: &[ProxyDelegateEntry]) -> ProxyAllocationRequest {
 
 /// The one verdict for a choice of `picked`, given `proofs`.
 fn verdict(picked: &ProxyDelegateEntry, proofs: &[ProvenRecord]) -> DelegateCheck {
-    let context = ConfirmContext {
-        wallet_list: None,
-        first_new_index: None,
-    };
+    let context = ConfirmContext { wallet_list: None };
     check_delegates(&context, &request(std::slice::from_ref(picked)), proofs)[0].check
 }
 
@@ -149,7 +146,6 @@ fn the_confirm_listing_comes_from_the_proven_entry() {
     ));
     let context = ConfirmContext {
         wallet_list: Some(&list),
-        first_new_index: Some(18),
     };
     // The chain's entry 18 is not the delegate the list reviewed.
     let other = with_status(
@@ -170,14 +166,14 @@ fn the_confirm_listing_comes_from_the_proven_entry() {
     assert_eq!(confirmed[0].check, DelegateCheck::Ok);
     assert_eq!(alice.handle, "alice");
     assert_eq!(alice.address, address(17).encode());
-    assert!(alice.reviewed && !alice.new_this_round);
+    assert!(alice.reviewed);
 
     let mallory = confirmed[1].listing.as_ref().unwrap();
     assert_eq!(confirmed[1].check, DelegateCheck::Mismatch);
     assert_eq!(mallory.handle, "mallory");
     assert_eq!(mallory.fingerprint, address(99).fingerprint());
     assert_eq!(mallory.status, DelegateEntryStatus::Suspended);
-    assert!(!mallory.reviewed && mallory.new_this_round);
+    assert!(!mallory.reviewed);
 
     assert_eq!(confirmed[2].check, DelegateCheck::CannotVerify);
     assert_eq!(confirmed[2].listing, None);

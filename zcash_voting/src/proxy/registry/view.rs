@@ -16,9 +16,6 @@ pub struct RegistryView<'a> {
     pub cache: &'a RegistryCache,
     /// The newest verified wallet list. Without it browse is empty.
     pub wallet_list: Option<&'a VerifiedWalletList>,
-    /// The round's `next_delegate_index_at_creation`, which labels entries
-    /// new this round, when the host knows it.
-    pub first_new_index: Option<u32>,
 }
 
 impl RegistryView<'_> {
@@ -77,7 +74,7 @@ impl RegistryView<'_> {
 
     /// The listing of `entry` in this view.
     fn listing(&self, entry: &ProxyDelegateEntry) -> ProxyDelegateListing {
-        listing(entry, self.list(), self.first_new_index)
+        listing(entry, self.list())
     }
 
     /// The verified list's content.

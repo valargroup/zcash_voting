@@ -13,9 +13,6 @@ use crate::wire::{
 pub struct ConfirmContext<'a> {
     /// The newest verified wallet list, for the listings.
     pub wallet_list: Option<&'a VerifiedWalletList>,
-    /// The round's `next_delegate_index_at_creation`, which labels entries
-    /// new this round, when the host knows it.
-    pub first_new_index: Option<u32>,
 }
 
 /// One choice at confirm.
@@ -80,7 +77,7 @@ pub fn check_delegates(
             };
             ConfirmedDelegate {
                 check,
-                listing: entry.map(|entry| listing(&entry, wallet_list, context.first_new_index)),
+                listing: entry.map(|entry| listing(&entry, wallet_list)),
             }
         })
         .collect()

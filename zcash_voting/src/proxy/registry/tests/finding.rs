@@ -12,7 +12,7 @@ use crate::{
 /// The registry the wallet cached:
 ///
 /// - 17 `alice`;
-/// - 19 `bob`, and 23 `bob_dev`, new this round;
+/// - 19 `bob` and 23 `bob_dev`;
 /// - 31 `carol`, suspended;
 /// - 40 `dave`, retired.
 fn registry() -> RegistryCache {
@@ -43,13 +43,11 @@ fn list() -> VerifiedWalletList {
     ))
 }
 
-/// The view over `registry` and `list`, in a round whose first new entry is
-/// 20.
+/// The view over `registry` and `list`.
 fn view<'a>(registry: &'a RegistryCache, list: Option<&'a VerifiedWalletList>) -> RegistryView<'a> {
     RegistryView {
         cache: registry,
         wallet_list: list,
-        first_new_index: Some(20),
     }
 }
 
@@ -62,7 +60,6 @@ fn alice() -> ProxyDelegateListing {
         fingerprint: address(17).fingerprint(),
         reviewed: true,
         display_name: Some("Delegate 17".to_owned()),
-        new_this_round: false,
         status: DelegateEntryStatus::Active,
     }
 }
@@ -84,26 +81,19 @@ fn browse_shows_the_list_rows_the_cache_holds_with_their_reviewed_status() {
     let browse = view(&registry, Some(&list)).browse();
     assert!(!browse.list_unavailable);
     assert_eq!(browse.list_version, Some(3));
-    let shown: Vec<(u32, bool, DelegateEntryStatus, bool)> = browse
+    let shown: Vec<(u32, bool, DelegateEntryStatus)> = browse
         .listed
         .iter()
-        .map(|listing| {
-            (
-                listing.index,
-                listing.reviewed,
-                listing.status,
-                listing.new_this_round,
-            )
-        })
+        .map(|listing| (listing.index, listing.reviewed, listing.status))
         .collect();
     assert_eq!(
         shown,
         [
-            (17, true, DelegateEntryStatus::Active, false),
-            (19, false, DelegateEntryStatus::Active, false),
-            (23, true, DelegateEntryStatus::Active, true),
-            (31, false, DelegateEntryStatus::Suspended, true),
-            (40, false, DelegateEntryStatus::Retired, true),
+            (17, true, DelegateEntryStatus::Active),
+            (19, false, DelegateEntryStatus::Active),
+            (23, true, DelegateEntryStatus::Active),
+            (31, false, DelegateEntryStatus::Suspended),
+            (40, false, DelegateEntryStatus::Retired),
         ]
     );
     assert_eq!(browse.listed[0], alice());
