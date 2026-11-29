@@ -34,19 +34,10 @@ use crate::{
     storage::{queries, VotingDb},
     types::VotingError,
     wire::{
-        DelegateBallotView, ProxyAllocationStatus, ProxyDelegationError, ProxyDelegationProgress,
-        ProxyDelegationStage, ProxyDelegationView,
+        DelegateBallotKind, DelegateBallotView, ProxyAllocationStatus, ProxyDelegationError,
+        ProxyDelegationProgress, ProxyDelegationStage, ProxyDelegationView, ProxyRoundPhase,
     },
 };
-
-/// Where the round stands on chain, from the status the host last read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ProxyRoundPhase {
-    /// `PENDING` or `ACTIVE`: ballots and shares may still land.
-    Active,
-    /// `TALLYING` or `FINALIZED`. Each pool was counted or dropped.
-    Closed,
-}
 
 /// The delegator's view of the wallet's allocation for `round_id`, or `None`
 /// before one is committed. `ballots` is the round's ballot list.
@@ -276,14 +267,14 @@ pub(crate) fn delegation_stage(
 
 /// A delegate's ballot view from its options in the round's list.
 fn ballot_view(options: Option<&[u32]>, phase: ProxyRoundPhase) -> DelegateBallotView {
-    match (phase, options) {
-        (ProxyRoundPhase::Active, Some(options)) => DelegateBallotView::Submitted {
-            options: options.to_vec(),
-        },
-        (ProxyRoundPhase::Active, None) => DelegateBallotView::NoBallotYet,
-        (ProxyRoundPhase::Closed, Some(options)) => DelegateBallotView::Counted {
-            options: options.to_vec(),
-        },
-        (ProxyRoundPhase::Closed, None) => DelegateBallotView::NotCounted,
+    let kind = match (phase, options) {
+        (ProxyRoundPhase::Active, Some(_)) => DelegateBallotKind::Submitted,
+        (ProxyRoundPhase::Active, None) => DelegateBallotKind::NoBallotYet,
+        (ProxyRoundPhase::Closed, Some(_)) => DelegateBallotKind::Counted,
+        (ProxyRoundPhase::Closed, None) => DelegateBallotKind::NotCounted,
+    };
+    DelegateBallotView {
+        kind,
+        options: options.unwrap_or_default().to_vec(),
     }
 }

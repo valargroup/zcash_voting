@@ -120,24 +120,38 @@ pub enum ProxyDelegationStage {
     NotCounted,
 }
 
-/// A chosen delegate's ballot as published for the round.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// Where the round stands on chain, from the status the host last read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum DelegateBallotView {
+pub enum ProxyRoundPhase {
+    /// `PENDING` or `ACTIVE`: ballots and shares may still land.
+    Active,
+    /// `TALLYING` or `FINALIZED`. Each pool was counted or dropped.
+    Closed,
+}
+
+/// Which view of a chosen delegate's published ballot applies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DelegateBallotKind {
     /// The round is active and no ballot landed.
     NoBallotYet,
     /// The round is active and the ballot landed.
-    Submitted {
-        /// One option per proposal, in proposal order.
-        options: Vec<u32>,
-    },
+    Submitted,
     /// The tally transition counted the delegate's pool into this ballot.
-    Counted {
-        /// One option per proposal, in proposal order.
-        options: Vec<u32>,
-    },
+    Counted,
     /// No ballot landed before the tally, so the pool was not counted.
     NotCounted,
+}
+
+/// A chosen delegate's ballot as published for the round.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DelegateBallotView {
+    /// Which view applies.
+    pub kind: DelegateBallotKind,
+    /// `Submitted` and `Counted`: one option per proposal, in proposal
+    /// order. Empty for the other kinds.
+    pub options: Vec<u32>,
 }
 
 /// One chosen delegate's delegation.

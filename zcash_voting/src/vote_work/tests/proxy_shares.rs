@@ -29,7 +29,7 @@ use crate::{
             batch_digest, bound_executor, proved_batch_with, scripted_chain_config, FixtureAnchor,
             ProvedBatchFixture, HOTKEY_SECRET, ROUND_ID, WALLET_ID,
         },
-        DcShareLayout, DelegateBallotList, ProxyRoundPhase, POOL_PROPOSAL_ID,
+        DcShareLayout, DelegateBallotList, POOL_PROPOSAL_ID,
     },
     round::VotingDb,
     round_drive::{NoopRoundDriveReporter, RoundDriver, RoundHostSourceBridge, RoundQuiescence},
@@ -40,7 +40,10 @@ use crate::{
         os_random_bytes, track_pending_shares, CommitmentRef, ShareKey, ShareTrackingParams,
         ShareTrackingReport,
     },
-    wire::{DelegateBallotView, ProxyDelegationProgress, ProxyDelegationStage},
+    wire::{
+        DelegateBallotKind, DelegateBallotView, ProxyDelegationProgress, ProxyDelegationStage,
+        ProxyRoundPhase,
+    },
     ChainSubmissionControl, HelperClient, HelperHealth, RoundExecutor, RoundHostContext,
     RoundStepDisposition, RoundStepFailureKind,
 };
@@ -893,7 +896,11 @@ async fn an_unknown_outcome_at_a_removed_helper_does_not_hide_a_short_share() {
 
 #[tokio::test]
 async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() {
-    use DelegateBallotView::{Counted, NoBallotYet, NotCounted, Submitted};
+    use DelegateBallotKind::{Counted, NoBallotYet, NotCounted, Submitted};
+    let ballot = |kind, options: &[u32]| DelegateBallotView {
+        kind,
+        options: options.to_vec(),
+    };
     use ProxyDelegationStage::{HandedOff, Included, Preparing};
     let (round, chain) = proved_round(DcShareLayout::Standard);
     let none = ballot_list(&[]);
@@ -907,8 +914,8 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
     assert_eq!(
         delegations(&round, &none, active),
         [
-            (17, 23, Preparing, NoBallotYet),
-            (5, 17, Preparing, NoBallotYet)
+            (17, 23, Preparing, ballot(NoBallotYet, &[])),
+            (5, 17, Preparing, ballot(NoBallotYet, &[]))
         ]
     );
     assert!(!job(&round).broadcast_started);
@@ -917,8 +924,8 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
     assert_eq!(
         delegations(&round, &none, active),
         [
-            (17, 23, Included, NoBallotYet),
-            (5, 17, Included, NoBallotYet)
+            (17, 23, Included, ballot(NoBallotYet, &[])),
+            (5, 17, Included, ballot(NoBallotYet, &[]))
         ]
     );
     let landed = job(&round);
@@ -933,8 +940,8 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
     assert_eq!(
         delegations(&round, &published, active),
         [
-            (17, 23, HandedOff, Submitted { options: vec![0] }),
-            (5, 17, Included, Submitted { options: vec![1] })
+            (17, 23, HandedOff, ballot(Submitted, &[0])),
+            (5, 17, Included, ballot(Submitted, &[1]))
         ]
     );
 
@@ -944,18 +951,18 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
     assert_eq!(
         delegations(&round, &published, closed),
         [
-            (17, 23, HandedOff, Counted { options: vec![0] }),
+            (17, 23, HandedOff, ballot(Counted, &[0])),
             (
                 5,
                 17,
                 ProxyDelegationStage::NotCounted,
-                Counted { options: vec![1] }
+                ballot(Counted, &[1])
             )
         ]
     );
     assert_eq!(
         delegations(&round, &ballot_list(&[(17, &[0])]), closed)[1].3,
-        NotCounted,
+        ballot(NotCounted, &[]),
         "delegate 5 published no ballot before the tally"
     );
 }

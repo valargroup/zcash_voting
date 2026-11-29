@@ -85,10 +85,10 @@ pub use crate::vote::VanWitness;
 mod proxy_delegator;
 mod proxy_registry;
 pub use proxy_delegator::{
-    DelegateBallotView, GovNullifierProof, ProxyAllocationPreview, ProxyAllocationRequest,
-    ProxyAllocationStatus, ProxyAvailability, ProxyAvailabilityKind, ProxyDelegateChoice,
-    ProxyDelegationError, ProxyDelegationErrorKind, ProxyDelegationProgress, ProxyDelegationStage,
-    ProxyDelegationView, ProxyPreviewDelegation,
+    DelegateBallotKind, DelegateBallotView, GovNullifierProof, ProxyAllocationPreview,
+    ProxyAllocationRequest, ProxyAllocationStatus, ProxyAvailability, ProxyAvailabilityKind,
+    ProxyDelegateChoice, ProxyDelegationError, ProxyDelegationErrorKind, ProxyDelegationProgress,
+    ProxyDelegationStage, ProxyDelegationView, ProxyPreviewDelegation, ProxyRoundPhase,
 };
 pub use proxy_registry::{
     ConfirmedDelegate, DelegateCheck, DelegateEntryStatus, DelegateLookup, DelegateLookupKind,

@@ -6,10 +6,9 @@ use crate::{
     proxy::{
         delegator::{dc_stage, delegation_stage},
         shares::DcDeliveryProgress,
-        ProxyRoundPhase,
     },
     session::ProxyBatchStage,
-    wire::ProxyDelegationStage,
+    wire::{ProxyDelegationStage, ProxyRoundPhase},
 };
 
 use ProxyDelegationStage::{HandedOff, Included, NotCounted, Preparing, Submitting};

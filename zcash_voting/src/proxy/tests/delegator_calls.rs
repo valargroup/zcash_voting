@@ -14,14 +14,14 @@ use crate::{
     proxy::{
         batch_layout, commit, load_allocation, preview, preview_allocation,
         registry::{ProvenRecord, ProvenValue, RegistryProofRequest},
-        status, DelegateBallotList, ProxyRoundPhase,
+        status, DelegateBallotList,
     },
     session::Decision,
     storage::VotingDb,
     vote_work::RoundHostContext,
     wire::{
         ProxyAllocationPreview, ProxyAllocationRequest, ProxyDelegateChoice, ProxyDelegationError,
-        ProxyDelegationErrorKind, ProxyDelegationStage,
+        ProxyDelegationErrorKind, ProxyDelegationStage, ProxyRoundPhase,
     },
 };
 

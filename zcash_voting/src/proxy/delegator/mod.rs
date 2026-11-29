@@ -17,7 +17,7 @@ pub use availability::{
     PROXY_DELEGATION_CHAIN_VERSION, PROXY_DELEGATION_WALLET_VERSION,
 };
 pub use ballots::{delegate_ballots_path, DelegateBallotList};
-pub use status::{progress, status, ProxyRoundPhase};
+pub use status::{progress, status};
 
 #[cfg(test)]
 pub(crate) use status::{dc_stage, delegation_stage};
