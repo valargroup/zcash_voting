@@ -32,8 +32,8 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   delegator calls (`availability`, `preview`, `commit`) and the registry
   client (`proxy::registry`: registry cache, X handle search, active
   delegates, paste and scan by `sv1…` delegate address, the pre-proving check of
-  each chosen delegate's proven entry). A commit either
-  delegates the whole weight or
+  each chosen delegate's proven entry). A commit takes the round hotkey,
+  which every DC derives from, and either delegates the whole weight or
   needs the kept share's ballot answers recorded first. Once a vote of the
   round has a saved share plan, preview and commit refuse with
   `AlreadyVoted` and `availability` reports it. A committed delegation is

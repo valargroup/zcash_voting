@@ -3,7 +3,9 @@
 //! records it once and only while the plan still previews the same, every
 //! chosen delegate's registry check is `Ok` and the vote has not ended.
 
-use super::fixtures::{answered_db_with_bundle_weights, choice, host_at, FIXTURE_ROSTER, ROUND_ID};
+use super::fixtures::{
+    answered_db_with_bundle_weights, choice, host_at, FIXTURE_ROSTER, HOTKEY_SECRET, ROUND_ID,
+};
 use crate::{
     proxy::{batch_layout, commit, load_allocation, preview, preview_allocation},
     storage::VotingDb,
@@ -87,6 +89,7 @@ fn a_commit_with_the_kept_share_unanswered_is_refused() {
             &allowed(),
             &early(),
             &[1, 2],
+            &HOTKEY_SECRET,
         )),
         ProxyDelegationErrorKind::KeptShareUnanswered
     );
@@ -105,6 +108,7 @@ fn a_commit_records_the_previewed_plan_once() {
         &allowed(),
         &early(),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
     )
     .unwrap();
 
@@ -138,6 +142,7 @@ fn a_commit_records_the_previewed_plan_once() {
             &allowed(),
             &early(),
             &FIXTURE_ROSTER,
+            &HOTKEY_SECRET,
         )),
         ProxyDelegationErrorKind::Other,
         "the allocation is final"
@@ -179,6 +184,7 @@ fn a_commit_is_refused_unless_the_registry_check_allows_every_choice() {
                 &checks,
                 &early(),
                 &FIXTURE_ROSTER,
+                &HOTKEY_SECRET,
             )),
             expected,
             "{case}: {checks:?}"
@@ -224,6 +230,7 @@ fn a_commit_needs_the_round_s_timing_before_its_vote_end() {
                 &allowed(),
                 &host,
                 &FIXTURE_ROSTER,
+                &HOTKEY_SECRET,
             )),
             expected,
             "{case}"

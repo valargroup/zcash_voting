@@ -1,13 +1,13 @@
-//! Batch planning and building without proving: every slot's nullifier is the
-//! circuit's, planning writes it and the randomizer once, and the same slots
-//! always rebuild byte-identical DCs in the committed layout.
+//! Building a batch without proving: every slot's nullifier is the
+//! circuit's, only the round hotkey commits and builds the slots, and the
+//! same slots always rebuild byte-identical DCs in the committed layout.
 
 use voting_circuits::proxy_delegation::{dc_slot_nullifier_hash, ProxyDelegationBundle};
 use voting_crypto_deps::CircuitValue as _;
 
 use super::fixtures::{
-    commit, db_with_hotkey_setup, host_at, hotkey_van, request, van_comm_rand, HOTKEY_SECRET,
-    NETWORK, ROUND_ID, WALLET_ID,
+    answered_db_with_bundle_weights, commit, db_with_bundle_weights, host_at, hotkey_van, request,
+    seeded_rng, van_comm_rand, FIXTURE_ROSTER, HOTKEY_SECRET, NETWORK, ROUND_ID, WALLET_ID,
 };
 use crate::wire::ProxyDelegateChoice;
 use crate::{
@@ -17,11 +17,11 @@ use crate::{
     },
     hotkey::{spending_key_from_hotkey_seed, VOTING_HOTKEY_ACCOUNT_INDEX},
     proxy::{
-        batch::{build_dc_chain, load_chain_inputs, plan_batch_slots, BatchAnchor, BuiltDc},
-        batch_layout, load_allocation, DcShareLayout,
+        batch::{build_dc_chain, load_chain_inputs, BatchAnchor, BuiltDc},
+        batch_layout, commit_allocation, load_allocation, preview_allocation, DcShareLayout,
     },
     storage::VotingDb,
-    types::VotingError,
+    wire::ProxyAllocationPreview,
 };
 
 /// Three delegates over one bundle, keeping a remainder, so the batch has
@@ -30,10 +30,9 @@ fn three_delegates() -> Vec<ProxyDelegateChoice> {
     request(&[(17, 2_300), (5, 1_700), (9, 700)])
 }
 
-/// Plans bundle 0's batch under the fixture hotkey and rebuilds its DCs from
-/// the stored plan, carrying the registration.
-fn plan_and_build(db: &VotingDb) -> Vec<BuiltDc> {
-    plan_batch_slots(db, ROUND_ID, 0, &HOTKEY_SECRET, NETWORK).unwrap();
+/// Rebuilds bundle 0's DCs from its committed slots under the fixture
+/// hotkey, carrying the registration.
+fn build(db: &VotingDb) -> Vec<BuiltDc> {
     let inputs = db
         .read_transaction("test", |tx| {
             load_chain_inputs(tx, ROUND_ID, WALLET_ID, 0, NETWORK)
@@ -64,10 +63,10 @@ fn dc_bytes(bundle: &ProxyDelegationBundle) -> Vec<Vec<u8>> {
 /// nullifier is the stored one.
 #[test]
 fn every_slot_nullifier_is_the_circuit_s() {
-    let db = db_with_hotkey_setup(&[100]);
+    let db = db_with_bundle_weights(&[100]);
     commit(&db, &three_delegates(), DcShareLayout::Standard);
 
-    let built = plan_and_build(&db);
+    let built = build(&db);
 
     let spending_key =
         spending_key_from_hotkey_seed(&HOTKEY_SECRET, NETWORK, VOTING_HOTKEY_ACCOUNT_INDEX)
@@ -82,12 +81,7 @@ fn every_slot_nullifier_is_the_circuit_s() {
     let mut nullifiers = Vec::new();
     for slot in stored.slots() {
         let expected = dc_slot_nullifier_hash(nk, round, rand, slot.dc_slot).to_repr();
-        assert_eq!(
-            slot.dc_slot_nullifier,
-            Some(expected),
-            "slot {}",
-            slot.dc_slot
-        );
+        assert_eq!(slot.dc_slot_nullifier, expected, "slot {}", slot.dc_slot);
         nullifiers.push(expected);
     }
     nullifiers.sort_unstable();
@@ -101,47 +95,58 @@ fn every_slot_nullifier_is_the_circuit_s() {
     }
 }
 
-/// Planning again neither redraws a randomizer nor rewrites a nullifier, and
-/// a hotkey that cannot reproduce the stored nullifiers is refused.
+/// Commit draws each DC its own randomizer, and only the round hotkey the
+/// bundle's registration VAN was made for commits or builds the slots:
+/// another one is refused before anything is written, and cannot rebuild
+/// the committed DCs.
 #[test]
-fn a_batch_is_planned_once() {
-    let db = db_with_hotkey_setup(&[100]);
-    commit(&db, &three_delegates(), DcShareLayout::Standard);
+fn only_the_round_hotkey_commits_and_builds_the_slots() {
+    let db = answered_db_with_bundle_weights(&[100]);
+    let other_hotkey = [0x22; 64];
+    let plan =
+        preview_allocation(&db, ROUND_ID, &three_delegates(), DcShareLayout::Standard).unwrap();
+    let refused = commit_allocation(
+        &db,
+        ROUND_ID,
+        &three_delegates(),
+        DcShareLayout::Standard,
+        &ProxyAllocationPreview::from(&plan),
+        &FIXTURE_ROSTER,
+        &other_hotkey,
+        &mut seeded_rng(1),
+    )
+    .unwrap_err();
+    assert!(
+        refused
+            .detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("not made for this round hotkey")),
+        "{refused:?}"
+    );
+    assert_eq!(load_allocation(&db, ROUND_ID).unwrap(), None);
 
-    let first = plan_batch_slots(&db, ROUND_ID, 0, &HOTKEY_SECRET, NETWORK).unwrap();
-    let again = plan_batch_slots(&db, ROUND_ID, 0, &HOTKEY_SECRET, NETWORK).unwrap();
-    assert_eq!(first, again);
-    let mut randomizers: Vec<_> = first.iter().map(|slot| slot.alpha_v).collect();
+    commit(&db, &three_delegates(), DcShareLayout::Standard);
+    let inputs = db
+        .read_transaction("test", |tx| {
+            load_chain_inputs(tx, ROUND_ID, WALLET_ID, 0, NETWORK)
+        })
+        .unwrap();
+    let mut randomizers: Vec<_> = inputs.slots.iter().map(|slot| slot.alpha_v).collect();
     randomizers.sort_unstable();
     randomizers.dedup();
-    assert_eq!(
-        randomizers.len(),
-        first.len(),
-        "each DC has its own randomizer"
-    );
-
-    let other_hotkey = [0x22; 64];
-    match plan_batch_slots(&db, ROUND_ID, 0, &other_hotkey, NETWORK).unwrap_err() {
-        VotingError::InvalidInput { message } => {
-            assert!(message.contains("do not reproduce"), "{message}")
-        }
-        other => panic!("expected InvalidInput, got {other:?}"),
-    }
-    assert_eq!(
-        plan_batch_slots(&db, ROUND_ID, 0, &HOTKEY_SECRET, NETWORK).unwrap(),
-        first
-    );
+    assert_eq!(randomizers.len(), 3, "each DC has its own randomizer");
+    assert!(build_dc_chain(&inputs, &BatchAnchor::Registration, &other_hotkey).is_err());
 }
 
 /// The same slots rebuild byte-identical DCs, successor VANs, nullifiers,
 /// keys and shares, and the chain ends at a VAN holding the kept weight.
 #[test]
 fn rebuilding_the_same_slots_yields_byte_identical_dcs() {
-    let db = db_with_hotkey_setup(&[100]);
+    let db = db_with_bundle_weights(&[100]);
     let allocation = commit(&db, &three_delegates(), DcShareLayout::Standard);
 
-    let first = plan_and_build(&db);
-    let second = plan_and_build(&db);
+    let first = build(&db);
+    let second = build(&db);
 
     assert_eq!(first.len(), 3);
     for (one, other) in first.iter().zip(&second) {
@@ -169,10 +174,10 @@ fn rebuilding_the_same_slots_yields_byte_identical_dcs() {
 }
 
 /// A batch committed outside the last-moment window keeps the standard
-/// layout when it is planned and rebuilt once the window has opened.
+/// layout when it is rebuilt once the window has opened.
 #[test]
-fn the_committed_layout_survives_a_re_plan_in_the_last_moment_window() {
-    let db = db_with_hotkey_setup(&[100]);
+fn the_committed_layout_survives_a_rebuild_in_the_last_moment_window() {
+    let db = db_with_bundle_weights(&[100]);
     // A 1,000-second round: committed before its window, rebuilt inside it.
     let early = host_at(1_100, Some(1_000), Some(2_000));
     let late = host_at(1_900, Some(1_000), Some(2_000));
@@ -180,9 +185,9 @@ fn the_committed_layout_survives_a_re_plan_in_the_last_moment_window() {
     assert_eq!(batch_layout(&late), DcShareLayout::SingleShare);
     commit(&db, &three_delegates(), batch_layout(&early));
 
-    // Planning reads the stored layout; the window it now runs in does not
-    // enter planning at all.
-    for dc in plan_and_build(&db) {
+    // Building reads the stored layout; the window it now runs in does not
+    // enter it at all.
+    for dc in build(&db) {
         assert_eq!(dc.slot.layout, DcShareLayout::Standard);
         let funded_shares = dc
             .bundle
@@ -203,9 +208,8 @@ fn the_committed_layout_survives_a_re_plan_in_the_last_moment_window() {
 /// anchor enters the proofs, never the leaves.
 #[test]
 fn a_chain_anchored_batch_binds_its_anchor_and_keeps_its_dcs() {
-    let db = db_with_hotkey_setup(&[100]);
+    let db = db_with_bundle_weights(&[100]);
     commit(&db, &three_delegates(), DcShareLayout::Standard);
-    plan_batch_slots(&db, ROUND_ID, 0, &HOTKEY_SECRET, NETWORK).unwrap();
     let inputs = db
         .read_transaction("test", |tx| {
             load_chain_inputs(tx, ROUND_ID, WALLET_ID, 0, NETWORK)

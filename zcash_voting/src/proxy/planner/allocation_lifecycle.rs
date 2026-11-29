@@ -3,9 +3,11 @@
 //!
 //! A round has at most one allocation per wallet. Commit re-plans in one
 //! `BEGIN IMMEDIATE` transaction and writes every slot, so each DC's
-//! `(d, w, slot, layout)` is durable before the first proof. After that no
-//! API amends it, a second commit is refused, and storage triggers refuse
-//! any change.
+//! `(d, w, slot, layout)`, slot nullifier and spend-auth randomizer are
+//! durable before the first proof. After that no API amends it, a second
+//! commit is refused, and storage triggers refuse any change.
+
+use std::collections::BTreeMap;
 
 use rand::{rngs::OsRng, CryptoRng, RngCore};
 use rusqlite::{Transaction, TransactionBehavior};
@@ -13,15 +15,18 @@ use zcash_vote_delegate::DcShareLayout;
 
 use super::{
     allocation_store, assign_dc_slots, batch_layout, plan_allocation, AllocationPlan,
-    BundleBallots, CommittedAllocation,
+    BundleBallots, CommittedAllocation, ProxySlot,
 };
 use crate::{
-    proxy::in_transaction,
+    proxy::{
+        batch::{random_alpha_v, SlotNullifierKey},
+        blob_array, in_transaction,
+    },
     round_planning::{first_unprovable_proxy_batch, UnprovableProxyBatch},
     session::{classify_ballot_intents, load_ballot_intents},
     share_tracking::lowest_bundle_with_vote_share_plan,
-    storage::{queries, VotingDb},
-    types::validate_vote_round_id_hex,
+    storage::{operations::expected_target_van, queries, VotingDb},
+    types::{validate_vote_round_id_hex, VotingHotkey},
     vote_work::RoundHostContext,
     wire::{
         DelegateCheck, ProxyAllocationPreview, ProxyAllocationRequest, ProxyDelegateChoice,
@@ -53,7 +58,10 @@ pub fn preview(
 /// still refuse with `AlreadyVoted` or `RegistrationUnusable`, and with
 /// `KeptShareUnanswered` when the plan keeps ballots and some proposal in
 /// `roster`, the round's authenticated proposal ids, has no recorded ballot
-/// intent (see [`commit_allocation`]). Slots are drawn from the OS CSPRNG.
+/// intent (see [`commit_allocation`]). `hotkey_secret` is the round
+/// hotkey's stored secret, which every slot nullifier derives from. Slots
+/// and randomizers are drawn from the OS CSPRNG.
+#[allow(clippy::too_many_arguments)]
 pub fn commit(
     db: &VotingDb,
     request: &ProxyAllocationRequest,
@@ -61,6 +69,7 @@ pub fn commit(
     checks: &[DelegateCheck],
     host: &RoundHostContext,
     roster: &[u32],
+    hotkey_secret: &[u8],
 ) -> Result<(), ProxyDelegationError> {
     admit(request, host)?;
     require_allowed(request, checks)?;
@@ -71,6 +80,7 @@ pub fn commit(
         batch_layout(host),
         confirmed,
         roster,
+        hotkey_secret,
         &mut OsRng,
     )?;
     Ok(())
@@ -159,8 +169,8 @@ pub fn preview_allocation(
 /// Commits the current wallet's one allocation for the round. In one write
 /// transaction it re-plans `choices` under `layout`, refuses with
 /// [`ProxyDelegationErrorKind::PlanChanged`] unless the plan previews as
-/// `expected`, the preview the delegator confirmed, draws slots from `rng`,
-/// and writes the allocation and slots. Refusals are as in
+/// `expected`, the preview the delegator confirmed, plans the slots
+/// (`plan_slots`) and writes the allocation and slots. Refusals are as in
 /// `plan_uncommitted`. Returns what [`load_allocation`] reads back.
 ///
 /// A plan that keeps ballots is refused with
@@ -168,6 +178,7 @@ pub fn preview_allocation(
 /// in `roster`, the round's authenticated proposal ids, has a recorded
 /// ballot intent (a choice or a skip), read in the same transaction. So a
 /// delegation never leaves the kept share to answer later.
+#[allow(clippy::too_many_arguments)]
 pub fn commit_allocation<R: RngCore + CryptoRng>(
     db: &VotingDb,
     round_id: &str,
@@ -175,6 +186,7 @@ pub fn commit_allocation<R: RngCore + CryptoRng>(
     layout: DcShareLayout,
     expected: &ProxyAllocationPreview,
     roster: &[u32],
+    hotkey_secret: &[u8],
     rng: &mut R,
 ) -> Result<CommittedAllocation, ProxyDelegationError> {
     let wallet_id = db.wallet_id();
@@ -191,12 +203,12 @@ pub fn commit_allocation<R: RngCore + CryptoRng>(
                 ));
             }
             require_kept_share_answered(tx, round_id, &wallet_id, &plan, roster)?;
-            let allocation = CommittedAllocation {
+            let slots = plan_slots(tx, round_id, &wallet_id, &plan, hotkey_secret, rng)?;
+            allocation_store::insert_allocation(tx, round_id, &wallet_id, choices, &slots)?;
+            Ok(CommittedAllocation {
                 choices: choices.to_vec(),
-                slots: assign_dc_slots(&plan, rng),
-            };
-            allocation_store::insert_allocation(tx, round_id, &allocation, &wallet_id)?;
-            Ok(allocation)
+                slots: slots.into_iter().map(|(slot, _)| slot).collect(),
+            })
         },
     )
 }
@@ -271,6 +283,61 @@ fn plan_uncommitted(
         })
         .collect::<Result<Vec<_>, ProxyDelegationError>>()?;
     plan_allocation(choices, &bundles, layout)
+}
+
+/// Places `plan`'s DCs at slots drawn from `rng`, each with the nullifier the
+/// round hotkey `hotkey_secret` derives and a randomizer drawn from `rng`.
+/// Refuses a hotkey that the registration VAN of a bundle with slots does not
+/// reproduce from, since its nullifiers would never prove and the allocation
+/// is final.
+fn plan_slots<R: RngCore + CryptoRng>(
+    tx: &Transaction<'_>,
+    round_id: &str,
+    wallet_id: &str,
+    plan: &AllocationPlan,
+    hotkey_secret: &[u8],
+    rng: &mut R,
+) -> Result<Vec<(ProxySlot, [u8; 32])>, ProxyDelegationError> {
+    let (params, network) = queries::load_round_params_with_network(tx, round_id, wallet_id)?;
+    let target = VotingHotkey::from_stored_secret(hotkey_secret, network)?.delegation_target();
+    let key = SlotNullifierKey::new(hotkey_secret, network, round_id)?;
+    let vans: BTreeMap<u32, _> = queries::load_van_states(tx, round_id, wallet_id)?
+        .into_iter()
+        .map(|van| (van.bundle_index, van))
+        .collect();
+    let mut checked = BTreeMap::new();
+    let slots = assign_dc_slots(plan, rng, |bundle_index, dc_slot| {
+        if !checked.contains_key(&bundle_index) {
+            let missing = || {
+                ProxyDelegationError::other(format!(
+                    "bundle {bundle_index} has no stored delegation setup"
+                ))
+            };
+            let van = vans.get(&bundle_index).ok_or_else(missing)?;
+            let rand: [u8; 32] = blob_array(
+                "van_comm_rand",
+                van.van_comm_rand.as_ref().ok_or_else(missing)?,
+                |what| ProxyDelegationError::other(format!("bundle {bundle_index} stores {what}")),
+            )?;
+            let expected = expected_target_van(
+                &params,
+                target.raw_orchard_address(),
+                van.total_note_value.ok_or_else(missing)?,
+                &rand,
+            )?;
+            if van.registration_van.as_deref() != Some(expected.as_slice()) {
+                return Err(ProxyDelegationError::other(format!(
+                    "bundle {bundle_index}'s registration VAN was not made for this round hotkey"
+                )));
+            }
+            checked.insert(bundle_index, rand);
+        }
+        Ok(key.slot_nullifier(&checked[&bundle_index], dc_slot)?)
+    })?;
+    Ok(slots
+        .into_iter()
+        .map(|slot| (slot, random_alpha_v(rng)))
+        .collect())
 }
 
 /// The refusal for the first bundle a vote may have spent, or whose saved

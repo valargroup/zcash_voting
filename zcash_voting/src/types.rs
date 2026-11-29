@@ -299,6 +299,21 @@ impl VotingError {
             Self::Storage { message }
         }
     }
+
+    /// [`Self::from_sqlite`] for a row read into typed fields: a stored value
+    /// the field cannot hold, such as a negative count, a blob of the wrong
+    /// length or an unexpected NULL, is corrupt data and maps to
+    /// [`Self::Internal`].
+    pub(crate) fn from_sqlite_read(context: &str, error: &rusqlite::Error) -> Self {
+        match error {
+            rusqlite::Error::IntegralValueOutOfRange(..)
+            | rusqlite::Error::FromSqlConversionFailure(..)
+            | rusqlite::Error::InvalidColumnType(..) => Self::Internal {
+                message: format!("{context}: a stored value is corrupt: {error}"),
+            },
+            _ => Self::from_sqlite(context, error),
+        }
+    }
 }
 
 pub(crate) fn is_sqlite_busy(error: &rusqlite::Error) -> bool {

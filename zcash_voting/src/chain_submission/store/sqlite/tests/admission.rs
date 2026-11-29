@@ -200,8 +200,8 @@ fn a_bundle_held_by_its_proxy_batch_reserves_no_cast() {
              VALUES ('{ROUND}', 'wallet', '[{{}}]', 1);
              INSERT INTO proxy_slots
                  (round_id, wallet_id, bundle_index, dc_slot, delegate_index, weight_ballots,
-                  layout)
-             VALUES ('{ROUND}', 'wallet', 0, 0, 17, 1, 0);"
+                  layout, dc_slot_nf, alpha_v)
+             VALUES ('{ROUND}', 'wallet', 0, 0, 17, 1, 0, zeroblob(32), zeroblob(32));"
         ))
         .unwrap();
     let store = SqliteChainSubmissionStore::new(Arc::clone(&db));

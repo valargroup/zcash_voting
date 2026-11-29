@@ -115,6 +115,16 @@ pub(crate) fn layout_from_column(value: i64) -> Option<DcShareLayout> {
     }
 }
 
+/// Column `index` of `row` as a share layout, an unknown value failing as
+/// out of range.
+pub(crate) fn layout_column(
+    row: &rusqlite::Row<'_>,
+    index: usize,
+) -> rusqlite::Result<DcShareLayout> {
+    let value: i64 = row.get(index)?;
+    layout_from_column(value).ok_or(rusqlite::Error::IntegralValueOutOfRange(index, value))
+}
+
 /// A stored BLOB as `[u8; N]`, refusing another length with
 /// `corrupt("a {name} that is not {N} bytes")`.
 pub(in crate::proxy) fn blob_array<const N: usize, E>(

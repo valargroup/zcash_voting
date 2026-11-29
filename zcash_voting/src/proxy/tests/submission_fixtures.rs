@@ -24,8 +24,8 @@ use crate::{
     governance::{BALLOT_DIVISOR, BUNDLE_NOTE_SLOTS},
     proxy::{
         batch::{
-            build_dc_chain, insert_proved_batch, load_chain_inputs, plan_batch_slots, BatchAnchor,
-            ProvedProxyBatch, ProvedProxyDc,
+            build_dc_chain, insert_proved_batch, load_chain_inputs, BatchAnchor, ProvedProxyBatch,
+            ProvedProxyDc,
         },
         commit_allocation, preview_allocation, DcShareLayout,
     },
@@ -279,14 +279,15 @@ pub(crate) fn committed_round_for(
         layout,
         &crate::wire::ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
         &mut rand::rngs::StdRng::seed_from_u64(3),
     )
     .unwrap();
     (db, registration_signature)
 }
 
-/// [`committed_round_for`] with bundle 0's batch planned, built and stored as
-/// proved against `anchor`.
+/// [`committed_round_for`] with bundle 0's batch built and stored as proved
+/// against `anchor`.
 pub(crate) fn proved_batch(anchor: FixtureAnchor) -> ProvedBatchFixture {
     proved_batch_with(anchor, DcShareLayout::Standard)
 }
@@ -307,7 +308,6 @@ pub(crate) fn proved_batch_for(
     request: Vec<ProxyDelegateChoice>,
 ) -> ProvedBatchFixture {
     let (db, registration_signature) = committed_round_for(layout, request);
-    plan_batch_slots(&db, ROUND_ID, 0, &HOTKEY_SECRET, NETWORK).unwrap();
     let inputs = db
         .read_transaction("fixture batch inputs", |tx| {
             load_chain_inputs(tx, ROUND_ID, WALLET_ID, 0, NETWORK)

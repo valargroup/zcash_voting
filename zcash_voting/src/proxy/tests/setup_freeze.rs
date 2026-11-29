@@ -32,16 +32,6 @@ fn setup_of(db: &VotingDb, bundle_index: u32) -> (Option<Vec<u8>>, Option<i64>) 
         .unwrap()
 }
 
-/// Gives every bundle a stored `van_comm_rand`, as delegation setup does.
-fn store_van_comm_rand(db: &VotingDb) {
-    db.conn()
-        .execute(
-            "UPDATE bundles SET van_comm_rand = ?1 WHERE round_id = ?2",
-            rusqlite::params![vec![0x11_u8; 32], ROUND_ID],
-        )
-        .unwrap();
-}
-
 /// Asserts `error` is the frozen-setup refusal for `bundle_index` and `action`.
 fn assert_frozen(error: VotingError, bundle_index: u32, action: &str) {
     match error {
@@ -61,7 +51,6 @@ fn assert_frozen(error: VotingError, bundle_index: u32, action: &str) {
 #[test]
 fn a_session_reset_refuses_a_bundle_with_committed_slots() {
     let db = db_with_bundle_weights(&[60, 40]);
-    store_van_comm_rand(&db);
     commit_on_bundle_zero(&db);
     let before = (setup_of(&db, 0), setup_of(&db, 1));
 
@@ -78,7 +67,6 @@ fn a_session_reset_refuses_a_bundle_with_committed_slots() {
 #[test]
 fn a_session_reset_clears_a_kept_sibling_of_a_proved_frozen_bundle() {
     let db = db_with_bundle_weights(&[60, 40]);
-    store_van_comm_rand(&db);
     commit_on_bundle_zero(&db);
     queries::store_proof(&db.conn(), ROUND_ID, WALLET_ID, 0, &[0x01; 8], None).unwrap();
     let frozen = setup_of(&db, 0);
@@ -94,7 +82,6 @@ fn a_session_reset_clears_a_kept_sibling_of_a_proved_frozen_bundle() {
 #[test]
 fn discarding_unbroadcast_setup_refuses_a_frozen_bundle() {
     let db = db_with_bundle_weights(&[60, 40]);
-    store_van_comm_rand(&db);
     commit_on_bundle_zero(&db);
     let before = setup_of(&db, 0);
 
@@ -118,7 +105,6 @@ fn discarding_unbroadcast_setup_refuses_a_frozen_bundle() {
 #[test]
 fn replacing_a_frozen_bundle_s_setup_is_refused() {
     let db = db_with_bundle_weights(&[60, 40]);
-    store_van_comm_rand(&db);
     commit_on_bundle_zero(&db);
     let before = setup_of(&db, 0);
 
@@ -172,7 +158,6 @@ fn pruning_refuses_a_frozen_bundle() {
 #[test]
 fn a_proved_batch_is_evidence_that_keeps_the_round() {
     let db = db_with_bundle_weights(&[60, 40]);
-    store_van_comm_rand(&db);
     commit_on_bundle_zero(&db);
     db.conn()
         .execute(

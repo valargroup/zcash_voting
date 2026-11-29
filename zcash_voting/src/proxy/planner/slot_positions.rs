@@ -10,12 +10,14 @@ use rand::{seq::SliceRandom, CryptoRng, RngCore};
 use super::{AllocationPlan, PlannedDc, ProxySlot};
 
 /// Places each DC of `plan` at a uniformly random slot of its bundle's batch,
-/// with the plan's layout and no nullifier. Returns slots ordered by bundle,
-/// then slot.
-pub(crate) fn assign_dc_slots<R: RngCore + CryptoRng>(
+/// with the plan's layout and the nullifier `nullifier(bundle_index,
+/// dc_slot)` gives. Returns slots ordered by bundle, then slot, or the first
+/// error `nullifier` returns.
+pub(crate) fn assign_dc_slots<R: RngCore + CryptoRng, E>(
     plan: &AllocationPlan,
     rng: &mut R,
-) -> Vec<ProxySlot> {
+    mut nullifier: impl FnMut(u32, u8) -> Result<[u8; 32], E>,
+) -> Result<Vec<ProxySlot>, E> {
     let mut by_bundle: BTreeMap<u32, Vec<&PlannedDc>> = BTreeMap::new();
     for dc in plan.dcs() {
         by_bundle.entry(dc.bundle_index).or_default().push(dc);
@@ -36,10 +38,10 @@ pub(crate) fn assign_dc_slots<R: RngCore + CryptoRng>(
                 delegate_index: dc.delegate_index,
                 weight_ballots: dc.weight_ballots,
                 layout: plan.layout(),
-                dc_slot_nullifier: None,
+                dc_slot_nullifier: nullifier(bundle_index, dc_slot)?,
             });
         }
     }
     slots.sort_by_key(|slot| (slot.bundle_index, slot.dc_slot));
-    slots
+    Ok(slots)
 }

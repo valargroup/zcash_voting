@@ -136,7 +136,8 @@ pub(super) fn planning_case(
 
 /// A wallet database whose round [`ROUND_ID`] has bundles `0, 1, …` holding
 /// `weights` whole ballots, each stored with a sub-ballot remainder of
-/// zatoshi that planning must drop.
+/// zatoshi that planning must drop, and the delegation setup the round
+/// hotkey reproduces (see [`add_round`]).
 pub(super) fn db_with_bundle_weights(weights: &[u64]) -> VotingDb {
     let db = VotingDb::open_in_memory().unwrap();
     db.set_wallet_id(WALLET_ID);
@@ -145,17 +146,21 @@ pub(super) fn db_with_bundle_weights(weights: &[u64]) -> VotingDb {
 }
 
 /// Adds round [`ROUND_ID`] for `wallet_id`, with bundles holding `weights`
-/// whole ballots and a sub-ballot remainder each.
+/// whole ballots and a sub-ballot remainder each. Each bundle stores the
+/// delegation setup the round hotkey reproduces: a canonical
+/// `van_comm_rand`, address index 0 and the registration VAN they commit to.
+/// The round's election key is the Pallas generator, so DCs build against
+/// it.
 pub(super) fn add_round(db: &VotingDb, wallet_id: &str, weights: &[u64]) {
     let conn = db.conn();
     queries::insert_round(
         &conn,
         wallet_id,
-        Network::Testnet,
+        NETWORK,
         &VotingRoundParams {
             vote_round_id: ROUND_ID.to_string(),
             snapshot_height: 1_000,
-            ea_pk: vec![0xEA; 32],
+            ea_pk: pallas::Point::generator().to_bytes().to_vec(),
             nc_root: vec![0xAA; 32],
             nullifier_imt_root: vec![0xBB; 32],
         },
@@ -163,13 +168,27 @@ pub(super) fn add_round(db: &VotingDb, wallet_id: &str, weights: &[u64]) {
     )
     .unwrap();
     for (bundle_index, &ballots) in weights.iter().enumerate() {
-        queries::insert_bundle(&conn, ROUND_ID, wallet_id, bundle_index as u32, &[]).unwrap();
+        let bundle_index = bundle_index as u32;
+        queries::insert_bundle(&conn, ROUND_ID, wallet_id, bundle_index, &[]).unwrap();
         set_bundle_note_total(
             &conn,
             wallet_id,
-            bundle_index as u32,
+            bundle_index,
             Some(ballots * BALLOT_DIVISOR + BALLOT_DIVISOR - 1),
         );
+        let rand = van_comm_rand(bundle_index);
+        conn.execute(
+            "UPDATE bundles SET van_comm_rand = ?1, gov_comm = ?2, address_index = 0
+              WHERE round_id = ?3 AND wallet_id = ?4 AND bundle_index = ?5",
+            rusqlite::params![
+                rand.to_vec(),
+                hotkey_van(ballots, &rand),
+                ROUND_ID,
+                wallet_id,
+                bundle_index
+            ],
+        )
+        .unwrap();
     }
 }
 
@@ -258,38 +277,6 @@ pub(super) fn hotkey_van(ballots: u64, van_comm_rand: &[u8; 32]) -> Vec<u8> {
     super::submission_fixtures::hotkey_van(NETWORK, ballots * BALLOT_DIVISOR, van_comm_rand)
 }
 
-/// A wallet database whose round has bundles holding `weights` whole ballots,
-/// each with the delegation setup the round hotkey reproduces: a canonical
-/// `van_comm_rand`, address index 0 and the registration VAN they commit to.
-/// The round's election key is the Pallas generator, so DCs build against it.
-pub(super) fn db_with_hotkey_setup(weights: &[u64]) -> VotingDb {
-    let db = db_with_bundle_weights(weights);
-    {
-        let conn = db.conn();
-        conn.execute(
-            "UPDATE rounds SET ea_pk = ?1 WHERE round_id = ?2",
-            rusqlite::params![pallas::Point::generator().to_bytes().to_vec(), ROUND_ID],
-        )
-        .unwrap();
-        for (bundle_index, &ballots) in weights.iter().enumerate() {
-            let rand = van_comm_rand(bundle_index as u32);
-            conn.execute(
-                "UPDATE bundles SET van_comm_rand = ?1, gov_comm = ?2, address_index = 0
-                  WHERE round_id = ?3 AND wallet_id = ?4 AND bundle_index = ?5",
-                rusqlite::params![
-                    rand.to_vec(),
-                    hotkey_van(ballots, &rand),
-                    ROUND_ID,
-                    WALLET_ID,
-                    bundle_index as i64
-                ],
-            )
-            .unwrap();
-        }
-    }
-    db
-}
-
 /// Previews and commits `request` with `layout`, slots drawn from a seeded
 /// CSPRNG.
 pub(super) fn commit(
@@ -306,6 +293,7 @@ pub(super) fn commit(
         layout,
         &ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
         &mut seeded_rng(7),
     )
     .unwrap()

@@ -6,7 +6,8 @@
 //! `rounding` apportions quotas and `packing` lays them into bundles. At
 //! commit, `allocation_lifecycle` re-plans, requires the preview the
 //! delegator confirmed, and stores the allocation with the slots
-//! `slot_positions` draws, in one transaction.
+//! `slot_positions` draws, each with its nullifier and randomizer, in one
+//! transaction.
 
 mod allocation_lifecycle;
 mod allocation_store;
@@ -86,9 +87,9 @@ impl AllocationPlan {
     }
 }
 
-/// One committed DC, a slot of one bundle's batch. Every field but the
-/// nullifier is written with the allocation and never changes, so each
-/// re-prove rebuilds a byte-identical DC.
+/// One committed DC, a slot of one bundle's batch. Every field is written
+/// with the allocation and never changes, so each re-prove rebuilds a
+/// byte-identical DC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProxySlot {
     pub bundle_index: u32,
@@ -100,9 +101,8 @@ pub struct ProxySlot {
     pub weight_ballots: u64,
     /// The batch's share layout, the same for every slot.
     pub layout: DcShareLayout,
-    /// Written once by batch planning before the first proof. `None` until
-    /// then.
-    pub dc_slot_nullifier: Option<[u8; 32]>,
+    /// The slot nullifier the DC's proof publishes, from the round hotkey.
+    pub dc_slot_nullifier: [u8; 32],
 }
 
 /// A round's committed allocation, as stored. No API changes its choices

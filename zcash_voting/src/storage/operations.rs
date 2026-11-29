@@ -208,7 +208,7 @@ pub(crate) fn validate_hotkey_address_for_bundle(
 
 /// Rebuilds the target-bound VAN commitment that a delegation of
 /// `total_note_value` makes for `hotkey_raw_address` in this round.
-fn expected_target_van(
+pub(crate) fn expected_target_van(
     params: &VotingRoundParams,
     hotkey_raw_address: &[u8; 43],
     total_note_value: u64,

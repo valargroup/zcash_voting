@@ -1658,8 +1658,8 @@ fn a_lower_bundle_s_vote_carries_the_immediate_share_past_a_fully_delegated_one(
         conn.execute(
             "INSERT INTO proxy_slots
                  (round_id, wallet_id, bundle_index, dc_slot, delegate_index,
-                  weight_ballots, layout)
-             VALUES (?1, ?2, 1, 0, 17, 2, 0)",
+                  weight_ballots, layout, dc_slot_nf, alpha_v)
+             VALUES (?1, ?2, 1, 0, 17, 2, 0, zeroblob(32), zeroblob(32))",
             rusqlite::params![ROUND_ID, WALLET_ID],
         )
         .unwrap();

@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::fixtures::{
     already_voted, answered_db_with_bundle_weights, db_with_bundle_weights, host_at, request,
-    seeded_rng, FIXTURE_ROSTER, ROUND_ID, WALLET_ID,
+    seeded_rng, FIXTURE_ROSTER, HOTKEY_SECRET, ROUND_ID, WALLET_ID,
 };
 use crate::{
     config::WalletCapabilities,
@@ -265,6 +265,7 @@ fn a_saved_vote_share_plan_refuses_delegating() {
             DcShareLayout::Standard,
             &ProxyAllocationPreview::from(&preview),
             &FIXTURE_ROSTER,
+            &HOTKEY_SECRET,
             &mut seeded_rng(1),
         )
         .unwrap_err(),

@@ -76,6 +76,7 @@ pub(super) fn proxy_database(total_note_value: u64) -> Arc<VotingDb> {
         DcShareLayout::Standard,
         &crate::wire::ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
         &mut rand::rngs::StdRng::seed_from_u64(3),
     )
     .unwrap();

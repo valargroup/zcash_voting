@@ -387,21 +387,23 @@ them.
   only if `RoundHostContext::is_last_moment()`, the call casts use, and the
   commit requires the same layout as the preview the delegator confirmed
   (`single_share`). It is persisted on every slot with
-  the slot's `(d, w, dc_slot)` before any proof. Batch planning, every re-prove
-  and every later re-plan read the stored layout and never the host clock, so
-  a batch committed before the window keeps the standard layout when it is
-  planned or proved inside it, and the same slots always rebuild
-  byte-identical DCs. The anchor enters only the proofs: a chain-anchored
-  batch carries the same DCs and successor VANs as a registration-anchored
-  one (`the_committed_layout_survives_a_re_plan_in_the_last_moment_window`,
+  the slot's `(d, w, dc_slot)` before any proof. Every re-prove reads the
+  stored layout and never the host clock, so a batch committed before the
+  window keeps the standard layout when it is proved inside it, and the same
+  slots always rebuild byte-identical DCs. The anchor enters only the proofs:
+  a chain-anchored batch carries the same DCs and successor VANs as a
+  registration-anchored one
+  (`the_committed_layout_survives_a_rebuild_in_the_last_moment_window`,
   `rebuilding_the_same_slots_yields_byte_identical_dcs`,
   `a_chain_anchored_batch_binds_its_anchor_and_keeps_its_dcs`).
-- **Batch planning is write-once.** The step writes each slot's nullifier
-  (the circuit's `dc_slot_nullifier_hash` over the hotkey's `nk`, the round and
-  the bundle's `van_comm_rand`) and its spend-auth randomizer `alpha_v`
-  together, once, before the first proof. Planning again reuses them and
-  refuses a stored nullifier the hotkey and setup no longer reproduce
-  (`every_slot_nullifier_is_the_circuit_s`, `a_batch_is_planned_once`).
+- **The slot plan is written at commit.** The commit takes the round hotkey
+  and writes each slot's nullifier (the circuit's `dc_slot_nullifier_hash`
+  over the hotkey's `nk`, the round and the bundle's `van_comm_rand`) and its
+  spend-auth randomizer `alpha_v` with the slot, refusing a hotkey a slotted
+  bundle's registration VAN was not made for. Every proof reuses them, and
+  building a DC refuses a hotkey that does not reproduce the stored nullifier
+  (`every_slot_nullifier_is_the_circuit_s`,
+  `only_the_round_hotkey_commits_and_builds_the_slots`).
 - **Frozen setup.** From the commit on, a bundle with slots keeps its
   delegation setup: `van_comm_rand` and the registration VAN define every
   slot's nullifier and the VAN chain its DCs spend. The session reset, the
@@ -595,8 +597,7 @@ fresh plan taken under the lock, or to no work.
 | helper plan for a vote | `helper_share_plans`, cleared by trigger when the vote's undispatched generation changes | plan presence in the snapshot |
 | round immediate-share designation | `round_immediate_share` row, first writer wins, immutable, voided with its undispatched generation | seeded once from the highest eligible bundle, one not fully delegated (`immediate_share_bundle`), and lowest chosen proposal |
 | roster, vote end, last-moment window, helper fleet | host, per call | never persisted; classification input |
-| proxy allocation, and each slot's `(d, w, dc_slot)` and batch layout | `proxy_allocations`, `proxy_slots`, written at commit and immutable | the layout from the last-moment window at commit, never again |
-| slot nullifier and spend-auth randomizer | `proxy_slots`, written once by batch planning before the first proof | recomputed and checked, never redrawn |
+| proxy allocation, and each slot's `(d, w, dc_slot)`, batch layout, nullifier and spend-auth randomizer | `proxy_allocations`, `proxy_slots`, written at commit and immutable | the layout from the last-moment window at commit, never again; the nullifier checked against the hotkey at every build |
 | proved proxy batch | `proxy_batches`, `proxy_batch_dcs`, replaced whole or not at all | batch progress in the snapshot |
 | lifecycle ownership of an intent | derived from the unit's lifecycle position | never persisted |
 
@@ -630,9 +631,9 @@ own write transaction or lock:
 | `Deliver` | bundle lock | plan creation under `BEGIN IMMEDIATE` with the `commitment_bundle_json` compare-and-swap; designation compare-and-swap; `CommittedVote::confirmed` re-reads the generation |
 | `Confirm` | bundle lock, then per-share operation lock | the helper specification's quorum rules |
 | `Delegate`, `AdvanceDelegation`, `AdvanceImportedDelegation` | bundle lock | the delegation pipeline and coordinator |
-| `ProxyDelegate` | bundle lock | batch planning writes under `BEGIN IMMEDIATE` and recomputes stored nullifiers; the proved batch is written under `BEGIN IMMEDIATE` after re-reading its inputs, that no batch is proved, that no vote or batch POST may have spent the VAN, and that a registration batch's delegation has a ZKP1 proof and no chain evidence while a chain-anchored one spends the confirmed position |
+| `ProxyDelegate` | bundle lock | building the DCs recomputes the stored nullifiers; the proved batch is written under `BEGIN IMMEDIATE` after re-reading its inputs, that no batch is proved, that no vote or batch POST may have spent the VAN, and that a registration batch's delegation has a ZKP1 proof and no chain evidence while a chain-anchored one spends the confirmed position |
 | `AdvanceProxyBatch` | bundle lock, then the chain lifecycle's own generation lock | an attempt is signed under `BEGIN IMMEDIATE` only while the batch has no lifecycle row; derivation re-verifies every signature |
-| allocation commit (a host call, not an obligation) | `BEGIN IMMEDIATE` | no allocation exists, the plan still previews as the delegator confirmed, and no bundle has a vote that may have spent its VAN, a reduced proposal authority, or a registration that can never admit a batch (`first_unprovable_proxy_batch`), and no vote of the round has a saved share plan (`lowest_bundle_with_vote_share_plan`) |
+| allocation commit (a host call, not an obligation) | `BEGIN IMMEDIATE` | no allocation exists, the plan still previews as the delegator confirmed, every slotted bundle's registration VAN reproduces from the round hotkey, and no bundle has a vote that may have spent its VAN, a reduced proposal authority, or a registration that can never admit a batch (`first_unprovable_proxy_batch`), and no vote of the round has a saved share plan (`lowest_bundle_with_vote_share_plan`) |
 
 A vote has reached the chain when **either** witness of its confirmation is
 present: `tx_hash IS NOT NULL OR vc_tree_position IS NOT NULL`. Hash

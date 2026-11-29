@@ -1,7 +1,7 @@
-//! One bundle's 0x09 proxy batch, planned once and then proved in phases.
+//! One bundle's 0x09 proxy batch, proved in phases from its committed slots.
 //!
-//! `slot_plan` persists each slot's nullifier and spend-auth randomizer
-//! before the first proof. `dc_chain` builds the DCs from those slots and
+//! `slot_plan` derives each slot's nullifier and spend-auth randomizer, which
+//! the allocation commit persists. `dc_chain` builds the DCs from those slots and
 //! `proving` proves them. `batch_store` re-verifies the inputs and persists
 //! the batch. `attempt` signs D1 under the stored randomizers and persists
 //! each attempt before its POST.
@@ -44,7 +44,7 @@ pub(crate) use dc_chain::{build_dc_chain, BuiltDc};
 #[cfg(test)]
 pub(crate) use proving::load_chain_inputs;
 pub(crate) use proving::{prove_batch, ProveBatchRequest};
-pub(crate) use slot_plan::{plan_batch_slots, PlannedSlot};
+pub(crate) use slot_plan::{random_alpha_v, PlannedSlot, SlotNullifierKey};
 
 /// One bundle's proxy batch as round planning reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

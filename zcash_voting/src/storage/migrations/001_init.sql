@@ -403,13 +403,12 @@ BEGIN SELECT RAISE(ABORT, 'a committed proxy allocation is immutable'); END;
 
 -- One row per delegation commitment: slot `dc_slot` of one bundle's batch,
 -- which is the DC's position in that batch and its circuit slot. The
--- delegate, weight, slot and the batch's share layout are written with the
--- allocation, before any proof, so every re-prove rebuilds the same DC. Batch
--- planning then writes the slot nullifier and the DC's spend-auth randomizer
--- `alpha_v` together, once, before the first proof: re-proving and re-signing
--- reuse them, so the DC's `r_vpk` never changes. The bundle reference does
--- not cascade, so a bundle cannot be pruned from under a committed
--- allocation; deleting the round removes both.
+-- delegate, weight, slot, the batch's share layout, the slot nullifier and
+-- the DC's spend-auth randomizer `alpha_v` are written with the allocation,
+-- before any proof, and never change: every re-prove rebuilds the same DC and
+-- every re-sign keeps its `r_vpk`. The bundle reference does not cascade, so
+-- a bundle cannot be pruned from under a committed allocation; deleting the
+-- round removes both.
 CREATE TABLE proxy_slots (
     round_id       TEXT NOT NULL,
     wallet_id      TEXT NOT NULL DEFAULT '',
@@ -418,9 +417,8 @@ CREATE TABLE proxy_slots (
     delegate_index INTEGER NOT NULL CHECK (delegate_index BETWEEN 1 AND 4294967295),
     weight_ballots INTEGER NOT NULL CHECK (weight_ballots >= 1),
     layout         INTEGER NOT NULL CHECK (layout IN (0, 1)),
-    dc_slot_nf     BLOB CHECK (dc_slot_nf IS NULL OR length(dc_slot_nf) = 32),
-    alpha_v        BLOB CHECK (alpha_v IS NULL OR length(alpha_v) = 32),
-    CHECK ((dc_slot_nf IS NULL) = (alpha_v IS NULL)),
+    dc_slot_nf     BLOB NOT NULL CHECK (length(dc_slot_nf) = 32),
+    alpha_v        BLOB NOT NULL CHECK (length(alpha_v) = 32),
     PRIMARY KEY (round_id, wallet_id, bundle_index, dc_slot),
     UNIQUE (round_id, wallet_id, bundle_index, delegate_index),
     FOREIGN KEY (round_id, wallet_id)
@@ -428,15 +426,8 @@ CREATE TABLE proxy_slots (
     FOREIGN KEY (round_id, wallet_id, bundle_index)
         REFERENCES bundles(round_id, wallet_id, bundle_index)
 );
-CREATE TRIGGER proxy_slots_immutable_plan
-BEFORE UPDATE OF round_id, wallet_id, bundle_index, dc_slot, delegate_index,
-                 weight_ballots, layout ON proxy_slots
+CREATE TRIGGER proxy_slots_immutable_plan BEFORE UPDATE ON proxy_slots
 BEGIN SELECT RAISE(ABORT, 'a planned proxy slot is immutable'); END;
-CREATE TRIGGER proxy_slots_batch_plan_written_once
-BEFORE UPDATE OF dc_slot_nf, alpha_v ON proxy_slots
-WHEN (OLD.dc_slot_nf IS NOT NULL AND NEW.dc_slot_nf IS NOT OLD.dc_slot_nf)
-  OR (OLD.alpha_v IS NOT NULL AND NEW.alpha_v IS NOT OLD.alpha_v)
-BEGIN SELECT RAISE(ABORT, 'a proxy slot nullifier and randomizer are written once'); END;
 CREATE TRIGGER proxy_slots_one_layout_per_batch
 BEFORE INSERT ON proxy_slots
 WHEN EXISTS (SELECT 1 FROM proxy_slots
@@ -446,9 +437,9 @@ BEGIN SELECT RAISE(ABORT, 'every slot of a proxy batch shares its layout'); END;
 
 -- A bundle's proved proxy batch: the anchor height its ZKP4 proofs bind,
 -- which is 0 exactly when the batch carries the bundle's ZKP1 registration.
--- It is written in one transaction with every DC row below, after batch
--- planning, and never updated; a re-prove against another anchor replaces the
--- whole batch. The bundle reference does not cascade, as for slots.
+-- It is written in one transaction with every DC row below and never
+-- updated; a re-prove against another anchor replaces the whole batch. The
+-- bundle reference does not cascade, as for slots.
 CREATE TABLE proxy_batches (
     round_id      TEXT NOT NULL,
     wallet_id     TEXT NOT NULL DEFAULT '',

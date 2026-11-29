@@ -1,12 +1,11 @@
-//! The `ProxyDelegate` step. It plans and proves a bundle's batch (see
-//! `proxy::batch`) and stops at a stored, unsigned batch. It never signs or
-//! broadcasts.
+//! The `ProxyDelegate` step. It proves a bundle's batch (see `proxy::batch`)
+//! and stops at a stored, unsigned batch. It never signs or broadcasts.
 
 use std::sync::Arc;
 
 use crate::{
     phases::DelegationPhase,
-    proxy::batch::{plan_batch_slots, prove_batch, BatchAnchor, ProveBatchRequest},
+    proxy::batch::{prove_batch, BatchAnchor, ProveBatchRequest},
     ChainTransport,
 };
 
@@ -17,7 +16,7 @@ use super::{
 };
 
 impl<T: ChainTransport> RoundExecutor<T> {
-    /// Plans and proves `bundle_index`'s proxy batch.
+    /// Proves `bundle_index`'s proxy batch.
     ///
     /// Refuses a new batch after the vote end with `VoteEnded`, as a new cast
     /// is. The bound hotkey must be the bundle's delegation target. An
@@ -41,19 +40,6 @@ impl<T: ChainTransport> RoundExecutor<T> {
             "proving a proxy batch requires the round voting hotkey",
         )?;
         let network = scope.network;
-
-        {
-            let db = Arc::clone(&self.database);
-            let round_id = scope.round_id.clone();
-            let secret = hotkey_secret.clone();
-            self.blocking(scope, "proxy batch planning", move || {
-                plan_batch_slots(&db, &round_id, bundle_index, &secret, network)
-            })
-            .await?;
-        }
-        if scope.interrupted() {
-            return self.step_cancelled(scope, ledger);
-        }
 
         let phase = self
             .database

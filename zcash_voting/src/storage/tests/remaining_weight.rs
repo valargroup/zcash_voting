@@ -39,8 +39,8 @@ fn db_with_slots() -> VotingDb {
         conn.execute(
             "INSERT INTO proxy_slots
                  (round_id, wallet_id, bundle_index, dc_slot, delegate_index, weight_ballots,
-                  layout)
-             VALUES (?1, ?2, 0, ?3, ?4, ?5, 0)",
+                  layout, dc_slot_nf, alpha_v)
+             VALUES (?1, ?2, 0, ?3, ?4, ?5, 0, zeroblob(32), zeroblob(32))",
             rusqlite::params![ROUND, W, dc_slot, delegate_index, weight_ballots],
         )
         .unwrap();
@@ -222,8 +222,8 @@ fn a_fully_delegated_van_proves_no_vote() {
         .execute(
             "INSERT INTO proxy_slots
                  (round_id, wallet_id, bundle_index, dc_slot, delegate_index, weight_ballots,
-                  layout)
-             VALUES (?1, ?2, 0, 2, 9, 5, 0)",
+                  layout, dc_slot_nf, alpha_v)
+             VALUES (?1, ?2, 0, 2, 9, 5, 0, zeroblob(32), zeroblob(32))",
             rusqlite::params![ROUND, W],
         )
         .unwrap();

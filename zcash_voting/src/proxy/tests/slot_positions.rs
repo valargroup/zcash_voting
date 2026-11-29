@@ -6,14 +6,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use proptest::prelude::*;
 
 use super::fixtures::{bundles, planning_case, request, seeded_rng};
-use crate::proxy::{plan_allocation, planner::assign_dc_slots, DcShareLayout, MAX_DC_SLOTS};
+use crate::proxy::{
+    plan_allocation, planner::assign_dc_slots, AllocationPlan, DcShareLayout, ProxySlot,
+    MAX_DC_SLOTS,
+};
+
+/// `plan`'s slots drawn from seed `seed`, each nullifier naming its slot.
+fn slots(plan: &AllocationPlan, seed: u64) -> Vec<ProxySlot> {
+    assign_dc_slots(plan, &mut seeded_rng(seed), |_, dc_slot| {
+        Ok::<_, ()>([dc_slot; 32])
+    })
+    .unwrap()
+}
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
     /// A bundle with `k` DCs uses exactly slots `0..k`, every slot is below
-    /// eight, and each slot keeps its DC's delegate and weight and the plan's
-    /// layout, with no nullifier yet.
+    /// eight, and each slot keeps its DC's delegate and weight, the plan's
+    /// layout and its own slot's nullifier.
     #[test]
     fn every_bundle_s_dcs_take_its_first_slots(
         (request, weights, layout) in planning_case(),
@@ -23,14 +34,14 @@ proptest! {
         let Ok(plan) = plan_allocation(&request, &bundles(&weights), layout) else {
             return Ok(());
         };
-        let slots = assign_dc_slots(&plan, &mut seeded_rng(slot_seed));
+        let slots = slots(&plan, slot_seed);
 
         prop_assert_eq!(slots.len(), plan.dcs().len());
         let mut slots_by_bundle: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
         for slot in &slots {
             prop_assert!(slot.dc_slot < MAX_DC_SLOTS);
             prop_assert_eq!(slot.layout, plan.layout());
-            prop_assert_eq!(slot.dc_slot_nullifier, None);
+            prop_assert_eq!(slot.dc_slot_nullifier, [slot.dc_slot; 32]);
             slots_by_bundle
                 .entry(slot.bundle_index)
                 .or_default()
@@ -68,7 +79,7 @@ fn slot_order_is_drawn_rather_than_fixed() {
     .unwrap();
     let orders: BTreeSet<Vec<u32>> = (0..64)
         .map(|seed| {
-            assign_dc_slots(&plan, &mut seeded_rng(seed))
+            slots(&plan, seed)
                 .iter()
                 .map(|slot| slot.delegate_index)
                 .collect()

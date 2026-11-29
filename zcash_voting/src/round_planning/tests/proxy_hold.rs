@@ -205,8 +205,8 @@ fn the_snapshot_reads_each_bundle_s_batch_progress() {
             conn.execute(
                 "INSERT INTO proxy_slots
                      (round_id, wallet_id, bundle_index, dc_slot, delegate_index,
-                      weight_ballots, layout)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 1, 0)",
+                      weight_ballots, layout, dc_slot_nf, alpha_v)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1, 0, zeroblob(32), zeroblob(32))",
                 rusqlite::params![ROUND, WALLET, bundle_index, dc_slot, 7 + dc_slot],
             )
             .unwrap();

@@ -1,5 +1,5 @@
-//! The `ProxyDelegate` step: it plans the batch once and proves it in
-//! phases, ZKP1 before every ZKP4, and refuses what a new batch may not do.
+//! The `ProxyDelegate` step: it proves the batch in phases, ZKP1 before
+//! every ZKP4, and refuses what a new batch may not do.
 
 mod fixtures;
 mod real_proofs;
@@ -15,20 +15,6 @@ use crate::{
 /// The step every fixture round plans first.
 const STEP: NextStep = NextStep::ProxyDelegate { bundle_index: 0 };
 
-/// Every slot's nullifier, in slot order; `None` where batch planning has not
-/// written one.
-fn slot_nullifiers(db: &crate::round::VotingDb) -> Vec<Option<Vec<u8>>> {
-    let conn = db.conn();
-    let mut statement = conn
-        .prepare("SELECT dc_slot_nf FROM proxy_slots ORDER BY bundle_index, dc_slot")
-        .unwrap();
-    statement
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap()
-}
-
 /// Whether a proved batch is stored for bundle 0.
 fn batch_is_proved(db: &crate::round::VotingDb) -> bool {
     db.conn()
@@ -39,8 +25,8 @@ fn batch_is_proved(db: &crate::round::VotingDb) -> bool {
 }
 
 /// ZKP1 runs before any ZKP4: an interruption raised as the registration's
-/// proof is stored ends the step before the ZKP4 phase, with the batch
-/// planned, the registration proved and nothing more.
+/// proof is stored ends the step before the ZKP4 phase, with the
+/// registration proved and nothing more.
 #[tokio::test]
 async fn the_registration_is_proved_before_any_dc() {
     let db = proxy_database(note_total());
@@ -55,10 +41,6 @@ async fn the_registration_is_proved_before_any_dc() {
         .unwrap();
 
     assert_eq!(outcome.disposition, RoundStepDisposition::Cancelled);
-    assert!(
-        slot_nullifiers(&db).iter().all(Option::is_some),
-        "planning precedes both proof phases"
-    );
     assert_eq!(
         db.delegation_phase(ROUND_ID, 0).unwrap(),
         DelegationPhase::Proved
@@ -80,7 +62,7 @@ async fn the_registration_is_proved_before_any_dc() {
     assert_eq!(executor.plan().unwrap().next_steps, vec![STEP]);
 }
 
-/// After the authenticated vote end no new batch is planned or proved.
+/// After the authenticated vote end no new batch is proved.
 #[tokio::test]
 async fn a_batch_after_the_vote_end_is_refused() {
     let db = proxy_database(note_total());
@@ -101,11 +83,10 @@ async fn a_batch_after_the_vote_end_is_refused() {
         .unwrap_err();
 
     assert_eq!(failure.kind, RoundStepFailureKind::VoteEnded);
-    assert!(slot_nullifiers(&db).iter().all(Option::is_none));
+    assert!(!batch_is_proved(&db));
 }
 
-/// Without the round hotkey there is nothing to derive the slot nullifiers
-/// and DC secrets from.
+/// Without the round hotkey there is nothing to derive the DC secrets from.
 #[tokio::test]
 async fn a_batch_needs_the_round_hotkey() {
     let db = proxy_database(note_total());
@@ -125,12 +106,12 @@ async fn a_batch_needs_the_round_hotkey() {
 
     assert_eq!(failure.kind, RoundStepFailureKind::InvalidInput);
     assert!(failure.message.contains("hotkey"), "{}", failure.message);
-    assert!(slot_nullifiers(&db).iter().all(Option::is_none));
+    assert!(!batch_is_proved(&db));
 }
 
 /// A bundle whose registration already landed proves no ZKP1: its batch
-/// spends the confirmed VAN, so the step syncs the vote tree for its witness
-/// after planning the batch.
+/// spends the confirmed VAN, so the step syncs the vote tree for its
+/// witness.
 #[tokio::test]
 async fn a_confirmed_registration_anchors_its_batch_in_the_vote_tree() {
     let db = proxy_database(note_total());
@@ -162,6 +143,5 @@ async fn a_confirmed_registration_anchors_its_batch_in_the_vote_tree() {
         failure.message
     );
     assert!(transport.requests.load(std::sync::atomic::Ordering::SeqCst) > 0);
-    assert!(slot_nullifiers(&db).iter().all(Option::is_some));
     assert!(!batch_is_proved(&db));
 }

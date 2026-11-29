@@ -3,7 +3,7 @@
 
 use super::fixtures::{
     already_voted, answered_db_with_bundle_weights, dump_table, request, seeded_rng,
-    set_bundle_note_total, FIXTURE_ROSTER, ROUND_ID, WALLET_ID,
+    set_bundle_note_total, FIXTURE_ROSTER, HOTKEY_SECRET, ROUND_ID, WALLET_ID,
 };
 use crate::{
     proxy::{commit_allocation, load_allocation, preview_allocation, DcShareLayout},
@@ -32,6 +32,7 @@ fn a_commit_that_keeps_ballots_needs_the_kept_share_answered() {
             DcShareLayout::Standard,
             &ProxyAllocationPreview::from(&plan),
             roster,
+            &HOTKEY_SECRET,
             &mut seeded_rng(10),
         )
     };
@@ -72,6 +73,7 @@ fn a_committed_allocation_is_its_preview_and_reads_back_unchanged() {
         DcShareLayout::Standard,
         &ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
         &mut seeded_rng(1),
     )
     .unwrap();
@@ -125,6 +127,7 @@ fn no_call_amends_a_committed_allocation() {
         DcShareLayout::Standard,
         &ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
         &mut seeded_rng(3),
     )
     .unwrap();
@@ -140,6 +143,7 @@ fn no_call_amends_a_committed_allocation() {
         DcShareLayout::Standard,
         &ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
         &mut seeded_rng(4),
     );
     let different = request(&[(9, 10_000)]);
@@ -156,6 +160,7 @@ fn no_call_amends_a_committed_allocation() {
         DcShareLayout::Standard,
         &ProxyAllocationPreview::from(&different_plan),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
         &mut seeded_rng(5),
     );
     let previewed = preview_allocation(&db, ROUND_ID, &different, DcShareLayout::Standard);
@@ -176,8 +181,8 @@ fn no_call_amends_a_committed_allocation() {
     assert_eq!(dump_table(&db, "proxy_slots"), slot_rows);
 }
 
-/// Triggers refuse any rewrite of a committed allocation or slot plan, a
-/// second layout in one batch, and a second slot nullifier.
+/// Triggers refuse any rewrite of a committed allocation or slot plan, its
+/// nullifiers and randomizers included, and a second layout in one batch.
 #[test]
 fn storage_refuses_to_rewrite_a_committed_allocation() {
     let db = answered_db_with_bundle_weights(&[60, 40]);
@@ -190,6 +195,7 @@ fn storage_refuses_to_rewrite_a_committed_allocation() {
         DcShareLayout::Standard,
         &ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
         &mut seeded_rng(6),
     )
     .unwrap();
@@ -201,30 +207,15 @@ fn storage_refuses_to_rewrite_a_committed_allocation() {
 
     refused("UPDATE proxy_allocations SET choices_json = '[]'");
     refused("UPDATE proxy_slots SET weight_ballots = weight_ballots + 1");
+    refused("UPDATE proxy_slots SET dc_slot_nf = zeroblob(32)");
+    refused("UPDATE proxy_slots SET alpha_v = zeroblob(32)");
     // A batch has one layout, so a slot of the other layout cannot join it.
     refused(&format!(
         "INSERT INTO proxy_slots
-             (round_id, wallet_id, bundle_index, dc_slot, delegate_index, weight_ballots, layout)
-         VALUES ('{ROUND_ID}', '{WALLET_ID}', 0, 7, 99, 1, 1)"
+             (round_id, wallet_id, bundle_index, dc_slot, delegate_index, weight_ballots, layout,
+              dc_slot_nf, alpha_v)
+         VALUES ('{ROUND_ID}', '{WALLET_ID}', 0, 7, 99, 1, 1, zeroblob(32), zeroblob(32))"
     ));
-
-    // The slot nullifier and randomizer are the one later write, made
-    // together and once.
-    conn.execute(
-        "UPDATE proxy_slots SET dc_slot_nf = ?1, alpha_v = ?2
-          WHERE bundle_index = 0 AND dc_slot = 0",
-        [vec![0x5A_u8; 32], vec![0x5B_u8; 32]],
-    )
-    .expect("batch planning writes the slot nullifier and randomizer once");
-    refused("UPDATE proxy_slots SET dc_slot_nf = zeroblob(32) WHERE dc_slot_nf IS NOT NULL");
-    let unpaired = conn
-        .execute(
-            "UPDATE proxy_slots SET dc_slot_nf = ?1
-              WHERE bundle_index = 0 AND dc_slot_nf IS NULL",
-            [vec![0x5C_u8; 32]],
-        )
-        .expect_err("a slot nullifier is written with its randomizer");
-    assert!(unpaired.to_string().contains("CHECK"), "{unpaired}");
 }
 
 /// A layout or bundle weight that changed since the preview, so the plan no
@@ -245,6 +236,7 @@ fn a_commit_refuses_a_plan_that_moved_since_its_preview() {
         DcShareLayout::SingleShare,
         &ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
         &mut seeded_rng(7),
     );
     assert_eq!(
@@ -261,6 +253,7 @@ fn a_commit_refuses_a_plan_that_moved_since_its_preview() {
         DcShareLayout::Standard,
         &ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
         &mut seeded_rng(8),
     );
     assert_eq!(
@@ -279,6 +272,7 @@ fn a_commit_refuses_a_plan_that_moved_since_its_preview() {
         DcShareLayout::Standard,
         &ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
         &mut seeded_rng(9),
     )
     .expect("the plan previews as confirmed");
@@ -367,6 +361,7 @@ fn a_commit_refuses_a_bundle_whose_batch_could_never_be_proved() {
             DcShareLayout::Standard,
             &ProxyAllocationPreview::from(&plan),
             &FIXTURE_ROSTER,
+            &HOTKEY_SECRET,
             &mut seeded_rng(8),
         );
 
@@ -395,6 +390,7 @@ fn a_commit_refuses_a_bundle_whose_batch_could_never_be_proved() {
         DcShareLayout::Standard,
         &ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &HOTKEY_SECRET,
         &mut seeded_rng(8),
     )
     .unwrap();
