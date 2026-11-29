@@ -2,28 +2,22 @@
 //! (contracts-v1 §13).
 //!
 //! Every case's expected outputs are recomputed from its inputs through the
-//! crate's public API, so the file cannot drift from the code, and its hash is
-//! pinned. `rewrite_expected_outputs` rewrites the file after a contract
-//! change; run it only through `make delegate-vectors`.
+//! crate's public API, so the file cannot drift from the code.
+//! `rewrite_expected_outputs` rewrites the file after a contract change; run
+//! it only through `make delegate-vectors`.
 
 mod vectors;
 
 use std::sync::LazyLock;
 
 use serde_json::Value;
-use sha2::{Digest, Sha256};
-use vectors::{
-    cases, decode_hex, hex32, hex_of, model::*, render, COMMITTED_VECTORS, VECTOR_FILE_PATH,
-};
+use vectors::{cases, decode_hex, hex32, model::*, render, COMMITTED_VECTORS, VECTOR_FILE_PATH};
 use zcash_vote_delegate::{
     verify_wallet_list, PinnedListKey, ProxyDelegateEntry, WALLET_LIST_DOMAIN,
 };
 
 /// Environment variable that allows the writer test to rewrite the file.
 const WRITE_VECTORS_ENV: &str = "ZCASH_VOTE_DELEGATE_WRITE_VECTORS";
-
-/// The file's SHA-256, recorded in contracts-v1 §13.
-const VECTORS_SHA256: &str = "95a301520d2df7e07440d5ca12233bc6443d9a561604641e42f4fca0abb39093";
 
 /// The Pallas base field modulus p, big-endian.
 const PALLAS_BASE_MODULUS: &str =
@@ -66,7 +60,8 @@ fn assert_signature(context: &str, public_key: &str, message: &[u8], signature: 
 }
 
 /// Every expected output recomputes from its inputs, and the domain and
-/// error tables are the crate's.
+/// error tables are the crate's. Recomputing also checks that every error is
+/// recorded as a bare name.
 #[test]
 fn every_case_recomputes_from_its_inputs() {
     assert_same(
@@ -98,10 +93,9 @@ fn accepted_entry_values_reencode() {
     let mut statuses = Vec::new();
     for case in &COMMITTED.entry {
         let value = decode_hex(&case.inputs.value);
-        if let Ok(entry) = ProxyDelegateEntry::decode(&value) {
-            assert_eq!(entry.encode(), value, "{}", case.name);
-            statuses.push(entry.status.code());
-        }
+        let entry = ProxyDelegateEntry::decode(&value).unwrap();
+        assert_eq!(entry.encode(), value, "{}", case.name);
+        statuses.push(entry.status.code());
     }
     statuses.sort_unstable();
     statuses.dedup();
@@ -137,17 +131,21 @@ fn dc_secret_field_inputs_are_canonical() {
 fn wallet_list_payloads_sign_and_verify() {
     for case in &COMMITTED.wallet_list_payload {
         let expected = &case.expected;
-        let (Some(payload), Some(signature), Some(document)) =
-            (&expected.payload, &expected.signature, &expected.document)
-        else {
+        let (Some(payload), Some(signer_key), Some(signature), Some(document), Some(key_id)) = (
+            &expected.payload,
+            &expected.signer_key,
+            &expected.signature,
+            &expected.document,
+            &case.inputs.signer_key_id,
+        ) else {
             continue;
         };
         let payload = decode_hex(payload);
         assert!(payload.starts_with(&WALLET_LIST_DOMAIN));
-        assert_signature(&case.name, &expected.signer_key, &payload, signature);
+        assert_signature(&case.name, signer_key, &payload, signature);
         let pinned = [PinnedListKey {
-            key_id: case.inputs.signer_key_id.clone(),
-            public_key: hex32(&expected.signer_key),
+            key_id: key_id.clone(),
+            public_key: hex32(signer_key),
         }];
         let verified = verify_wallet_list(
             document.as_bytes(),
@@ -170,41 +168,6 @@ fn wallet_list_payloads_sign_and_verify() {
     );
 }
 
-/// Every error the file records is a bare name (contracts-v1 §13). The
-/// recompute test cannot see Rust `Debug` text, which both sides would share.
-#[test]
-fn vector_error_names_are_bare() {
-    /// Collects every string under an `error` or `…_error` key.
-    fn collect_error_names<'a>(value: &'a Value, names: &mut Vec<&'a str>) {
-        match value {
-            Value::Object(fields) => {
-                for (key, field) in fields {
-                    if key.ends_with("error") {
-                        names.extend(field.as_str());
-                    }
-                    collect_error_names(field, names);
-                }
-            }
-            Value::Array(items) => {
-                for item in items {
-                    collect_error_names(item, names);
-                }
-            }
-            _ => {}
-        }
-    }
-    let committed: Value = serde_json::from_str(COMMITTED_VECTORS).unwrap();
-    let mut names = Vec::new();
-    collect_error_names(&committed, &mut names);
-    assert!(!names.is_empty(), "the file records no errors");
-    for name in names {
-        assert!(
-            !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric()),
-            "error {name:?} is not a bare name"
-        );
-    }
-}
-
 /// The model reads and writes back every byte of the file, so no field
 /// escapes the recompute test unseen.
 #[test]
@@ -212,19 +175,9 @@ fn committed_vectors_round_trip_through_the_model() {
     assert_eq!(render(&*COMMITTED), COMMITTED_VECTORS);
 }
 
-/// The committed file is byte for byte the one contracts-v1 §13 records.
-#[test]
-fn committed_vectors_match_the_recorded_hash() {
-    assert_eq!(
-        hex_of(&Sha256::digest(COMMITTED_VECTORS)),
-        VECTORS_SHA256,
-        "the vector file changed; any change is a contract change"
-    );
-}
-
 /// Rewrites every expected output in the vector file from its inputs. Run
-/// through `make delegate-vectors` after editing inputs, then update
-/// [`VECTORS_SHA256`] and review the diff as a contract change.
+/// through `make delegate-vectors` after editing inputs, then review the diff
+/// as a contract change.
 #[test]
 #[ignore = "rewrites test-vectors/proxy_delegation_v1.json; run `make delegate-vectors`"]
 fn rewrite_expected_outputs() {

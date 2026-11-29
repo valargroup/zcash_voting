@@ -15,8 +15,7 @@
 //!   (§0).
 //! - Chain errors (§6): the [`ProxyChainError`]s clients act on.
 //!
-//! Golden vectors live in `test-vectors/proxy_delegation_v1.json` and
-//! `test-vectors/proxy_delegation_chain_v1.json` (copied from vote-sdk).
+//! Golden vectors live in `test-vectors/proxy_delegation_v1.json`.
 
 mod batch_sighash;
 mod chain_errors;

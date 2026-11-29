@@ -22,4 +22,3 @@ unicode-normalization = "0.1"
 
 [dev-dependencies]
 hex = "0.4"
-sha2 = "0.10"

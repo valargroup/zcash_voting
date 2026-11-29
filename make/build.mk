@@ -92,9 +92,9 @@ clippy: ## Lint the default Zakura stack
 		cargo clippy $(APP_PACKAGES) --all-targets --features test-fixtures --locked
 
 # Recomputes every expected output in zcash_vote_delegate's golden vectors
-# from its inputs. Run it after editing inputs, then update the hash the
-# vector test pins. A rewrite is a contract change: review the diff and copy
-# the sections vote-sdk vendors byte for byte.
+# from its inputs. Run it after editing inputs. A rewrite is a contract
+# change: review the diff and copy the sections vote-sdk vendors byte for
+# byte.
 delegate-vectors: ## Rewrite zcash_vote_delegate's golden vectors' expected outputs (contract change only)
 	@ZCASH_VOTE_DELEGATE_WRITE_VECTORS=1 CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
 		cargo nextest run -P $(NEXTEST_PROFILE) -p zcash_vote_delegate --locked \

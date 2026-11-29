@@ -13,7 +13,7 @@ use zcash_vote_delegate::{
     WALLET_LIST_FORMAT,
 };
 
-use super::{bytes, decode_hex, error_name, hex32, hex_of, model::*};
+use super::{bare_name, bytes, decode_hex, error_name, hex32, hex_of, model::*};
 
 /// The file with every `expected` recomputed from its `inputs`, and the
 /// domain and error tables taken from the crate.
@@ -39,6 +39,7 @@ pub fn recompute(file: &VectorFile) -> VectorFile {
         },
         kv_keys: section(&file.kv_keys, kv_key),
         entry: section(&file.entry, entry),
+        entry_refusals: section(&file.entry_refusals, entry_refusal),
         delegate_address: DelegateAddressSection {
             encoding: section(&file.delegate_address.encoding, address_encoding),
             decode: section(&file.delegate_address.decode, address_decode),
@@ -130,39 +131,38 @@ fn kv_key(inputs: &KvKeyInputs) -> KvKeyExpected {
     }
 }
 
-/// The entry a stored value decodes to, or why it is refused.
+/// The entry a stored value decodes to. The value must decode.
 fn entry(inputs: &EntryInputs) -> EntryExpected {
-    match ProxyDelegateEntry::decode(&decode_hex(&inputs.value)) {
-        Ok(entry) => EntryExpected {
-            entry: Some(EntryFields {
-                index: entry.index,
-                address: entry.address.encode(),
-                handle: entry.handle,
-                proof_id: entry.proof_id,
-                status: entry.status.code(),
-                status_reason: entry.status_reason,
-                registered_height: entry.registered_height,
-            }),
-            error: None,
-        },
-        Err(error) => EntryExpected {
-            entry: None,
-            error: Some(error_name(error)),
+    let entry = ProxyDelegateEntry::decode(&decode_hex(&inputs.value))
+        .unwrap_or_else(|error| panic!("an entry case is refused: {error}"));
+    EntryExpected {
+        entry: EntryFields {
+            index: entry.index,
+            address: entry.address.encode(),
+            handle: entry.handle,
+            proof_id: entry.proof_id,
+            status: entry.status.code(),
+            status_reason: entry.status_reason,
+            registered_height: entry.registered_height,
         },
     }
 }
 
-/// The `sv1…` string, fingerprint and display of one address.
+/// Why a stored value is refused. The value must not decode.
+fn entry_refusal(inputs: &EntryInputs) -> EntryRefusalExpected {
+    let error = ProxyDelegateEntry::decode(&decode_hex(&inputs.value))
+        .expect_err("an entry_refusals case decodes");
+    EntryRefusalExpected {
+        error: error_name(error),
+    }
+}
+
+/// The `sv1…` string and fingerprint of one address.
 fn address_encoding(inputs: &AddressEncodingInputs) -> AddressEncodingExpected {
     let address = DelegateAddress::from_bytes(bytes(&inputs.bytes));
     AddressEncodingExpected {
         address: address.encode(),
         fingerprint: address.fingerprint(),
-        display: format!(
-            "#{} \u{b7} {}",
-            inputs.delegate_index,
-            address.fingerprint()
-        ),
     }
 }
 
@@ -220,38 +220,20 @@ pub fn wallet_list(inputs: &WalletListPayloadInputs) -> WalletList {
         chain_id: inputs.chain_id.clone(),
         version: inputs.version,
         issued_at: inputs.issued_at,
-        delegates: inputs
-            .delegates
-            .iter()
-            .map(|row| WalletListRow {
-                index: row.index,
-                handle: row.handle.clone(),
-                address: row.address.clone(),
-                name: row.name.clone(),
-            })
-            .collect(),
+        delegates: inputs.delegates.clone(),
     }
 }
 
 /// The wallet list file as its signer publishes it.
 #[derive(Serialize)]
-struct PublishedWalletList {
+struct PublishedWalletList<'a> {
     format: &'static str,
-    wallet_id: String,
-    chain_id: String,
+    wallet_id: &'a str,
+    chain_id: &'a str,
     version: u64,
     issued_at: u64,
-    delegates: Vec<PublishedWalletListRow>,
+    delegates: &'a [WalletListRow],
     signatures: Vec<PublishedSignature>,
-}
-
-/// One published row.
-#[derive(Serialize)]
-struct PublishedWalletListRow {
-    index: u32,
-    handle: String,
-    address: String,
-    name: String,
 }
 
 /// One published signature.
@@ -267,20 +249,11 @@ struct PublishedSignature {
 pub fn render_wallet_list(list: &WalletList, signatures: &[(&str, [u8; 64])]) -> String {
     let published = PublishedWalletList {
         format: WALLET_LIST_FORMAT,
-        wallet_id: list.wallet_id.clone(),
-        chain_id: list.chain_id.clone(),
+        wallet_id: &list.wallet_id,
+        chain_id: &list.chain_id,
         version: list.version,
         issued_at: list.issued_at,
-        delegates: list
-            .delegates
-            .iter()
-            .map(|row| PublishedWalletListRow {
-                index: row.index,
-                handle: row.handle.clone(),
-                address: row.address.clone(),
-                name: row.name.clone(),
-            })
-            .collect(),
+        delegates: &list.delegates,
         signatures: signatures
             .iter()
             .map(|(key_id, sig)| PublishedSignature {
@@ -296,28 +269,27 @@ pub fn render_wallet_list(list: &WalletList, signatures: &[(&str, [u8; 64])]) ->
 /// The payload of one wallet list, its signature by the case's signer, and
 /// the published file; or the first rule it breaks.
 fn wallet_list_payload(inputs: &WalletListPayloadInputs) -> WalletListPayloadExpected {
-    let (signer_key, signing_key) = signer(&inputs.signer_secret_seed);
     let list = wallet_list(inputs);
     match list.payload() {
         Ok(payload) => {
+            let (key_id, secret_seed) = inputs
+                .signer_key_id
+                .as_deref()
+                .zip(inputs.signer_secret_seed.as_deref())
+                .expect("a valid list's case names its signer");
+            let (signer_key, signing_key) = signer(secret_seed);
             let signature = signing_key.sign(&payload).to_bytes();
             WalletListPayloadExpected {
                 payload: Some(hex_of(&payload)),
-                signer_key,
+                signer_key: Some(signer_key),
                 signature: Some(hex_of(&signature)),
-                document: Some(render_wallet_list(
-                    &list,
-                    &[(inputs.signer_key_id.as_str(), signature)],
-                )),
+                document: Some(render_wallet_list(&list, &[(key_id, signature)])),
                 error: None,
             }
         }
         Err(error) => WalletListPayloadExpected {
-            payload: None,
-            signer_key,
-            signature: None,
-            document: None,
-            error: Some(error.name().to_owned()),
+            error: Some(bare_name(error.name())),
+            ..Default::default()
         },
     }
 }
@@ -344,9 +316,8 @@ fn wallet_list_document(inputs: &WalletListDocumentInputs) -> WalletListDocument
             error: None,
         },
         Err(error) => WalletListDocumentExpected {
-            payload: None,
-            signed_by: None,
-            error: Some(error.name().to_owned()),
+            error: Some(bare_name(error.name())),
+            ..Default::default()
         },
     }
 }

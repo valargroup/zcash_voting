@@ -28,7 +28,17 @@ pub fn error_name(error: impl Debug) -> String {
     let end = debug
         .find(|c: char| !c.is_ascii_alphanumeric())
         .unwrap_or(debug.len());
-    debug[..end].to_owned()
+    bare_name(&debug[..end])
+}
+
+/// `name` as the file records it, panicking unless it is a bare name
+/// (contracts-v1 §13): nonempty ASCII letters and digits.
+pub fn bare_name(name: &str) -> String {
+    assert!(
+        !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+        "error {name:?} is not a bare name"
+    );
+    name.to_owned()
 }
 
 /// Decodes lowercase hex, panicking on malformed input.
