@@ -88,7 +88,7 @@ async fn submit_share_to_canonical_helpers(
     cancel: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<ShareSubmissionReport, VotingError> {
     let (_, persisted_delivery) = prepare_share_delivery(db, scope, params)?;
-    let journal = VoteShareJournal::for_delivery(db, scope, params, persisted_delivery.nullifier);
+    let journal = VoteShareJournal::new(db, scope, params.round_id, persisted_delivery);
     dispatch_share_to_canonical_helpers(
         &journal,
         scope,
@@ -245,21 +245,22 @@ pub(super) struct VoteShareJournal<'a> {
 }
 
 impl<'a> VoteShareJournal<'a> {
-    /// The journal of the share `params` delivers, as stored with `nullifier`.
-    fn for_delivery(
+    /// The journal of `share`, a vote share of `round_id` loaded under
+    /// `scope`.
+    pub(super) fn new(
         db: &'a VotingDb,
         scope: &'a share::ShareOperationScope,
-        params: &InitialShareSubmissionParams<'a>,
-        nullifier: Vec<u8>,
+        round_id: &'a str,
+        share: ShareDelegationRecord,
     ) -> Self {
         Self {
             db,
             scope,
-            round_id: params.round_id,
-            bundle_index: params.bundle_index,
-            proposal_id: params.proposal_id,
-            share_index: params.share_index,
-            nullifier,
+            round_id,
+            bundle_index: share.bundle_index,
+            proposal_id: share.proposal_id,
+            share_index: share.share_index,
+            nullifier: share.nullifier,
         }
     }
 
@@ -746,8 +747,7 @@ pub(crate) async fn submit_committed_share_to_helpers(
         submit_at: durable_submit_at,
         ..requested_params
     };
-    let journal =
-        VoteShareJournal::for_delivery(db, scope, &durable_params, persisted_delivery.nullifier);
+    let journal = VoteShareJournal::new(db, scope, round_id, persisted_delivery);
     dispatch_share_to_canonical_helpers(
         &journal,
         scope,

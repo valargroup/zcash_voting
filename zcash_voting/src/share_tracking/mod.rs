@@ -632,7 +632,7 @@ pub(crate) async fn observe_confirm_pending_share(
                         params.round_id, key.bundle_index, proposal_id, key.share_index
                     ),
                 })?;
-                let tracked = VoteShareJournal::tracking(db, &scope, params.round_id, share);
+                let tracked = VoteShareJournal::new(db, &scope, params.round_id, share);
                 confirm_stored_share(
                     &scope,
                     params,
@@ -1038,7 +1038,7 @@ async fn walk_pending_shares(
     report.unconfirmed_at_entry = Some(u32::try_from(pending_shares.len()).unwrap_or(u32::MAX));
 
     for loaded_share in pending_shares {
-        let tracked = VoteShareJournal::tracking(db, scope, params.round_id, loaded_share);
+        let tracked = VoteShareJournal::new(db, scope, params.round_id, loaded_share);
         if !track_share(&pass, &tracked, report).await? {
             break;
         }

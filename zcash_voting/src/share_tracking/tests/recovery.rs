@@ -1777,7 +1777,7 @@ async fn cancelled_outcome_unknown_retry_preserves_ambiguous_state() {
     let scope = share::ShareOperationScope::capture(&db);
 
     let report = resubmit_to_next_helper(
-        &VoteShareJournal::tracking(&db, &scope, ROUND_ID, stored),
+        &VoteShareJournal::new(&db, &scope, ROUND_ID, stored),
         &tracking_params,
         &client,
         &ResubmitRequest {
@@ -1824,7 +1824,7 @@ async fn cancelled_accepted_fallback_preserves_acceptance() {
     let scope = share::ShareOperationScope::capture(&db);
 
     let report = resubmit_to_next_helper(
-        &VoteShareJournal::tracking(&db, &scope, ROUND_ID, stored),
+        &VoteShareJournal::new(&db, &scope, ROUND_ID, stored),
         &tracking_params,
         &client,
         &ResubmitRequest {

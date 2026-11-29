@@ -72,27 +72,6 @@ pub(crate) enum ResendPayload {
     NullifierMismatch,
 }
 
-impl<'a> VoteShareJournal<'a> {
-    /// The journal of `share`, a vote share of `round_id` loaded under
-    /// `scope`, for a tracking pass.
-    pub(super) fn tracking(
-        db: &'a crate::round::VotingDb,
-        scope: &'a share::ShareOperationScope,
-        round_id: &'a str,
-        share: ShareDelegationRecord,
-    ) -> Self {
-        Self {
-            db,
-            scope,
-            round_id,
-            bundle_index: share.bundle_index,
-            proposal_id: share.proposal_id,
-            share_index: share.share_index,
-            nullifier: share.nullifier,
-        }
-    }
-}
-
 impl TrackedShare for VoteShareJournal<'_> {
     type Record = ShareDelegationRecord;
 
