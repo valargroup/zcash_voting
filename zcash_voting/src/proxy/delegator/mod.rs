@@ -16,7 +16,7 @@ pub use availability::{
     availability, offered, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS,
     PROXY_DELEGATION_CHAIN_VERSION, PROXY_DELEGATION_WALLET_VERSION,
 };
-pub use ballots::DelegateBallotList;
+pub use ballots::{delegate_ballots_path, DelegateBallotList};
 pub use status::{progress, status, ProxyRoundPhase};
 
 #[cfg(test)]

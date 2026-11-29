@@ -389,10 +389,11 @@ fn ballot_list(ballots: &[(u32, &[u32])]) -> DelegateBallotList {
             json!({ "vote_round_id": round, "delegate_index": delegate_index, "options": options })
         })
         .collect();
-    let mut list = DelegateBallotList::new(ROUND_ID).unwrap();
-    list.add_page(json!({ "ballots": records }).to_string().as_bytes())
-        .unwrap();
-    list
+    DelegateBallotList::from_response(
+        ROUND_ID,
+        json!({ "ballots": records }).to_string().as_bytes(),
+    )
+    .unwrap()
 }
 
 /// Each delegation of the status view as `(delegate, ballots, stage,

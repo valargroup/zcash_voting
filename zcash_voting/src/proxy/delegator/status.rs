@@ -49,7 +49,7 @@ pub enum ProxyRoundPhase {
 }
 
 /// The delegator's view of the wallet's allocation for `round_id`, or `None`
-/// before one is committed. `ballots` must be the round's complete list.
+/// before one is committed. `ballots` is the round's ballot list.
 /// Reads in one transaction and writes nothing.
 pub fn status(
     db: &VotingDb,
@@ -135,7 +135,7 @@ struct RoundDelegations {
 
 impl RoundDelegations {
     /// Reads everything in one read transaction. `None` without an
-    /// allocation. `ballots` must be the round's complete list.
+    /// allocation. `ballots` is the round's ballot list.
     fn load(
         db: &VotingDb,
         round_id: &str,
@@ -145,11 +145,6 @@ impl RoundDelegations {
             return Err(ProxyDelegationError::other(format!(
                 "the delegate ballot list is not round {round_id}'s"
             )));
-        }
-        if !ballots.is_complete() {
-            return Err(ProxyDelegationError::other(
-                "the delegate ballot list is missing pages",
-            ));
         }
         let wallet_id = db.wallet_id();
         in_transaction(

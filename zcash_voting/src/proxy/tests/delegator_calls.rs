@@ -76,9 +76,7 @@ fn kind<T: std::fmt::Debug>(result: Result<T, ProxyDelegationError>) -> ProxyDel
 
 /// The fixture round's complete ballot list, with no ballot in it.
 fn no_ballots() -> DelegateBallotList {
-    let mut ballots = DelegateBallotList::new(ROUND_ID).unwrap();
-    ballots.add_page(b"{}").unwrap();
-    ballots
+    DelegateBallotList::from_response(ROUND_ID, b"{}").unwrap()
 }
 
 /// Whether the round has an allocation.
@@ -443,15 +441,9 @@ fn a_request_the_wallet_cannot_fund_or_read_is_refused() {
 }
 
 #[test]
-fn the_status_view_needs_the_round_s_complete_ballot_list() {
+fn the_status_view_needs_the_round_s_ballot_list() {
     let db = answered_db_with_bundle_weights(&[100, 50]);
-    let incomplete = DelegateBallotList::new(ROUND_ID).unwrap();
-    assert_eq!(
-        kind(status(&db, ROUND_ID, &incomplete, ProxyRoundPhase::Active)),
-        ProxyDelegationErrorKind::Other
-    );
-    let mut other_round = DelegateBallotList::new(&"02".repeat(32)).unwrap();
-    other_round.add_page(b"{}").unwrap();
+    let other_round = DelegateBallotList::from_response(&"02".repeat(32), b"{}").unwrap();
     assert_eq!(
         kind(status(&db, ROUND_ID, &other_round, ProxyRoundPhase::Active)),
         ProxyDelegationErrorKind::Other

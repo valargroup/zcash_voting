@@ -312,9 +312,7 @@ fn job(round: &Round) -> ProxyDelegationProgress {
 
 /// The round's complete ballot list, with no ballot in it.
 fn no_ballots() -> DelegateBallotList {
-    let mut ballots = DelegateBallotList::new(ROUND_ID).unwrap();
-    ballots.add_page(b"{}").unwrap();
-    ballots
+    DelegateBallotList::from_response(ROUND_ID, b"{}").unwrap()
 }
 
 /// Each delegation's `(delegate, ballots, stage)` in the status view.
