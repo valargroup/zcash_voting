@@ -2,14 +2,12 @@
 //! slot before any proof, and never amended.
 
 use super::fixtures::{
-    already_voted, answered_db_with_bundle_weights, dump_table, request, seeded_rng,
-    set_bundle_note_total, FIXTURE_ROSTER, HOTKEY_SECRET, ROUND_ID, WALLET_ID,
+    already_voted, answered_db_with_bundle_weights, commit_confirmed, dump_table, request,
+    set_bundle_note_total, ROUND_ID, WALLET_ID,
 };
 use crate::{
-    proxy::{commit_allocation, load_allocation, preview_allocation, DcShareLayout},
-    wire::{
-        ProxyAllocationPreview, ProxyDelegateChoice, ProxyDelegationError, ProxyDelegationErrorKind,
-    },
+    proxy::{load_allocation, preview_allocation, DcShareLayout},
+    wire::{ProxyDelegateChoice, ProxyDelegationError, ProxyDelegationErrorKind},
 };
 
 /// A request splitting a wallet across two delegates and keeping a fifth.
@@ -24,32 +22,13 @@ fn no_call_amends_a_committed_allocation() {
     let db = answered_db_with_bundle_weights(&[60, 40]);
     let plan =
         preview_allocation(&db, ROUND_ID, &two_delegates(), DcShareLayout::Standard).unwrap();
-    commit_allocation(
-        &db,
-        ROUND_ID,
-        &two_delegates(),
-        DcShareLayout::Standard,
-        &ProxyAllocationPreview::from(&plan),
-        &FIXTURE_ROSTER,
-        &HOTKEY_SECRET,
-        &mut seeded_rng(3),
-    )
-    .unwrap();
+    commit_confirmed(&db, &two_delegates(), DcShareLayout::Standard, &plan, 3).unwrap();
     let allocation_rows = dump_table(&db, "proxy_allocations");
     let slot_rows = dump_table(&db, "proxy_slots");
 
     // A retry of the same commit, a different allocation and a new preview
     // are all refused.
-    let retried = commit_allocation(
-        &db,
-        ROUND_ID,
-        &two_delegates(),
-        DcShareLayout::Standard,
-        &ProxyAllocationPreview::from(&plan),
-        &FIXTURE_ROSTER,
-        &HOTKEY_SECRET,
-        &mut seeded_rng(4),
-    );
+    let retried = commit_confirmed(&db, &two_delegates(), DcShareLayout::Standard, &plan, 4);
     let different = request(&[(9, 10_000)]);
     let different_plan = crate::proxy::plan_allocation(
         &different,
@@ -57,16 +36,7 @@ fn no_call_amends_a_committed_allocation() {
         DcShareLayout::Standard,
     )
     .unwrap();
-    let replaced = commit_allocation(
-        &db,
-        ROUND_ID,
-        &different,
-        DcShareLayout::Standard,
-        &ProxyAllocationPreview::from(&different_plan),
-        &FIXTURE_ROSTER,
-        &HOTKEY_SECRET,
-        &mut seeded_rng(5),
-    );
+    let replaced = commit_confirmed(&db, &different, DcShareLayout::Standard, &different_plan, 5);
     let previewed = preview_allocation(&db, ROUND_ID, &different, DcShareLayout::Standard);
     for refusal in [
         retried.map(|_| ()),
@@ -92,17 +62,7 @@ fn storage_refuses_to_rewrite_a_committed_allocation() {
     let db = answered_db_with_bundle_weights(&[60, 40]);
     let plan =
         preview_allocation(&db, ROUND_ID, &two_delegates(), DcShareLayout::Standard).unwrap();
-    commit_allocation(
-        &db,
-        ROUND_ID,
-        &two_delegates(),
-        DcShareLayout::Standard,
-        &ProxyAllocationPreview::from(&plan),
-        &FIXTURE_ROSTER,
-        &HOTKEY_SECRET,
-        &mut seeded_rng(6),
-    )
-    .unwrap();
+    commit_confirmed(&db, &two_delegates(), DcShareLayout::Standard, &plan, 6).unwrap();
     let conn = db.conn();
     let refused = |sql: &str| {
         let error = conn.execute(sql, []).expect_err(sql);
@@ -133,16 +93,8 @@ fn a_commit_refuses_a_plan_that_moved_since_its_preview() {
         preview_allocation(&db, ROUND_ID, &two_delegates(), DcShareLayout::Standard).unwrap();
 
     // The last-moment window opened between preview and commit.
-    let moved_layout = commit_allocation(
-        &db,
-        ROUND_ID,
-        &two_delegates(),
-        DcShareLayout::SingleShare,
-        &ProxyAllocationPreview::from(&plan),
-        &FIXTURE_ROSTER,
-        &HOTKEY_SECRET,
-        &mut seeded_rng(7),
-    );
+    let moved_layout =
+        commit_confirmed(&db, &two_delegates(), DcShareLayout::SingleShare, &plan, 7);
     assert_eq!(
         moved_layout.unwrap_err().kind,
         ProxyDelegationErrorKind::PlanChanged
@@ -150,16 +102,7 @@ fn a_commit_refuses_a_plan_that_moved_since_its_preview() {
 
     // A bundle's stored weight changed between preview and commit.
     set_bundle_note_total(&db.conn(), WALLET_ID, 1, Some(41 * crate::BALLOT_DIVISOR));
-    let moved_weight = commit_allocation(
-        &db,
-        ROUND_ID,
-        &two_delegates(),
-        DcShareLayout::Standard,
-        &ProxyAllocationPreview::from(&plan),
-        &FIXTURE_ROSTER,
-        &HOTKEY_SECRET,
-        &mut seeded_rng(8),
-    );
+    let moved_weight = commit_confirmed(&db, &two_delegates(), DcShareLayout::Standard, &plan, 8);
     assert_eq!(
         moved_weight.unwrap_err().kind,
         ProxyDelegationErrorKind::PlanChanged
@@ -169,17 +112,8 @@ fn a_commit_refuses_a_plan_that_moved_since_its_preview() {
 
     // The sub-ballot remainder moved, which changes no whole ballot.
     set_bundle_note_total(&db.conn(), WALLET_ID, 1, Some(40 * crate::BALLOT_DIVISOR));
-    commit_allocation(
-        &db,
-        ROUND_ID,
-        &two_delegates(),
-        DcShareLayout::Standard,
-        &ProxyAllocationPreview::from(&plan),
-        &FIXTURE_ROSTER,
-        &HOTKEY_SECRET,
-        &mut seeded_rng(9),
-    )
-    .expect("the plan previews as confirmed");
+    commit_confirmed(&db, &two_delegates(), DcShareLayout::Standard, &plan, 9)
+        .expect("the plan previews as confirmed");
 }
 
 /// A bundle without stored delegation setup has no known weight, so planning
@@ -258,16 +192,7 @@ fn a_commit_refuses_a_bundle_whose_batch_could_never_be_proved() {
             preview_allocation(&db, ROUND_ID, &two_delegates(), DcShareLayout::Standard).unwrap();
         record_round_fact(&db, sql);
 
-        let refused = commit_allocation(
-            &db,
-            ROUND_ID,
-            &two_delegates(),
-            DcShareLayout::Standard,
-            &ProxyAllocationPreview::from(&plan),
-            &FIXTURE_ROSTER,
-            &HOTKEY_SECRET,
-            &mut seeded_rng(8),
-        );
+        let refused = commit_confirmed(&db, &two_delegates(), DcShareLayout::Standard, &plan, 8);
 
         let expected = if expect_vote {
             already_voted(1)
@@ -287,15 +212,5 @@ fn a_commit_refuses_a_bundle_whose_batch_could_never_be_proved() {
     let plan =
         preview_allocation(&db, ROUND_ID, &two_delegates(), DcShareLayout::Standard).unwrap();
     record_round_fact(&db, &vote_on_bundle_1("", ""));
-    commit_allocation(
-        &db,
-        ROUND_ID,
-        &two_delegates(),
-        DcShareLayout::Standard,
-        &ProxyAllocationPreview::from(&plan),
-        &FIXTURE_ROSTER,
-        &HOTKEY_SECRET,
-        &mut seeded_rng(8),
-    )
-    .unwrap();
+    commit_confirmed(&db, &two_delegates(), DcShareLayout::Standard, &plan, 8).unwrap();
 }

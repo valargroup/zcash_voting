@@ -6,22 +6,19 @@ use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use serde_json::json;
 
 use super::fixtures::{
-    already_voted, answered_db_with_bundle_weights, db_with_bundle_weights, host_at, request,
-    seeded_rng, FIXTURE_ROSTER, HOTKEY_SECRET, ROUND_ID, WALLET_ID,
+    already_voted, answered_db_with_bundle_weights, commit_confirmed, db_with_bundle_weights,
+    host_at, request, ROUND_ID, WALLET_ID,
 };
 use crate::{
     config::WalletCapabilities,
     proxy::{
-        availability, commit_allocation, delegator::evaluate_availability, preview_allocation,
-        DcShareLayout, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS, PROXY_DELEGATION_ENABLED,
+        availability, delegator::evaluate_availability, preview_allocation, DcShareLayout,
+        ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS, PROXY_DELEGATION_ENABLED,
         PROXY_DELEGATION_WALLET_VERSION,
     },
     storage::{queries, VotingDb},
     vote_work::RoundHostContext,
-    wire::{
-        GovNullifierProof, ProxyAllocationPreview, ProxyAvailability, ProxyAvailabilityKind,
-        ProxyDelegationErrorKind,
-    },
+    wire::{GovNullifierProof, ProxyAvailability, ProxyAvailabilityKind, ProxyDelegationErrorKind},
 };
 
 /// The vote end of every timed host here.
@@ -258,17 +255,7 @@ fn a_saved_vote_share_plan_refuses_delegating() {
         already_voted(0)
     );
     assert_eq!(
-        commit_allocation(
-            &db,
-            ROUND_ID,
-            &request,
-            DcShareLayout::Standard,
-            &ProxyAllocationPreview::from(&preview),
-            &FIXTURE_ROSTER,
-            &HOTKEY_SECRET,
-            &mut seeded_rng(1),
-        )
-        .unwrap_err(),
+        commit_confirmed(&db, &request, DcShareLayout::Standard, &preview, 1).unwrap_err(),
         already_voted(0)
     );
     assert_eq!(

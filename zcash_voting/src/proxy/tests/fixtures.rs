@@ -11,8 +11,8 @@ use crate::{
     },
     governance::BALLOT_DIVISOR,
     proxy::{
-        commit_allocation, preview_allocation, BundleBallots, CommittedAllocation, DcShareLayout,
-        MAX_PROXY_DELEGATES, WHOLE_ALLOCATION_BPS,
+        commit_allocation, preview_allocation, AllocationPlan, BundleBallots, CommittedAllocation,
+        DcShareLayout, MAX_PROXY_DELEGATES, WHOLE_ALLOCATION_BPS,
     },
     storage::{queries, VotingDb},
     types::{Network, VotingRoundParams},
@@ -281,22 +281,35 @@ pub(super) fn hotkey_van(ballots: u64, van_comm_rand: &[u8; 32]) -> Vec<u8> {
 /// CSPRNG.
 pub(super) fn commit(
     db: &VotingDb,
-    request: &Vec<ProxyDelegateChoice>,
+    request: &[ProxyDelegateChoice],
     layout: DcShareLayout,
 ) -> CommittedAllocation {
     answer_roster(db, &db.wallet_id());
     let plan = preview_allocation(db, ROUND_ID, request, layout).unwrap();
+    commit_confirmed(db, request, layout, &plan, 7).unwrap()
+}
+
+/// Commits `request` under `layout` as the delegator confirmed `plan`, with
+/// the fixture roster and hotkey and slots drawn from `seeded_rng(seed)`. It
+/// neither previews again nor answers the roster, so a test can change the
+/// database after the preview.
+pub(super) fn commit_confirmed(
+    db: &VotingDb,
+    request: &[ProxyDelegateChoice],
+    layout: DcShareLayout,
+    plan: &AllocationPlan,
+    seed: u64,
+) -> Result<CommittedAllocation, ProxyDelegationError> {
     commit_allocation(
         db,
         ROUND_ID,
         request,
         layout,
-        &ProxyAllocationPreview::from(&plan),
+        &ProxyAllocationPreview::from(plan),
         &FIXTURE_ROSTER,
         &HOTKEY_SECRET,
-        &mut seeded_rng(7),
+        &mut seeded_rng(seed),
     )
-    .unwrap()
 }
 
 /// A host context at `now_seconds` for a round from `ceremony_start` to
