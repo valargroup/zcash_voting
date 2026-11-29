@@ -10,12 +10,14 @@ use zcash_vote_delegate::{DelegateAddress, DelegateStatus, ProxyDelegateEntry};
 
 use super::base64_bytes;
 
-/// The page size hosts ask for, and the largest `limit` the chain accepts.
-pub const REGISTRY_PAGE_LIMIT: u32 = 1_000;
+/// The most entries the registry ever holds: `max_delegates` is at most
+/// 2,000 and indices are never reused (contract §2.4, §5.5). The client
+/// asks for this many, so one answer holds the whole registry.
+pub const REGISTRY_LIMIT: u32 = 2_000;
 
-/// The registry page of entries above `start_after`.
-pub fn registry_page_path(start_after: u32) -> String {
-    format!("/shielded-vote/v1/delegates?start_after={start_after}&limit={REGISTRY_PAGE_LIMIT}")
+/// The REST path of the whole registry.
+pub fn registry_path() -> String {
+    format!("/shielded-vote/v1/delegates?limit={REGISTRY_LIMIT}")
 }
 
 /// An answer from the vote chain that cannot be used.
@@ -35,69 +37,6 @@ pub enum ChainReadError {
     },
 }
 
-/// One page of the registry.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RegistryPage {
-    /// The page's entries, in ascending index.
-    pub entries: Vec<ProxyDelegateEntry>,
-    /// The `start_after` of the next page, or `None` on the last page.
-    pub next_start_after: Option<u32>,
-}
-
-/// Reads the answer to [`registry_page_path`]`(start_after)`.
-///
-/// The page must hold at most [`REGISTRY_PAGE_LIMIT`] entries, strictly
-/// ascending above `start_after`, and continue after its last entry or end
-/// with `next_start_after` 0, so a server cannot skip an entry. Each entry
-/// must be one a registration could have written. Omitted fields read as
-/// zero and unknown ones are ignored.
-///
-/// Fails with [`ChainReadError::Unavailable`] for a status other than 200 and
-/// [`ChainReadError::Malformed`] for a page that breaks these rules.
-pub fn parse_registry_page(
-    start_after: u32,
-    status: u16,
-    body: &[u8],
-) -> Result<RegistryPage, ChainReadError> {
-    if status != 200 {
-        return Err(ChainReadError::Unavailable { status });
-    }
-    let malformed = |message: String| ChainReadError::Malformed { message };
-    let page: PageWire = serde_json::from_slice(body)
-        .map_err(|error| malformed(format!("the registry page does not parse: {error}")))?;
-    if page.delegates.len() > REGISTRY_PAGE_LIMIT as usize {
-        return Err(malformed(format!(
-            "the registry page holds {} entries, more than {REGISTRY_PAGE_LIMIT}",
-            page.delegates.len()
-        )));
-    }
-    let mut last_index = start_after;
-    let mut entries = Vec::with_capacity(page.delegates.len());
-    for wire in page.delegates {
-        if wire.index <= last_index {
-            return Err(malformed(format!(
-                "entry {} is out of order after {last_index}",
-                wire.index
-            )));
-        }
-        last_index = wire.index;
-        entries.push(wire.into_entry().map_err(malformed)?);
-    }
-    let next_start_after = match page.next_start_after {
-        0 => None,
-        next if next == last_index && !entries.is_empty() => Some(next),
-        next => {
-            return Err(malformed(format!(
-                "the registry page continues after {next}, not after its last entry"
-            )))
-        }
-    };
-    Ok(RegistryPage {
-        entries,
-        next_start_after,
-    })
-}
-
 /// The wallet's copy of the registry on one chain.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegistryCache {
@@ -106,31 +45,56 @@ pub struct RegistryCache {
 }
 
 impl RegistryCache {
-    /// An empty cache for `chain_id`.
-    pub fn new(chain_id: impl Into<String>) -> Self {
-        Self {
-            chain_id: chain_id.into(),
-            entries: BTreeMap::new(),
-        }
-    }
-
-    /// The cache built from one download's pages, in order.
-    pub fn from_pages(
+    /// The cache for `chain_id` from the answer to [`registry_path`].
+    ///
+    /// The answer must hold the whole registry: at most [`REGISTRY_LIMIT`]
+    /// entries, strictly ascending, and no continuation (`next_start_after`
+    /// 0), so a server cannot skip an entry. Each entry must be one a
+    /// registration could have written. Omitted fields read as zero and
+    /// unknown ones are ignored.
+    ///
+    /// Fails with [`ChainReadError::Unavailable`] for a status other than 200
+    /// and [`ChainReadError::Malformed`] for an answer that breaks these
+    /// rules.
+    pub fn from_response(
         chain_id: impl Into<String>,
-        pages: impl IntoIterator<Item = RegistryPage>,
-    ) -> Self {
-        let mut cache = Self::new(chain_id);
-        for page in pages {
-            cache.insert_page(page);
+        status: u16,
+        body: &[u8],
+    ) -> Result<Self, ChainReadError> {
+        if status != 200 {
+            return Err(ChainReadError::Unavailable { status });
         }
-        cache
-    }
-
-    /// Adds `page`'s entries, replacing cached entries with the same index.
-    pub fn insert_page(&mut self, page: RegistryPage) {
-        for entry in page.entries {
-            self.entries.insert(entry.index, entry);
+        let malformed = |message: String| ChainReadError::Malformed { message };
+        let answer: RegistryWire = serde_json::from_slice(body)
+            .map_err(|error| malformed(format!("the registry does not parse: {error}")))?;
+        if answer.delegates.len() > REGISTRY_LIMIT as usize {
+            return Err(malformed(format!(
+                "the registry holds {} entries, more than {REGISTRY_LIMIT}",
+                answer.delegates.len()
+            )));
         }
+        if answer.next_start_after != 0 {
+            return Err(malformed(format!(
+                "the registry continues after {}, so it is not whole",
+                answer.next_start_after
+            )));
+        }
+        let mut entries = BTreeMap::new();
+        let mut last_index = 0;
+        for wire in answer.delegates {
+            if wire.index <= last_index {
+                return Err(malformed(format!(
+                    "entry {} is out of order after {last_index}",
+                    wire.index
+                )));
+            }
+            last_index = wire.index;
+            entries.insert(wire.index, wire.into_entry().map_err(malformed)?);
+        }
+        Ok(Self {
+            chain_id: chain_id.into(),
+            entries,
+        })
     }
 
     /// The chain the cache describes.
@@ -201,10 +165,14 @@ impl Serialize for RegistryCache {
 }
 
 impl<'de> Deserialize<'de> for RegistryCache {
-    /// Reads what [`Serialize`] wrote, checking every entry as a page does.
+    /// Reads what [`Serialize`] wrote, checking every entry as an answer
+    /// does.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let stored = StoredCache::deserialize(deserializer)?;
-        let mut cache = Self::new(stored.chain_id);
+        let mut cache = Self {
+            chain_id: stored.chain_id,
+            entries: BTreeMap::new(),
+        };
         for encoded in stored.entries {
             let entry = base64_bytes(&encoded)
                 .ok_or_else(|| "an entry is not canonical base64".to_owned())
@@ -228,7 +196,7 @@ struct StoredCache {
 
 /// `QueryProxyDelegatesResponse` as the REST API encodes it.
 #[derive(Deserialize)]
-struct PageWire {
+struct RegistryWire {
     #[serde(default)]
     delegates: Vec<EntryWire>,
     #[serde(default)]

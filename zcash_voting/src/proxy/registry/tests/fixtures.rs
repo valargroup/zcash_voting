@@ -11,7 +11,7 @@ use zcash_vote_delegate::{
 };
 
 use crate::proxy::registry::{
-    ProvenRecord, ProvenValue, RegistryCache, RegistryPage, RegistryProofRequest, WalletListPin,
+    ProvenRecord, ProvenValue, RegistryCache, RegistryProofRequest, WalletListPin,
 };
 
 /// The vote chain the fixtures describe.
@@ -64,15 +64,37 @@ pub(super) fn entry_proof(index: u32, value: ProvenValue) -> ProvenRecord {
     }
 }
 
-/// A cache holding `entries`.
-pub(super) fn cache(entries: Vec<ProxyDelegateEntry>) -> RegistryCache {
-    RegistryCache::from_pages(
-        CHAIN_ID,
-        [RegistryPage {
-            entries,
-            next_start_after: None,
-        }],
-    )
+/// `entry` as the REST API writes it: the address as its `sv1…` string, zero
+/// values omitted.
+pub(super) fn entry_json(entry: &ProxyDelegateEntry) -> Value {
+    let mut value = json!({
+        "index": entry.index,
+        "address": entry.address.encode(),
+        "handle": entry.handle,
+        "proof_id": entry.proof_id,
+        "registered_height": entry.registered_height,
+        "added_later": "ignored",
+    });
+    if entry.status != DelegateStatus::Active {
+        value["status"] = json!(entry.status.code());
+    }
+    if entry.status_reason != 0 {
+        value["status_reason"] = json!(entry.status_reason);
+    }
+    value
+}
+
+/// A registry answer holding `entries`, continuing after `next`.
+pub(super) fn registry_body(entries: &[Value], next: u32) -> Vec<u8> {
+    json!({ "delegates": entries, "next_start_after": next })
+        .to_string()
+        .into_bytes()
+}
+
+/// A cache holding `entries`, read from the registry answer that lists them.
+pub(super) fn cache(entries: &[ProxyDelegateEntry]) -> RegistryCache {
+    let entries: Vec<Value> = entries.iter().map(entry_json).collect();
+    RegistryCache::from_response(CHAIN_ID, 200, &registry_body(&entries, 0)).unwrap()
 }
 
 /// The key that signs the wallet's list.

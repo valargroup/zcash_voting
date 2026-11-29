@@ -3,7 +3,7 @@
 //! participation reader's proofs against the vote chain RPC host its
 //! participation check uses. In the order a round uses them:
 //!
-//! 1. [`parse_registry_page`] fills a [`RegistryCache`].
+//! 1. [`RegistryCache::from_response`] reads the whole registry.
 //! 2. [`resolve_wallet_list`] verifies the wallet's signed list.
 //! 3. A [`RegistryView`] browses, searches handles and answers a paste or
 //!    scan.
@@ -27,10 +27,7 @@ pub use pre_proving::{check_delegates, confirm_proof_requests, ConfirmContext, C
 pub use proofs::{
     ProvenRecord, ProvenValue, RegistryProofRequest, MAX_REGISTRY_ENTRY_BYTES, REGISTRY_PROOF_STORE,
 };
-pub use registry_cache::{
-    parse_registry_page, registry_page_path, ChainReadError, RegistryCache, RegistryPage,
-    REGISTRY_PAGE_LIMIT,
-};
+pub use registry_cache::{registry_path, ChainReadError, RegistryCache, REGISTRY_LIMIT};
 pub use view::RegistryView;
 pub use wallet_list::{resolve_wallet_list, WalletListPin, WalletListResolution, WalletListUpdate};
 pub use zcash_vote_delegate::{

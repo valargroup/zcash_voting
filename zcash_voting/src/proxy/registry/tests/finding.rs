@@ -16,7 +16,7 @@ use crate::{
 /// - 31 `carol`, suspended;
 /// - 40 `dave`, retired.
 fn registry() -> RegistryCache {
-    cache(vec![
+    cache(&[
         entry(17, "alice"),
         entry(19, "bob"),
         entry(23, "bob_dev"),
