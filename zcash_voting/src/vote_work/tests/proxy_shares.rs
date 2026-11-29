@@ -528,13 +528,19 @@ async fn a_dc_is_planned_before_its_first_post_and_delivered_into_its_delegate_s
     );
 }
 
-/// A DC planned at once sends share 0 alone with `submit_at = 0`, and once
-/// it is handed off the round leaves its reveal to background tracking,
-/// which confirms it.
+/// A DC planned at once sends share 0 alone with `submit_at = 0` and is
+/// handed off before its reveal, which still counts once the round closes.
+/// The round leaves each reveal to background tracking, which keeps the
+/// round pending and asks for another pass while one is unconfirmed. Without
+/// the hotkey a pass resends nothing, but it confirms the reveals, which
+/// completes the job.
 #[tokio::test]
 async fn a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal() {
     let round = landed_round(DcShareLayout::SingleShare).await;
+    let pending = || pending_rounds_for_accounts(round.db(), &[WALLET_ID]).unwrap();
     assert_eq!(dc_steps(&round.steps()), vec![(true, 0, 0), (true, 1, 0)]);
+    assert!(pending().is_empty(), "nothing is handed off yet");
+    assert!(!job(&round).planned_immediate, "nothing is planned yet");
 
     assert_eq!(
         round.run(submit(1, 0)).await.disposition,
@@ -546,6 +552,10 @@ async fn a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_re
     assert!(posts.iter().all(|(_, body)| body["submit_at"] == 0
         && body["share_index"] == 0
         && body["tree_position"] == FINAL_VAN + 2));
+    assert_eq!(pending()[0].round_id, ROUND_ID);
+    let waiting = track(&round, round.host.now_seconds, true).await;
+    assert_eq!(waiting.unconfirmed_at_entry, Some(1));
+    assert!(waiting.next_delay_seconds.is_some());
 
     let host = round.host.clone();
     let report = RoundDriver::new(&round.executor)
@@ -563,10 +573,34 @@ async fn a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_re
         shares, share_zeros,
         "the run delivers DC 0 and polls neither reveal"
     );
+    let handed_off = job(&round);
+    assert!(handed_off.planned_immediate);
+    assert!(!handed_off.immediate_reveal_confirmed && !handed_off.is_complete());
+    assert!(handed_off
+        .delegations
+        .iter()
+        .all(|view| view.stage == ProxyDelegationStage::HandedOff));
+    assert!(
+        delegations(&round, &ballot_list(&[]), ProxyRoundPhase::Closed)
+            .iter()
+            .all(|(_, _, stage, _)| *stage == ProxyDelegationStage::HandedOff),
+        "the round closing before the reveal is confirmed still counts the hand-off"
+    );
+
+    let delivered = round.helpers.posts().len();
+    let overdue = round.vote_end() - 20;
+    let polled = track(&round, overdue, false).await;
+    assert!(polled.resubmitted.is_empty() && polled.unrecoverable.is_empty());
+    assert_eq!(round.helpers.posts().len(), delivered, "nothing is resent");
 
     round.helpers.revealed.store(true, Ordering::SeqCst);
-    let ready = round.host.now_seconds + ShareTimingPolicy::default().status_check_grace_seconds;
-    assert_eq!(track(&round, ready, true).await.confirmed, share_zeros);
+    let confirmed = track(&round, overdue, false).await;
+    assert_eq!(confirmed.confirmed, share_zeros);
+    assert_eq!(confirmed.next_delay_seconds, None);
+    assert_eq!(round.helpers.posts().len(), delivered);
+    let revealed = job(&round);
+    assert!(revealed.immediate_reveal_confirmed && revealed.is_complete());
+    assert!(pending().is_empty());
     assert!(dc_steps(&round.steps()).is_empty());
 }
 
@@ -852,7 +886,7 @@ async fn a_removed_helper_does_not_count_toward_a_shrunk_fleet_s_target() {
 
     let shrunk = [urls[1].clone()];
     let failure = round
-        .run_in(submit(dc_slot, 0), &round.host_with_fleet(&urls[1..]))
+        .run_in(submit(dc_slot, 0), &round.host_with_fleet(&shrunk))
         .await
         .unwrap_err();
     assert_eq!(failure.kind, RoundStepFailureKind::HelperDeliveryIncomplete);
@@ -890,7 +924,7 @@ async fn an_unknown_outcome_at_a_removed_helper_does_not_hide_a_short_share() {
     assert_eq!(round.shares(dc_slot), vec![(0, 0, 1)]);
 
     let failure = round
-        .run_in(submit(dc_slot, 0), &round.host_with_fleet(&shrunk))
+        .run_in(submit(dc_slot, 0), &round.host_with_fleet(&urls[1..]))
         .await
         .unwrap_err();
     assert_eq!(failure.kind, RoundStepFailureKind::HelperDeliveryIncomplete);
@@ -938,6 +972,7 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
         round.run(submit(slot_of(&round, 17), 0)).await.disposition,
         RoundStepDisposition::Advanced
     );
+    assert!(job(&round).owes_work(), "one delegation is not handed off");
     let published = ballot_list(&[(5, &[1]), (17, &[0])]);
     assert_eq!(
         delegations(&round, &published, active),
@@ -967,41 +1002,16 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
         ballot(NotCounted, &[]),
         "delegate 5 published no ballot before the tally"
     );
-}
 
-#[tokio::test]
-async fn a_dc_planned_at_once_is_handed_off_before_its_reveal_which_completes_the_job() {
-    let round = landed_round(DcShareLayout::SingleShare).await;
-    let none = ballot_list(&[]);
-    assert!(!job(&round).planned_immediate, "nothing is planned yet");
-    for dc_slot in [0, 1] {
-        assert_eq!(
-            round.run(submit(dc_slot, 0)).await.disposition,
-            RoundStepDisposition::Advanced
-        );
-    }
-
-    let handed_off = job(&round);
-    assert!(handed_off.planned_immediate);
-    assert!(!handed_off.immediate_reveal_confirmed);
-    assert!(!handed_off.is_complete());
-    assert!(handed_off
-        .delegations
-        .iter()
-        .all(|view| view.stage == ProxyDelegationStage::HandedOff));
-    assert!(
-        delegations(&round, &none, ProxyRoundPhase::Closed)
-            .iter()
-            .all(|(_, _, stage, _)| *stage == ProxyDelegationStage::HandedOff),
-        "the round closing before the reveal is confirmed still counts the hand-off"
+    // With both handed off the job is complete: a standard DC plans no
+    // share at once, so no reveal holds it back.
+    assert_eq!(
+        round.run(submit(slot_of(&round, 5), 0)).await.disposition,
+        RoundStepDisposition::Advanced
     );
-
-    round.helpers.revealed.store(true, Ordering::SeqCst);
-    let ready = round.host.now_seconds + ShareTimingPolicy::default().status_check_grace_seconds;
-    assert_eq!(track(&round, ready, true).await.confirmed.len(), 2);
-    let revealed = job(&round);
-    assert!(revealed.immediate_reveal_confirmed);
-    assert!(revealed.is_complete());
+    let done = job(&round);
+    assert!(!done.planned_immediate);
+    assert!(done.is_complete() && !done.owes_work());
 }
 
 /// A delayed share every helper holding it drops is not lost: once it is
@@ -1047,48 +1057,4 @@ async fn an_overdue_handed_off_dc_share_is_resent_at_once_and_confirmed_later() 
     assert_eq!(confirmed.confirmed, keys);
     assert_eq!(confirmed.next_delay_seconds, None);
     assert_eq!(round.helpers.posts().len(), delivered.len() + 16);
-}
-
-/// Without the round hotkey a pass cannot derive a DC share, so it polls
-/// and confirms an overdue one but never resends it.
-#[tokio::test]
-async fn without_the_hotkey_tracking_confirms_dc_shares_but_never_resends_one() {
-    let round = landed_round(DcShareLayout::SingleShare).await;
-    for dc_slot in [0, 1] {
-        round.run(submit(dc_slot, 0)).await;
-    }
-    let delivered = round.helpers.posts().len();
-    let overdue = round.vote_end() - 20;
-
-    let polled = track(&round, overdue, false).await;
-    assert!(polled.resubmitted.is_empty() && polled.unrecoverable.is_empty());
-    assert_eq!(round.helpers.posts().len(), delivered, "nothing is resent");
-
-    round.helpers.revealed.store(true, Ordering::SeqCst);
-    let confirmed = track(&round, overdue, false).await;
-    assert_eq!(
-        confirmed.confirmed,
-        vec![ShareKey::proxy(0, 0, 0), ShareKey::proxy(0, 1, 0)]
-    );
-    assert_eq!(round.helpers.posts().len(), delivered);
-}
-
-/// A round stays pending for background tracking, and each pass asks for
-/// another, while a handed-off DC share is unconfirmed.
-#[tokio::test]
-async fn tracking_continues_while_a_handed_off_dc_share_is_unconfirmed() {
-    let round = landed_round(DcShareLayout::SingleShare).await;
-    let pending = || pending_rounds_for_accounts(round.db(), &[WALLET_ID]).unwrap();
-    assert!(pending().is_empty(), "nothing is handed off yet");
-
-    round.run(submit(slot_of(&round, 17), 0)).await;
-    assert_eq!(pending()[0].round_id, ROUND_ID);
-    let waiting = track(&round, round.host.now_seconds, true).await;
-    assert_eq!(waiting.unconfirmed_at_entry, Some(1));
-    assert!(waiting.next_delay_seconds.is_some());
-
-    round.helpers.revealed.store(true, Ordering::SeqCst);
-    let ready = round.host.now_seconds + ShareTimingPolicy::default().status_check_grace_seconds;
-    assert_eq!(track(&round, ready, true).await.next_delay_seconds, None);
-    assert!(pending().is_empty());
 }

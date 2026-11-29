@@ -2466,7 +2466,7 @@ with `submit_at = 0` and whether background tracking confirmed every such
 reveal (`a_dc_s_stage_follows_its_batch_then_its_shares`,
 `once_the_round_closes_only_a_handed_off_dc_is_counted`,
 `the_status_view_follows_each_delegation_from_preparing_to_handed_off`,
-`a_dc_planned_at_once_is_handed_off_before_its_reveal_which_completes_the_job`).
+`a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal`).
 
 **Tracking.** Background tracking (`track_pending_shares`) owns a handed-off
 DC share as it owns a vote share some helper accepted. Each pass walks the
@@ -2483,6 +2483,6 @@ confirms DC shares but never resends one. The next-pass delay counts
 handed-off DC shares, and `pending_rounds_for_accounts` lists a round that
 holds one
 (`an_overdue_handed_off_dc_share_is_resent_at_once_and_confirmed_later`,
-`without_the_hotkey_tracking_confirms_dc_shares_but_never_resends_one`,
-`tracking_continues_while_a_handed_off_dc_share_is_unconfirmed`). A host that
+`a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal`).
+A host that
 confirms a DC share itself calls `confirm_pending_share` with its `ShareKey`.

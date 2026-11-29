@@ -11,7 +11,6 @@ mod dc_shares;
 mod delegate_ballots;
 mod delegation_stages;
 mod delegator_calls;
-mod job_completion;
 mod packing;
 mod plan_properties;
 mod request_admission;
