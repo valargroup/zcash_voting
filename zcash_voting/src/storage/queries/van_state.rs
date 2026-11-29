@@ -115,10 +115,6 @@ fn query_van_states(
     wallet_id: &str,
     bundle_index: Option<u32>,
 ) -> Result<Vec<VanState>, VotingError> {
-    let bundle_filter = match bundle_index {
-        Some(_) => "AND b.bundle_index = :bundle_index",
-        None => "",
-    };
     // `registration_van_spent` follows the rule in `load_van_tree_entries`.
     let sql = format!(
         "SELECT b.bundle_index, b.van_comm_rand, b.total_note_value, b.address_index,
@@ -152,99 +148,37 @@ fn query_van_states(
                     ))
            FROM bundles b
            JOIN rounds r ON r.round_id = b.round_id AND r.wallet_id = b.wallet_id
-          WHERE b.round_id = :round_id AND b.wallet_id = :wallet_id {bundle_filter}
+          WHERE b.round_id = :round_id AND b.wallet_id = :wallet_id
+            AND (:bundle_index IS NULL OR b.bundle_index = :bundle_index)
           ORDER BY b.bundle_index"
     );
     let mut statement = conn.prepare(&sql).map_err(|e| VotingError::Internal {
         message: format!("failed to prepare VAN state query: {e}"),
     })?;
-    let read = |row: &rusqlite::Row<'_>| {
-        Ok((
-            row.get::<_, i64>(0)?,
-            row.get::<_, Option<Vec<u8>>>(1)?,
-            row.get::<_, Option<i64>>(2)?,
-            row.get::<_, Option<i64>>(3)?,
-            row.get::<_, Option<Vec<u8>>>(4)?,
-            row.get::<_, Option<i64>>(5)?,
-            row.get::<_, Vec<u8>>(6)?,
-            row.get::<_, i64>(7)?,
-            row.get::<_, i64>(8)? != 0,
-            row.get::<_, i64>(9)?,
-        ))
-    };
-    let rows = match bundle_index {
-        Some(index) => statement
-            .query_map(
-                named_params! {
-                    ":round_id": round_id,
-                    ":wallet_id": wallet_id,
-                    ":bundle_index": index,
-                },
-                read,
-            )
-            .and_then(|rows| rows.collect::<Result<Vec<_>, _>>()),
-        None => statement
-            .query_map(
-                named_params! { ":round_id": round_id, ":wallet_id": wallet_id },
-                read,
-            )
-            .and_then(|rows| rows.collect::<Result<Vec<_>, _>>()),
-    }
-    .map_err(|e| VotingError::from_sqlite("failed to load VAN state", &e))?;
-
-    rows.into_iter()
-        .map(
-            |(
-                bundle_index,
-                van_comm_rand,
-                total_note_value,
-                address_index,
-                registration_van,
-                van_position,
-                ea_pk,
-                spent_proposal_bits,
-                registration_van_spent,
-                delegated_ballots,
-            )| {
-                let column = |name: &str, value: i64| {
-                    u64::try_from(value).map_err(|_| VotingError::Internal {
-                        message: format!(
-                            "stored {name} for round={round_id}, bundle={bundle_index} must be non-negative, got {value}"
-                        ),
-                    })
-                };
+    statement
+        .query_map(
+            named_params! {
+                ":round_id": round_id,
+                ":wallet_id": wallet_id,
+                ":bundle_index": bundle_index,
+            },
+            |row| {
                 Ok(VanState {
-                    bundle_index: u32::try_from(bundle_index).map_err(|_| {
-                        VotingError::Internal {
-                            message: format!("stored bundle index {bundle_index} does not fit in u32"),
-                        }
-                    })?,
-                    van_comm_rand,
-                    total_note_value: total_note_value
-                        .map(|value| column("total_note_value", value))
-                        .transpose()?,
-                    address_index: address_index
-                        .map(|value| {
-                            u32::try_from(value).map_err(|_| VotingError::Internal {
-                                message: format!(
-                                    "stored address_index {value} for bundle {bundle_index} does not fit in u32"
-                                ),
-                            })
-                        })
-                        .transpose()?,
-                    registration_van,
-                    van_position: van_position
-                        .map(|value| column("van_leaf_position", value))
-                        .transpose()?,
-                    ea_pk,
-                    proposal_authority: MAX_PROPOSAL_AUTHORITY
-                        & !column("proposal bits", spent_proposal_bits)?,
-                    registration_van_spent,
-                    delegated_ballots: column("delegated slot ballots", delegated_ballots)?,
+                    bundle_index: row.get(0)?,
+                    van_comm_rand: row.get(1)?,
+                    total_note_value: row.get(2)?,
+                    address_index: row.get(3)?,
+                    registration_van: row.get(4)?,
+                    van_position: row.get(5)?,
+                    ea_pk: row.get(6)?,
+                    proposal_authority: MAX_PROPOSAL_AUTHORITY & !row.get::<_, u64>(7)?,
+                    registration_van_spent: row.get(8)?,
+                    delegated_ballots: row.get(9)?,
                 })
             },
         )
-        .collect()
+        .and_then(|rows| rows.collect())
+        .map_err(|e| VotingError::from_sqlite_read("failed to load VAN state", &e))
 }
 
 // --- Projections of the loader ---

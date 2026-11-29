@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use rusqlite::{named_params, Connection, OptionalExtension};
+use zcash_vote_delegate::DcShareLayout;
 
 use super::{ProvedProxyBatch, ProvedProxyDc, ProxyBatchStatus};
 use crate::{
@@ -159,7 +160,7 @@ pub(crate) fn load_proved_batch(
         ":wallet_id": wallet_id,
         ":bundle_index": i64::from(bundle_index),
     };
-    let anchor_height: Option<i64> = conn
+    let anchor_height: Option<u32> = conn
         .query_row(
             "SELECT anchor_height FROM proxy_batches
               WHERE round_id = :round_id AND wallet_id = :wallet_id
@@ -168,7 +169,7 @@ pub(crate) fn load_proved_batch(
             |row| row.get(0),
         )
         .optional()
-        .map_err(|error| VotingError::from_sqlite("load proved proxy batch", &error))?;
+        .map_err(|error| VotingError::from_sqlite_read("load proved proxy batch", &error))?;
     let Some(anchor_height) = anchor_height else {
         return Ok(None);
     };
@@ -186,53 +187,38 @@ pub(crate) fn load_proved_batch(
               ORDER BY dc.dc_slot",
         )
         .map_err(|error| VotingError::from_sqlite("prepare proved proxy DC query", &error))?;
-    let sqlite = |error| VotingError::from_sqlite("load proved proxy DCs", &error);
-    let corrupt = |what: String| VotingError::Internal {
-        message: format!("stored proved proxy batch of bundle {bundle_index}: {what}"),
-    };
-    let bytes32 = |name: &str, bytes: Vec<u8>| {
-        <[u8; 32]>::try_from(bytes.as_slice())
-            .map_err(|_| corrupt(format!("{name} is not 32 bytes")))
-    };
-    let mut rows = statement.query(params).map_err(sqlite)?;
     // `proxy_slots_one_layout_per_batch` gives every slot the batch's layout.
-    let mut layout = None;
-    let mut dcs = Vec::new();
-    while let Some(row) = rows.next().map_err(sqlite)? {
-        let integer = |index| row.get::<_, i64>(index).map_err(sqlite);
-        let blob = |index| row.get::<_, Vec<u8>>(index).map_err(sqlite);
-        let (dc_slot, delegate_index, weight_ballots) = (integer(0)?, integer(1)?, integer(2)?);
-        let slot_layout = integer(3)?;
-        // Batch planning writes both, together, before the first proof.
-        let (Some(dc_slot_nullifier), Some(alpha_v)) =
-            (row.get(4).map_err(sqlite)?, row.get(5).map_err(sqlite)?)
-        else {
-            return Err(corrupt("a DC without its nullifier".into()));
-        };
-        let slot_layout = crate::proxy::layout_from_column(slot_layout)
-            .ok_or_else(|| corrupt(format!("unknown layout {slot_layout}")))?;
-        layout.get_or_insert(slot_layout);
-        dcs.push(ProvedProxyDc {
-            dc_slot: u8::try_from(dc_slot).map_err(|_| corrupt(format!("slot {dc_slot}")))?,
-            delegate_index: u32::try_from(delegate_index)
-                .map_err(|_| corrupt(format!("delegate index {delegate_index}")))?,
-            weight_ballots: u64::try_from(weight_ballots)
-                .map_err(|_| corrupt(format!("weight {weight_ballots}")))?,
-            van_nullifier: bytes32("van_nullifier", blob(6)?)?,
-            r_vpk: bytes32("r_vpk", blob(7)?)?,
-            vote_authority_note_new: bytes32("vote_authority_note_new", blob(8)?)?,
-            delegation_commitment: bytes32("delegation_commitment", blob(9)?)?,
-            dc_slot_nullifier: bytes32("dc_slot_nf", dc_slot_nullifier)?,
-            alpha_v: bytes32("alpha_v", alpha_v)?,
-            proof: blob(10)?,
-        });
-    }
+    let rows: Vec<(DcShareLayout, ProvedProxyDc)> = statement
+        .query_map(params, |row| {
+            Ok((
+                crate::proxy::layout_column(row, 3)?,
+                ProvedProxyDc {
+                    dc_slot: row.get(0)?,
+                    delegate_index: row.get(1)?,
+                    weight_ballots: row.get(2)?,
+                    dc_slot_nullifier: row.get(4)?,
+                    alpha_v: row.get(5)?,
+                    van_nullifier: row.get(6)?,
+                    r_vpk: row.get(7)?,
+                    vote_authority_note_new: row.get(8)?,
+                    delegation_commitment: row.get(9)?,
+                    proof: row.get(10)?,
+                },
+            ))
+        })
+        .and_then(|rows| rows.collect())
+        .map_err(|error| VotingError::from_sqlite_read("load proved proxy DCs", &error))?;
+    let layout = rows
+        .first()
+        .map(|(layout, _)| *layout)
+        .ok_or_else(|| VotingError::Internal {
+            message: format!("the stored proved proxy batch of bundle {bundle_index} has no DCs"),
+        })?;
     Ok(Some(ProvedProxyBatch {
         bundle_index,
-        anchor_height: u32::try_from(anchor_height)
-            .map_err(|_| corrupt(format!("anchor height {anchor_height}")))?,
-        layout: layout.ok_or_else(|| corrupt("a batch without DCs".to_string()))?,
-        dcs,
+        anchor_height,
+        layout,
+        dcs: rows.into_iter().map(|(_, dc)| dc).collect(),
     }))
 }
 
