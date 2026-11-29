@@ -370,31 +370,17 @@ impl ShareAttemptJournal for DcShareJournal<'_> {
                 &record.ambiguous_urls,
                 &record.attempting_urls,
             )?;
-            let known = state
-                .accepted_urls()
-                .iter()
-                .chain(state.outcome_unknown_urls())
-                .chain(state.in_flight_urls())
-                .any(|url| url == &server_url);
-            if record.confirmed || known {
-                return Ok(ShareAttemptReservation::AlreadyRecorded);
+            let reservation = state.reserve(
+                &server_url,
+                record.confirmed,
+                candidates,
+                target_count,
+                capacity,
+            )?;
+            if reservation == ShareAttemptReservation::Started {
+                self.write_state(tx, &state)?;
             }
-            let reserved = state
-                .accepted_urls()
-                .iter()
-                .chain(state.in_flight_urls())
-                .filter(|url| candidates.contains(url))
-                .count();
-            if capacity == ShareAttemptCapacityPolicy::EnforcePlacementTarget
-                && reserved >= target_count
-            {
-                return Ok(ShareAttemptReservation::PlacementCapacityReached);
-            }
-            // Called unconditionally: the reservation is this call's only
-            // durable effect, so it must never sit inside an assertion.
-            state.begin(&server_url)?;
-            self.write_state(tx, &state)?;
-            Ok(ShareAttemptReservation::Started)
+            Ok(reservation)
         })
     }
 
