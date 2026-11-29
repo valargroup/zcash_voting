@@ -15,11 +15,6 @@ use super::base64_bytes;
 /// asks for this many, so one answer holds the whole registry.
 pub const REGISTRY_LIMIT: u32 = 2_000;
 
-/// The REST path of the whole registry.
-pub fn registry_path() -> String {
-    format!("/shielded-vote/v1/delegates?limit={REGISTRY_LIMIT}")
-}
-
 /// An answer from the vote chain that cannot be used.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ChainReadError {
@@ -45,7 +40,8 @@ pub struct RegistryCache {
 }
 
 impl RegistryCache {
-    /// The cache for `chain_id` from the answer to [`registry_path`].
+    /// The cache for `chain_id` from the answer to
+    /// `GET /shielded-vote/v1/delegates?limit=2000`.
     ///
     /// The answer must hold the whole registry: at most [`REGISTRY_LIMIT`]
     /// entries, strictly ascending, and no continuation (`next_start_after`
@@ -100,16 +96,6 @@ impl RegistryCache {
     /// The chain the cache describes.
     pub fn chain_id(&self) -> &str {
         &self.chain_id
-    }
-
-    /// How many entries the cache holds.
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    /// Whether the cache holds no entry.
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
     }
 
     /// Entry `index`, if cached.

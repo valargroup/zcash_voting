@@ -7,20 +7,20 @@ use serde_json::{json, Value};
 use zcash_vote_delegate::{DelegateStatus, ProxyDelegateEntry};
 
 use super::fixtures::{address, cache, entry, entry_json, registry_body, with_status, CHAIN_ID};
-use crate::proxy::registry::{registry_path, ChainReadError, RegistryCache};
+use crate::proxy::registry::{ChainReadError, RegistryCache};
 
 #[test]
 fn the_registry_reads_entries_as_the_rest_api_encodes_them() {
-    assert_eq!(registry_path(), "/shielded-vote/v1/delegates?limit=2000");
     let mut suspended = with_status(entry(9, "bob"), DelegateStatus::Suspended);
     suspended.status_reason = 4;
     let body = registry_body(&[entry_json(&entry(5, "alice")), entry_json(&suspended)], 0);
     let cache = RegistryCache::from_response(CHAIN_ID, 200, &body).unwrap();
-    assert_eq!(cache.len(), 2);
+    assert_eq!(cache.entry(5), Some(&entry(5, "alice")));
     assert_eq!(cache.entry(9), Some(&suspended));
-    assert!(RegistryCache::from_response(CHAIN_ID, 200, b"{}")
-        .unwrap()
-        .is_empty());
+    assert_eq!(
+        RegistryCache::from_response(CHAIN_ID, 200, b"{}").unwrap(),
+        super::fixtures::cache(&[])
+    );
 }
 
 #[test]

@@ -24,10 +24,8 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use thiserror::Error;
 
 pub use pre_proving::{check_delegates, confirm_proof_requests, ConfirmContext};
-pub use proofs::{
-    ProvenRecord, ProvenValue, RegistryProofRequest, MAX_REGISTRY_ENTRY_BYTES, REGISTRY_PROOF_STORE,
-};
-pub use registry_cache::{registry_path, ChainReadError, RegistryCache, REGISTRY_LIMIT};
+pub use proofs::{ProvenRecord, ProvenValue, RegistryProofRequest, MAX_REGISTRY_ENTRY_BYTES};
+pub use registry_cache::{ChainReadError, RegistryCache, REGISTRY_LIMIT};
 pub use view::RegistryView;
 pub use wallet_list::{resolve_wallet_list, WalletListPin};
 pub use zcash_vote_delegate::{

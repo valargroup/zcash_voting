@@ -3,14 +3,11 @@
 
 use zcash_vote_delegate::delegate_entry_store_key;
 
-/// The chain store that holds the delegate registry.
-pub const REGISTRY_PROOF_STORE: &str = "vote";
-
 /// Most bytes a proven registry entry's value may hold.
 pub const MAX_REGISTRY_ENTRY_BYTES: usize = 64 * 1024;
 
-/// A registry entry for the participation reader to prove: the
-/// [`REGISTRY_PROOF_STORE`] key `0x1A 0x01 || u32be(d)` with `d ≥ 1`.
+/// A registry entry for the participation reader to prove: the `vote` store
+/// key `0x1A 0x01 || u32be(d)` with `d ≥ 1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RegistryProofRequest {
     /// The entry's index `d`.
@@ -21,15 +18,6 @@ impl RegistryProofRequest {
     /// The store key to prove.
     pub fn store_key(&self) -> Vec<u8> {
         delegate_entry_store_key(self.delegate_index).to_vec()
-    }
-
-    /// The request whose [`store_key`](Self::store_key) is `key`, or `None`
-    /// for any other key. That includes entry 0, which the chain never
-    /// assigns.
-    pub fn from_store_key(key: &[u8]) -> Option<Self> {
-        let delegate_index = u32::from_be_bytes(key.get(2..)?.try_into().ok()?);
-        let request = Self { delegate_index };
-        (delegate_index >= 1 && request.store_key() == key).then_some(request)
     }
 
     /// Whether a membership proof of this key may claim `value`: 1 to
