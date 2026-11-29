@@ -7,7 +7,7 @@ use zcash_vote_delegate::{
 };
 
 use super::{listing::listing, RegistryCache};
-use crate::wire::{DelegateLookup, ProxyDelegateBrowse, ProxyDelegateListing};
+use crate::wire::{DelegateLookup, DelegateLookupKind, ProxyDelegateBrowse, ProxyDelegateListing};
 
 /// What a wallet has for finding delegates in one round.
 #[derive(Clone, Copy, Debug)]
@@ -58,17 +58,18 @@ impl RegistryView<'_> {
     /// word of `text` that is a canonical `sv1` address. The text can be the
     /// address alone or a whole copied post.
     pub fn lookup(&self, text: &str) -> DelegateLookup {
-        let Some(address) = text
+        let address = text
             .split_whitespace()
-            .find_map(|word| DelegateAddress::decode(word).ok())
-        else {
-            return DelegateLookup::Unrecognized;
+            .find_map(|word| DelegateAddress::decode(word).ok());
+        let entry = address.and_then(|address| self.cache.entry_with_address(&address));
+        let kind = match (address, entry) {
+            (None, _) => DelegateLookupKind::Unrecognized,
+            (Some(_), None) => DelegateLookupKind::NotFound,
+            (Some(_), Some(_)) => DelegateLookupKind::Found,
         };
-        match self.cache.entry_with_address(&address) {
-            Some(entry) => DelegateLookup::Found {
-                listing: self.listing(entry),
-            },
-            None => DelegateLookup::NotFound,
+        DelegateLookup {
+            kind,
+            listing: entry.map(|entry| self.listing(entry)),
         }
     }
 

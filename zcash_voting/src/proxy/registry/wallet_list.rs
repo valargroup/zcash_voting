@@ -6,6 +6,7 @@
 use zcash_vote_delegate::{verify_wallet_list, PinnedListKey, VerifiedWalletList, WalletListError};
 
 use super::RegistryError;
+use crate::wire::{WalletListResolution, WalletListUpdate};
 
 /// What a wallet build pins for its list on one chain.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,43 +27,17 @@ impl WalletListPin {
     }
 }
 
-/// What one fetched document did to the stored list.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WalletListUpdate {
-    /// No list was stored or the version is higher. The host stores its bytes.
-    Adopted,
-    /// The document repeats the stored list.
-    Unchanged,
-    /// A lower version, as a stale mirror serves. The stored list is kept.
-    Older {
-        /// The document's version.
-        version: u64,
-    },
-    /// The stored version with another payload, which an honest wallet team
-    /// never signs. The stored list is kept and the host reports it.
-    ConflictingPayload,
-    /// The document failed verification. The stored list is kept.
-    Rejected(WalletListError),
-}
-
-/// The list to show after reading one document.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WalletListResolution {
-    /// The document's list if adopted, else the stored one.
-    pub newest: Option<VerifiedWalletList>,
-    /// What the document did.
-    pub update: WalletListUpdate,
-}
-
 /// Verifies `document` under `pin` and keeps the newer of it and `stored`
 /// (verified again under `pin`). Only a verified list of a higher version
-/// replaces the stored one. Fails with [`RegistryError::InvalidInput`] when
-/// `stored` names another wallet or chain than `pin`.
+/// replaces the stored one, and then the host stores `document`'s bytes.
+/// Fails with [`RegistryError::InvalidInput`] when `stored` names another
+/// wallet or chain than `pin`.
 pub fn resolve_wallet_list(
     pin: &WalletListPin,
     document: &[u8],
     stored: Option<&VerifiedWalletList>,
 ) -> Result<WalletListResolution, RegistryError> {
+    let stored_version = stored.map(|stored| stored.list().version);
     if let Some(stored) = stored {
         let list = stored.list();
         if list.wallet_id != pin.wallet_id || list.chain_id != pin.chain_id {
@@ -74,17 +49,20 @@ pub fn resolve_wallet_list(
             });
         }
     }
-    let keep_stored = |update| WalletListResolution {
-        newest: stored.cloned(),
-        update,
-    };
     let candidate = match pin.verify(document) {
         Ok(candidate) => candidate,
-        Err(error) => return Ok(keep_stored(WalletListUpdate::Rejected(error))),
+        Err(error) => {
+            return Ok(WalletListResolution {
+                update: WalletListUpdate::Rejected,
+                document_version: None,
+                rejection: Some(error.name().to_owned()),
+                newest_version: stored_version,
+            })
+        }
     };
     let version = candidate.list().version;
     let update = match stored {
-        Some(stored) if version < stored.list().version => WalletListUpdate::Older { version },
+        Some(stored) if version < stored.list().version => WalletListUpdate::Older,
         Some(stored) if version == stored.list().version => {
             if candidate.payload() == stored.payload() {
                 WalletListUpdate::Unchanged
@@ -92,12 +70,15 @@ pub fn resolve_wallet_list(
                 WalletListUpdate::ConflictingPayload
             }
         }
-        None | Some(_) => {
-            return Ok(WalletListResolution {
-                newest: Some(candidate),
-                update: WalletListUpdate::Adopted,
-            })
-        }
+        None | Some(_) => WalletListUpdate::Adopted,
     };
-    Ok(keep_stored(update))
+    Ok(WalletListResolution {
+        update,
+        document_version: Some(version),
+        rejection: None,
+        newest_version: match update {
+            WalletListUpdate::Adopted => Some(version),
+            _ => stored_version,
+        },
+    })
 }

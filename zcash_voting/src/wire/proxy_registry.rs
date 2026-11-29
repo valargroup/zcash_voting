@@ -1,21 +1,28 @@
 //! Registry types of the client API (proxy delegation contracts-v1 §15.1),
-//! with the contract's names, bridged to Dart.
+//! with the contract's names, bridged to Dart. An answer with several kinds
+//! is a kind enum plus the fields each kind fills.
 
 use serde::{Deserialize, Serialize};
 
-/// The answer to a paste or scan (contract §11.10).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Which answer a paste or scan got (contract §11.10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum DelegateLookup {
-    /// The text names this delegate.
-    Found {
-        /// The delegate.
-        listing: ProxyDelegateListing,
-    },
+pub enum DelegateLookupKind {
+    /// The text names a delegate in the registry cache.
+    Found,
     /// The text names no delegate in the registry cache.
     NotFound,
     /// The text holds no canonical `sv1` address.
     Unrecognized,
+}
+
+/// The answer to a paste or scan.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DelegateLookup {
+    /// Which answer it is.
+    pub kind: DelegateLookupKind,
+    /// `Found`: the delegate. `None` for the other kinds.
+    pub listing: Option<ProxyDelegateListing>,
 }
 
 /// A registry entry's status.
@@ -83,4 +90,47 @@ pub enum DelegateCheck {
     Mismatch,
     /// The entry could not be proven. Retry later.
     CannotVerify,
+}
+
+/// One choice at confirm (contract §11.11).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfirmedDelegate {
+    /// The verdict a commit takes.
+    pub check: DelegateCheck,
+    /// The confirm listing from the proven entry, `None` unless it is proven
+    /// and decodes.
+    pub listing: Option<ProxyDelegateListing>,
+}
+
+/// What one fetched wallet list document did to the stored list (contract
+/// §12.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WalletListUpdate {
+    /// No list was stored or the version is higher. The host stores its bytes.
+    Adopted,
+    /// The document repeats the stored list.
+    Unchanged,
+    /// A lower version, as a stale mirror serves. The stored list is kept.
+    Older,
+    /// The stored version with another payload, which an honest wallet team
+    /// never signs. The stored list is kept and the host reports it.
+    ConflictingPayload,
+    /// The document failed verification. The stored list is kept.
+    Rejected,
+}
+
+/// The wallet list to show after reading one document.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalletListResolution {
+    /// What the document did.
+    pub update: WalletListUpdate,
+    /// The document's version, unless it was rejected.
+    pub document_version: Option<u64>,
+    /// `Rejected`: the bare name of the first problem, as contract §12.3
+    /// names it.
+    pub rejection: Option<String>,
+    /// The version of the list to show: the document's when adopted, else
+    /// the stored one's. `None` without either.
+    pub newest_version: Option<u64>,
 }

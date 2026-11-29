@@ -6,7 +6,7 @@ use zcash_vote_delegate::DelegateStatus;
 use super::fixtures::{address, cache, entry, row, verified, wallet_list, with_status};
 use crate::{
     proxy::registry::{RegistryCache, RegistryView, VerifiedWalletList},
-    wire::{DelegateEntryStatus, DelegateLookup, ProxyDelegateListing},
+    wire::{DelegateEntryStatus, DelegateLookup, DelegateLookupKind, ProxyDelegateListing},
 };
 
 /// The registry the wallet cached:
@@ -66,10 +66,8 @@ fn alice() -> ProxyDelegateListing {
 
 /// The listing a `Found` answer carries.
 fn found(lookup: DelegateLookup) -> ProxyDelegateListing {
-    match lookup {
-        DelegateLookup::Found { listing } => listing,
-        other => panic!("expected a found delegate, got {other:?}"),
-    }
+    assert_eq!(lookup.kind, DelegateLookupKind::Found, "{lookup:?}");
+    lookup.listing.unwrap()
 }
 
 /// Browse shows, in list order, each row the cache holds an entry for,
@@ -126,8 +124,13 @@ fn a_paste_finds_the_cached_entry_its_address_names() {
     ] {
         assert_eq!(found(view.lookup(&text)), alice(), "{text}");
     }
-    assert_eq!(view.lookup(&address(99).encode()), DelegateLookup::NotFound);
+    let kind = |text: &str| {
+        let lookup = view.lookup(text);
+        assert_eq!(lookup.listing, None, "{text}");
+        lookup.kind
+    };
+    assert_eq!(kind(&address(99).encode()), DelegateLookupKind::NotFound);
     for text in ["alice", "17", "#17", &address(17).fingerprint()] {
-        assert_eq!(view.lookup(text), DelegateLookup::Unrecognized, "{text}");
+        assert_eq!(kind(text), DelegateLookupKind::Unrecognized, "{text}");
     }
 }

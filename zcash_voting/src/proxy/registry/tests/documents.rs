@@ -2,44 +2,64 @@
 //! newest-version rule.
 
 use ed25519_dalek::SigningKey;
-use zcash_vote_delegate::WalletListError;
 
 use super::fixtures::{
     entry, list_document, list_signer, pin, row, verified, wallet_list, PINNED_KEY_ID,
 };
-use crate::proxy::registry::{resolve_wallet_list, WalletListUpdate};
+use crate::{
+    proxy::registry::resolve_wallet_list,
+    wire::{WalletListResolution, WalletListUpdate},
+};
+
+/// What `update` reports for a verified document of `document_version`,
+/// leaving `newest_version` to show.
+fn resolution(
+    update: WalletListUpdate,
+    document_version: u64,
+    newest_version: u64,
+) -> WalletListResolution {
+    WalletListResolution {
+        update,
+        document_version: Some(document_version),
+        rejection: None,
+        newest_version: Some(newest_version),
+    }
+}
 
 /// A list adopts only a verified document of a higher version; the same
-/// version repeats or conflicts, a lower one is older, and a rejected one
-/// keeps what was stored.
+/// version repeats or conflicts, and a lower one is older.
 #[test]
 fn the_newest_verified_wallet_list_is_kept() {
     let pin = pin();
     let first = wallet_list(1, vec![row(&entry(17, "alice"))]);
     let second = wallet_list(2, vec![row(&entry(17, "alice")), row(&entry(19, "bob"))]);
     let document = |list| list_document(list, &list_signer(), PINNED_KEY_ID);
+    let resolve = |list, stored: Option<&_>| resolve_wallet_list(&pin, &document(list), stored);
 
-    let adopted = resolve_wallet_list(&pin, &document(&first), None).unwrap();
-    assert_eq!(adopted.update, WalletListUpdate::Adopted);
-    let stored = adopted.newest.unwrap();
-    assert_eq!(stored, verified(&first));
-    assert_eq!(stored.signed_by(), PINNED_KEY_ID);
+    assert_eq!(
+        resolve(&first, None).unwrap(),
+        resolution(WalletListUpdate::Adopted, 1, 1)
+    );
+    let stored = verified(&first);
+    assert_eq!(
+        resolve(&first, Some(&stored)).unwrap(),
+        resolution(WalletListUpdate::Unchanged, 1, 1)
+    );
+    assert_eq!(
+        resolve(&second, Some(&stored)).unwrap(),
+        resolution(WalletListUpdate::Adopted, 2, 2)
+    );
 
-    let unchanged = resolve_wallet_list(&pin, &document(&first), Some(&stored)).unwrap();
-    assert_eq!(unchanged.update, WalletListUpdate::Unchanged);
-    let newer = resolve_wallet_list(&pin, &document(&second), Some(&stored)).unwrap();
-    assert_eq!(newer.update, WalletListUpdate::Adopted);
-    assert_eq!(newer.newest, Some(verified(&second)));
-
-    let second_stored = verified(&second);
-    let older = resolve_wallet_list(&pin, &document(&first), Some(&second_stored)).unwrap();
-    assert_eq!(older.update, WalletListUpdate::Older { version: 1 });
-    assert_eq!(older.newest.as_ref(), Some(&second_stored));
-
+    let stored = verified(&second);
+    assert_eq!(
+        resolve(&first, Some(&stored)).unwrap(),
+        resolution(WalletListUpdate::Older, 1, 2)
+    );
     let swapped = wallet_list(2, vec![row(&entry(17, "mallory"))]);
-    let conflicting = resolve_wallet_list(&pin, &document(&swapped), Some(&second_stored)).unwrap();
-    assert_eq!(conflicting.update, WalletListUpdate::ConflictingPayload);
-    assert_eq!(conflicting.newest.as_ref(), Some(&second_stored));
+    assert_eq!(
+        resolve(&swapped, Some(&stored)).unwrap(),
+        resolution(WalletListUpdate::ConflictingPayload, 2, 2)
+    );
 }
 
 /// Only a key the build pins counts, and a rejected document keeps the
@@ -56,8 +76,12 @@ fn a_wallet_list_verifies_only_under_the_pinned_key() {
     )
     .unwrap();
     assert_eq!(
-        resolution.update,
-        WalletListUpdate::Rejected(WalletListError::NoPinnedSignature)
+        resolution,
+        WalletListResolution {
+            update: WalletListUpdate::Rejected,
+            document_version: None,
+            rejection: Some("NoPinnedSignature".to_owned()),
+            newest_version: Some(1),
+        }
     );
-    assert_eq!(resolution.newest.as_ref(), Some(&stored));
 }

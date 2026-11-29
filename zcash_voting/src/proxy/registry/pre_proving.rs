@@ -4,25 +4,13 @@
 use zcash_vote_delegate::{DelegateStatus, ProxyDelegateEntry, VerifiedWalletList};
 
 use super::{listing::listing, ProvenRecord, ProvenValue, RegistryProofRequest};
-use crate::wire::{
-    DelegateCheck, ProxyAllocationRequest, ProxyDelegateChoice, ProxyDelegateListing,
-};
+use crate::wire::{ConfirmedDelegate, DelegateCheck, ProxyAllocationRequest, ProxyDelegateChoice};
 
 /// What the check shows the proven entries with.
 #[derive(Clone, Copy, Debug)]
 pub struct ConfirmContext<'a> {
     /// The newest verified wallet list, for the listings.
     pub wallet_list: Option<&'a VerifiedWalletList>,
-}
-
-/// One choice at confirm.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConfirmedDelegate {
-    /// The verdict a commit takes.
-    pub check: DelegateCheck,
-    /// The confirm listing from the proven entry, `None` unless it is proven
-    /// and decodes.
-    pub listing: Option<ProxyDelegateListing>,
 }
 
 /// The entries to prove in one evidence answer for `request`: each distinct
