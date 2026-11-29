@@ -2,7 +2,7 @@
 
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 
-use crate::{confirmation::TxEvent, types::VotingError};
+use crate::{confirmation::TxEvent, governance::BUNDLE_NOTE_SLOTS, types::VotingError};
 
 use super::{
     generation::{BoundGeneration, DerivedChainSubmission, ExpectedTreeLayout},
@@ -206,12 +206,11 @@ pub(super) fn validate_hash_confirmation(
             ChainSubmissionTarget::ProxyDelegationBatch { batch_digest },
             ExpectedTreeLayout::ProxyBatch {
                 delegation_commitments,
+                van_nullifiers,
+                registration_van,
                 ..
             },
         ) => {
-            let binding = derived.proxy().ok_or_else(|| VotingError::Internal {
-                message: "a proxy batch generation carries its binding".to_string(),
-            })?;
             let event = required_event_for_round(events, PROXY_DELEGATION_BATCH_EVENT, &round_id)?;
             let attribute = |key| required_attribute(event, PROXY_DELEGATION_BATCH_EVENT, key);
             let mismatch = |what: &str| VotingError::InvalidInput {
@@ -229,13 +228,19 @@ pub(super) fn validate_hash_confirmation(
                 "false" => false,
                 _ => return Err(mismatch("has_registration")),
             };
-            if has_registration != binding.carries_registration() {
+            if has_registration != registration_van.is_some() {
                 return Err(mismatch("has_registration"));
             }
+            // A carried registration spends its bundle's governance nullifiers.
+            let gov_nullifier_count = if has_registration {
+                BUNDLE_NOTE_SLOTS
+            } else {
+                0
+            };
             if parse_compat_u64(
                 attribute(NULLIFIER_COUNT_ATTRIBUTE)?,
                 "proxy batch nullifier_count",
-            )? != binding.gov_nullifier_count as u64
+            )? != gov_nullifier_count as u64
             {
                 return Err(mismatch("nullifier_count"));
             }
@@ -244,11 +249,7 @@ pub(super) fn validate_hash_confirmation(
             {
                 return Err(mismatch("dc_count"));
             }
-            let expected_nullifiers = binding
-                .van_nullifiers
-                .iter()
-                .map(hex::encode)
-                .collect::<Vec<_>>();
+            let expected_nullifiers = van_nullifiers.iter().map(hex::encode).collect::<Vec<_>>();
             if parse_csv_strings(
                 attribute(VAN_NULLIFIERS_ATTRIBUTE)?,
                 "proxy_delegation_batch van_nullifiers",
@@ -688,19 +689,17 @@ pub(super) fn apply_confirmed_generation(
             ChainSubmissionTarget::ProxyDelegationBatch { .. },
             ExpectedTreeLayout::ProxyBatch {
                 delegation_commitments,
+                registration_van,
                 ..
             },
         ) if positions.len() == delegation_commitments.len() => {
-            let binding = bound.proxy().ok_or_else(|| VotingError::Internal {
-                message: "a proxy batch generation carries its binding".to_string(),
-            })?;
             crate::confirmation::apply_proxy_batch_confirmation_with_conn(
                 conn,
                 identity.wallet_id(),
                 &round_id,
                 identity.bundle_index(),
                 transaction_hash.as_deref(),
-                binding.carries_registration(),
+                registration_van.is_some(),
                 confirmation.final_van_position(),
             )
         }

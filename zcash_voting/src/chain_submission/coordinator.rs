@@ -387,7 +387,7 @@ where
                 PostAttemptOutcome::Rejected {
                     kind, diagnostic, ..
                 } => {
-                    if derived.proxy().is_some() {
+                    if derived.is_proxy_batch() {
                         let failure = ProxyFailure::Rejected(kind, diagnostic);
                         return self
                             .settle_proxy_failure(
@@ -739,7 +739,7 @@ where
                     LookupProgress::Interrupted => record.public_result(),
                     LookupProgress::Observed(TransactionStatusObservation::CommittedFailure(
                         committed,
-                    )) if derived.proxy().is_some() && committed.codespace.is_some() => {
+                    )) if derived.is_proxy_batch() && committed.codespace.is_some() => {
                         self.settle_proxy_failure(
                             request,
                             operation,
@@ -872,7 +872,7 @@ where
                     }),
                     LookupProgress::Observed(TransactionStatusObservation::CommittedFailure(
                         committed,
-                    )) if derived.proxy().is_some() && committed.codespace.is_some() => {
+                    )) if derived.is_proxy_batch() && committed.codespace.is_some() => {
                         self.settle_proxy_failure(
                             request,
                             operation,
@@ -1391,7 +1391,7 @@ where
             PostAttemptOutcome::Rejected {
                 kind, diagnostic, ..
             } => {
-                if derived.proxy().is_some() {
+                if derived.is_proxy_batch() {
                     let failure = ProxyFailure::Rejected(kind, diagnostic);
                     return self
                         .settle_proxy_failure(request, operation, lease, &derived, failure, control)

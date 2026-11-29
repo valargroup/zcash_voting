@@ -42,6 +42,9 @@ pub(crate) enum ExpectedTreeLayout {
     ProxyBatch {
         final_van: [u8; 32],
         delegation_commitments: Vec<[u8; 32]>,
+        /// Each DC's VAN nullifier, in slot order, as the confirming event
+        /// lists them.
+        van_nullifiers: Vec<[u8; 32]>,
         /// The carried registration's VAN. Never a leaf of the batch, it is
         /// the split-off leaf.
         registration_van: Option<[u8; 32]>,
@@ -84,23 +87,6 @@ impl ExpectedTreeLayout {
     }
 }
 
-/// The facts a 0x09 generation's confirmation and retirement read.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ProxyBatchBinding {
-    /// Each DC's VAN nullifier, in batch order.
-    pub(crate) van_nullifiers: Vec<[u8; 32]>,
-    /// The number of governance nullifiers the batch spends, zero without a
-    /// carried registration.
-    pub(crate) gov_nullifier_count: usize,
-}
-
-impl ProxyBatchBinding {
-    /// Whether the batch carries the bundle's registration.
-    pub(crate) fn carries_registration(&self) -> bool {
-        self.gov_nullifier_count != 0
-    }
-}
-
 /// Closed chain request reconstructed from one supported semantic generation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum ChainSubmissionRequest {
@@ -126,15 +112,9 @@ pub(crate) struct BoundGeneration {
     generation: ChainSubmissionGeneration,
     expected_layout: ExpectedTreeLayout,
     ordered_proposal_ids: Vec<u32>,
-    proxy: Option<ProxyBatchBinding>,
 }
 
 impl BoundGeneration {
-    /// The 0x09 facts of a proxy batch generation, `None` for other kinds.
-    pub(crate) fn proxy(&self) -> Option<&ProxyBatchBinding> {
-        self.proxy.as_ref()
-    }
-
     /// Returns the identity-bound semantic generation.
     pub(crate) fn generation(&self) -> &ChainSubmissionGeneration {
         &self.generation
@@ -193,7 +173,6 @@ impl DerivedChainSubmission {
                 generation,
                 expected_layout,
                 ordered_proposal_ids,
-                proxy: None,
             },
             request,
             delegation_key_fingerprint: None,
@@ -249,9 +228,12 @@ impl DerivedChainSubmission {
         self.bound.ordered_proposal_ids()
     }
 
-    /// The 0x09 facts of a proxy batch generation.
-    pub(super) fn proxy(&self) -> Option<&ProxyBatchBinding> {
-        self.bound.proxy()
+    /// Whether this is a 0x09 proxy batch generation.
+    pub(super) fn is_proxy_batch(&self) -> bool {
+        matches!(
+            self.request,
+            ChainSubmissionRequest::ProxyDelegationBatch(_)
+        )
     }
 }
 
@@ -825,7 +807,6 @@ pub(super) fn generation_for_imported_delegation(
                 delegation_van: governance_commitment,
             },
             ordered_proposal_ids: vec![],
-            proxy: None,
         },
         candidate_transaction_hash,
     })
@@ -873,7 +854,6 @@ pub(crate) fn complete_generation_for_delegation(
             delegation_van: inputs.gov_comm,
         },
         ordered_proposal_ids: vec![],
-        proxy: None,
     }))
 }
 
@@ -1097,7 +1077,6 @@ fn validated_singleton_vote(
             vote_commitment: recovery.vote_commitment,
         },
         ordered_proposal_ids: vec![proposal_id],
-        proxy: None,
     };
     Ok((bound, recovery))
 }
@@ -1247,7 +1226,6 @@ fn validated_vote_batch(
             vote_commitments,
         },
         ordered_proposal_ids: proposal_ids,
-        proxy: None,
     };
     Ok((bound, recoveries))
 }
@@ -1401,14 +1379,6 @@ pub(super) fn derive_proxy_batch(
         .ok_or_else(|| VotingError::Internal {
             message: format!("bundle {bundle_index}'s proved proxy batch has no DC"),
         })?;
-    let binding = ProxyBatchBinding {
-        van_nullifiers: proved.dcs.iter().map(|dc| dc.van_nullifier).collect(),
-        gov_nullifier_count: if registration.is_some() {
-            BUNDLE_NOTE_SLOTS
-        } else {
-            0
-        },
-    };
     let request = ProxyDelegationBatchWire::from_attempt(
         identity.vote_round_id(),
         &proved,
@@ -1426,10 +1396,10 @@ pub(super) fn derive_proxy_batch(
                     .iter()
                     .map(|dc| dc.delegation_commitment)
                     .collect(),
+                van_nullifiers: proved.dcs.iter().map(|dc| dc.van_nullifier).collect(),
                 registration_van,
             },
             ordered_proposal_ids: vec![],
-            proxy: Some(binding),
         },
         request: ChainSubmissionRequest::ProxyDelegationBatch(request),
         // The key header is defined for `delegate-vote` and

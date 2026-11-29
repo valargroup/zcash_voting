@@ -128,7 +128,6 @@ fn derivation_rebuilds_the_signed_batch_its_layout_and_its_facts() {
         derived.expected_layout().split_off_leaf(),
         Some(registration_van(&fixture.db))
     );
-    assert!(derived.proxy().unwrap().carries_registration());
 }
 
 #[test]
@@ -159,7 +158,6 @@ fn a_chain_anchored_batch_binds_no_registration_and_probes_no_split_off() {
     };
     assert!(wire.registration.is_none());
     assert_eq!(derived.expected_layout().split_off_leaf(), None);
-    assert!(!derived.proxy().unwrap().carries_registration());
 }
 
 #[test]

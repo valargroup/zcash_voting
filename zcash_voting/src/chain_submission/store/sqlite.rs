@@ -876,7 +876,7 @@ impl ChainSubmissionStore for SqliteChainSubmissionStore {
             let derived = derive(tx, request.derivation())
                 .map_err(|error| preserve_loaded_state(error, Some(&record)))?;
             ensure_generation(&record, derived.generation())?;
-            if derived.proxy().is_none() {
+            if !derived.is_proxy_batch() {
                 return Err(transition_failure(
                     record.durable_state(),
                     "only a proxy batch is retired",
