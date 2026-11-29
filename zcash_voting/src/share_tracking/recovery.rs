@@ -279,86 +279,72 @@ pub(super) async fn resubmit_to_next_helper<S: TrackedShare>(
         if !may_dispatch {
             continue;
         }
-        match client
+        let reply = client
             .resubmit_share(&server_url, request.share_wire_json, current_time, cancel)
-            .await
-        {
-            Ok(_) => {
-                if let Some(stale) = journal_outcome(
-                    tracked,
-                    &server_url,
-                    share::ShareDeliveryAttemptOutcome::Accepted,
-                    request.schedule.reset_submit_at(),
-                    &mut newly_outcome_unknown_urls,
-                )? {
-                    return Ok(stale);
-                }
-                return Ok(ResubmitReport {
-                    outcome: ResubmitOutcome::DefinitelyAcceptedByHelper(server_url),
-                    outcome_unknown_urls: newly_outcome_unknown_urls,
-                });
-            }
-            Err(HelperError::Cancelled) => {
-                if journals_fresh_attempt {
-                    if let Some(stale) = journal_outcome(
-                        tracked,
-                        &server_url,
-                        share::ShareDeliveryAttemptOutcome::DefiniteFailure,
-                        request.schedule.reset_submit_at(),
-                        &mut newly_outcome_unknown_urls,
-                    )? {
-                        return Ok(stale);
-                    }
-                }
-                return Ok(ResubmitReport {
-                    outcome: ResubmitOutcome::Cancelled,
-                    outcome_unknown_urls: newly_outcome_unknown_urls,
-                });
-            }
+            .await;
+        // What the reply journals, then what the walk does next. No-write
+        // cases keep the history the original POST already recorded.
+        let (journal, next) = match reply {
+            Ok(_) => (
+                Some(share::ShareDeliveryAttemptOutcome::Accepted),
+                AfterReply::Accepted,
+            ),
+            Err(HelperError::Cancelled) => (
+                journals_fresh_attempt
+                    .then_some(share::ShareDeliveryAttemptOutcome::DefiniteFailure),
+                AfterReply::Cancelled,
+            ),
             // A weaker outcome from a recovery re-POST cannot downgrade the
             // durable acceptance established by the original request.
-            Err(error) if error.is_ambiguous() && retries_definitely_accepted_helper => {}
-            Err(error) if error.is_ambiguous() => {
-                if let Some(stale) = journal_outcome(
-                    tracked,
-                    &server_url,
-                    share::ShareDeliveryAttemptOutcome::Ambiguous,
-                    request.schedule.reset_submit_at(),
-                    &mut newly_outcome_unknown_urls,
-                )? {
-                    return Ok(stale);
-                }
-                if !retries_ambiguous_helper {
-                    newly_outcome_unknown_urls.push(server_url);
-                }
+            Err(error) if error.is_ambiguous() && retries_definitely_accepted_helper => {
+                (None, AfterReply::Continue)
             }
-            Err(_) if retries_interrupted_helper => {
-                if let Some(stale) = journal_outcome(
-                    tracked,
-                    &server_url,
-                    share::ShareDeliveryAttemptOutcome::Ambiguous,
-                    request.schedule.reset_submit_at(),
-                    &mut newly_outcome_unknown_urls,
-                )? {
-                    return Ok(stale);
-                }
-                newly_outcome_unknown_urls.push(server_url);
-            }
+            Err(error) if error.is_ambiguous() => (
+                Some(share::ShareDeliveryAttemptOutcome::Ambiguous),
+                if retries_ambiguous_helper {
+                    AfterReply::Continue
+                } else {
+                    AfterReply::RememberOutcomeUnknown
+                },
+            ),
+            Err(_) if retries_interrupted_helper => (
+                Some(share::ShareDeliveryAttemptOutcome::Ambiguous),
+                AfterReply::RememberOutcomeUnknown,
+            ),
             // A definite failure of a re-POST says nothing about the original
             // outcome-unknown POST, so that persisted state is kept.
-            Err(_) if retries_outcome_unknown_helper => {}
-            Err(_) => {
-                if let Some(stale) = journal_outcome(
-                    tracked,
-                    &server_url,
-                    share::ShareDeliveryAttemptOutcome::DefiniteFailure,
-                    request.schedule.reset_submit_at(),
-                    &mut newly_outcome_unknown_urls,
-                )? {
-                    return Ok(stale);
-                }
+            Err(_) if retries_outcome_unknown_helper => (None, AfterReply::Continue),
+            Err(_) => (
+                Some(share::ShareDeliveryAttemptOutcome::DefiniteFailure),
+                AfterReply::Continue,
+            ),
+        };
+        if let Some(outcome) = journal {
+            let resolved = tracked
+                .resolve_attempt(&server_url, outcome, request.schedule.reset_submit_at())
+                .map_err(|error| {
+                    FailedResubmission::after_retained_outcomes(error, &newly_outcome_unknown_urls)
+                })?;
+            if !resolved {
+                return Ok(ResubmitReport {
+                    outcome: ResubmitOutcome::StaleGeneration,
+                    outcome_unknown_urls: newly_outcome_unknown_urls,
+                });
             }
         }
+        let outcome = match next {
+            AfterReply::Accepted => ResubmitOutcome::DefinitelyAcceptedByHelper(server_url),
+            AfterReply::Cancelled => ResubmitOutcome::Cancelled,
+            AfterReply::RememberOutcomeUnknown => {
+                newly_outcome_unknown_urls.push(server_url);
+                continue;
+            }
+            AfterReply::Continue => continue,
+        };
+        return Ok(ResubmitReport {
+            outcome,
+            outcome_unknown_urls: newly_outcome_unknown_urls,
+        });
     }
     Ok(ResubmitReport {
         outcome: ResubmitOutcome::NoDefiniteAcceptanceObserved,
@@ -366,22 +352,14 @@ pub(super) async fn resubmit_to_next_helper<S: TrackedShare>(
     })
 }
 
-/// Journals how the POST to `server_url` ended. Returns the report that ends
-/// the resubmission when the share's generation was replaced meanwhile.
-fn journal_outcome(
-    tracked: &impl TrackedShare,
-    server_url: &str,
-    outcome: share::ShareDeliveryAttemptOutcome,
-    reset_submit_at: bool,
-    newly_outcome_unknown_urls: &mut Vec<String>,
-) -> Result<Option<ResubmitReport>, FailedResubmission> {
-    let resolved = tracked
-        .resolve_attempt(server_url, outcome, reset_submit_at)
-        .map_err(|error| {
-            FailedResubmission::after_retained_outcomes(error, newly_outcome_unknown_urls)
-        })?;
-    Ok((!resolved).then(|| ResubmitReport {
-        outcome: ResubmitOutcome::StaleGeneration,
-        outcome_unknown_urls: std::mem::take(newly_outcome_unknown_urls),
-    }))
+/// What the resubmission walk does after one helper's reply is journaled.
+enum AfterReply {
+    /// The helper accepted the share, which ends the walk.
+    Accepted,
+    /// The walk was cancelled during the POST.
+    Cancelled,
+    /// The POST's outcome is unknown, so the caller must remember the helper.
+    RememberOutcomeUnknown,
+    /// Try the next helper.
+    Continue,
 }
