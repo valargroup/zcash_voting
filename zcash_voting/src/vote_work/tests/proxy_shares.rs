@@ -221,21 +221,27 @@ impl LandedRound {
     }
 
     async fn run(&self, step: NextStep) -> crate::RoundStepOutcome {
-        self.run_in(step, &self.host).await
+        self.run_in(step, &self.host).await.unwrap()
     }
 
     /// Runs `step` with `fleet` as the host's configured helpers.
     async fn run_with_fleet(&self, step: NextStep, fleet: &[String]) -> crate::RoundStepOutcome {
-        let host = RoundHostContext {
-            configured_helper_urls: fleet.to_vec(),
-            ..self.host.clone()
-        };
-        self.run_in(step, &host).await
+        self.run_in(step, &self.host_with_fleet(fleet))
+            .await
+            .unwrap()
     }
 
     /// Runs `step` with the host clock at `now_seconds`.
     async fn run_at(&self, step: NextStep, now_seconds: u64) -> crate::RoundStepOutcome {
-        self.run_in(step, &self.host_at(now_seconds)).await
+        self.run_in(step, &self.host_at(now_seconds)).await.unwrap()
+    }
+
+    /// The host context with `fleet` as its configured helpers.
+    fn host_with_fleet(&self, fleet: &[String]) -> RoundHostContext {
+        RoundHostContext {
+            configured_helper_urls: fleet.to_vec(),
+            ..self.host.clone()
+        }
     }
 
     /// The host context with its clock at `now_seconds`.
@@ -252,7 +258,15 @@ impl LandedRound {
     }
 
     /// Runs `step` under `host`.
-    async fn run_in(&self, step: NextStep, host: &RoundHostContext) -> crate::RoundStepOutcome {
+    #[allow(
+        clippy::result_large_err,
+        reason = "a step fails with the executor's RoundStepFailure, as every step does"
+    )]
+    async fn run_in(
+        &self,
+        step: NextStep,
+        host: &RoundHostContext,
+    ) -> Result<crate::RoundStepOutcome, crate::RoundStepFailure> {
         self.executor
             .advance_step_in_epoch(
                 step,
@@ -262,20 +276,10 @@ impl LandedRound {
                 &RecordingProgress::default(),
             )
             .await
-            .unwrap()
     }
 
     async fn fail(&self, step: NextStep) -> crate::RoundStepFailure {
-        self.executor
-            .advance_step_in_epoch(
-                step,
-                &self.host,
-                &ChainSubmissionControl::new(1),
-                1,
-                &RecordingProgress::default(),
-            )
-            .await
-            .unwrap_err()
+        self.run_in(step, &self.host).await.unwrap_err()
     }
 
     /// The rows of the DC in `dc_slot`, as `(share, accepted, ambiguous)`.
@@ -847,19 +851,8 @@ async fn a_removed_helper_does_not_count_toward_a_shrunk_fleet_s_target() {
     assert_eq!(round.shares(dc_slot), vec![(0, 1, 0)]);
 
     let shrunk = [urls[1].clone()];
-    let host = RoundHostContext {
-        configured_helper_urls: shrunk.to_vec(),
-        ..round.host.clone()
-    };
     let failure = round
-        .executor
-        .advance_step_in_epoch(
-            submit(dc_slot, 0),
-            &host,
-            &ChainSubmissionControl::new(1),
-            1,
-            &RecordingProgress::default(),
-        )
+        .run_in(submit(dc_slot, 0), &round.host_with_fleet(&urls[1..]))
         .await
         .unwrap_err();
     assert_eq!(failure.kind, RoundStepFailureKind::HelperDeliveryIncomplete);
@@ -896,19 +889,8 @@ async fn an_unknown_outcome_at_a_removed_helper_does_not_hide_a_short_share() {
     );
     assert_eq!(round.shares(dc_slot), vec![(0, 0, 1)]);
 
-    let host = RoundHostContext {
-        configured_helper_urls: urls[1..].to_vec(),
-        ..round.host.clone()
-    };
     let failure = round
-        .executor
-        .advance_step_in_epoch(
-            submit(dc_slot, 0),
-            &host,
-            &ChainSubmissionControl::new(1),
-            1,
-            &RecordingProgress::default(),
-        )
+        .run_in(submit(dc_slot, 0), &round.host_with_fleet(&shrunk))
         .await
         .unwrap_err();
     assert_eq!(failure.kind, RoundStepFailureKind::HelperDeliveryIncomplete);
