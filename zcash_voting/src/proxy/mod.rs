@@ -129,8 +129,8 @@ pub(in crate::proxy) fn blob_array<const N: usize, E>(
 }
 
 pub use delegator::{
-    availability, commit, preview, GovNullifierProof, ProxyAvailabilityInputs,
-    CIRCUIT_FINGERPRINTS, PROXY_DELEGATION_CHAIN_VERSION, PROXY_DELEGATION_WALLET_VERSION,
+    availability, commit, preview, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS,
+    PROXY_DELEGATION_CHAIN_VERSION, PROXY_DELEGATION_WALLET_VERSION,
 };
 pub use planner::{
     batch_layout, commit_allocation, load_allocation, plan_allocation, preview_allocation,

@@ -9,8 +9,8 @@ mod availability;
 
 pub use super::planner::{commit, preview};
 pub use availability::{
-    availability, GovNullifierProof, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS,
-    PROXY_DELEGATION_CHAIN_VERSION, PROXY_DELEGATION_WALLET_VERSION,
+    availability, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS, PROXY_DELEGATION_CHAIN_VERSION,
+    PROXY_DELEGATION_WALLET_VERSION,
 };
 
 #[cfg(test)]

@@ -6,8 +6,21 @@ use std::fmt;
 use crate::{
     proxy::{AllocationPlan, DcShareLayout},
     types::VotingError,
-    wire::{ProxyAllocationPreview, ProxyDelegationError, ProxyDelegationErrorKind},
+    wire::{
+        ProxyAllocationPreview, ProxyAvailability, ProxyAvailabilityKind, ProxyDelegationError,
+        ProxyDelegationErrorKind,
+    },
 };
+
+impl From<ProxyAvailabilityKind> for ProxyAvailability {
+    /// The result `kind`, not used elsewhere.
+    fn from(kind: ProxyAvailabilityKind) -> Self {
+        Self {
+            kind,
+            used_elsewhere: false,
+        }
+    }
+}
 
 impl ProxyDelegationError {
     /// A failure of `kind`, described by `detail`.

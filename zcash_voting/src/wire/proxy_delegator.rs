@@ -1,16 +1,29 @@
 //! Delegator types of the client API (proxy delegation contracts-v1 §15.1),
 //! with the contract's names. They are flat, as §15.1 requires of every
-//! wallet's client types.
+//! wallet's client types: an answer with several kinds is a kind enum plus
+//! the fields each kind fills.
 
 use serde::{Deserialize, Serialize};
 
-/// Whether the wallet may preview and commit a new allocation in a round.
-/// The first result that applies wins, in contract §11.4's order:
-/// `Unsupported`, `Paused`, `AlreadyVoted`, `TimingUnavailable`,
-/// `VoteEnded`, then `Available`.
+/// What the host's participation reader proved about the account's
+/// governance nullifiers in the round (plan §4.4 Gov nullifiers, LIV-8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ProxyAvailability {
+pub enum GovNullifierProof {
+    /// Non-membership of every one is proven.
+    Unspent,
+    /// At least one is proven spent.
+    Spent,
+    /// No proof could be fetched or verified.
+    Unavailable,
+}
+
+/// Which availability result applies. The first that applies wins, in
+/// contract §11.4's order: `Unsupported`, `Paused`, `AlreadyVoted`,
+/// `TimingUnavailable`, `VoteEnded`, then `Available`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProxyAvailabilityKind {
     /// None of the other results applies.
     Available,
     /// This build, the chain or the round does not offer proxy delegation.
@@ -18,14 +31,21 @@ pub enum ProxyAvailability {
     /// Coordinators paused new delegations on the chain.
     Paused,
     /// The wallet's weight in the round may already be spent.
-    AlreadyVoted {
-        /// The weight was spent from another install.
-        used_elsewhere: bool,
-    },
+    AlreadyVoted,
     /// The host has no round timing.
     TimingUnavailable,
     /// The round's vote end has passed.
     VoteEnded,
+}
+
+/// Whether the wallet may preview and commit a new allocation in a round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ProxyAvailability {
+    /// The result.
+    pub kind: ProxyAvailabilityKind,
+    /// `AlreadyVoted`: the weight was spent from another install. False for
+    /// every other kind.
+    pub used_elsewhere: bool,
 }
 
 /// One delegate the delegator chose and its share of the round's weight.

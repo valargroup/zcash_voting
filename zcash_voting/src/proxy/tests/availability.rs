@@ -13,12 +13,15 @@ use crate::{
     config::WalletCapabilities,
     proxy::{
         availability, commit_allocation, delegator::evaluate_availability, preview_allocation,
-        DcShareLayout, GovNullifierProof, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS,
-        PROXY_DELEGATION_ENABLED, PROXY_DELEGATION_WALLET_VERSION,
+        DcShareLayout, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS, PROXY_DELEGATION_ENABLED,
+        PROXY_DELEGATION_WALLET_VERSION,
     },
     storage::{queries, VotingDb},
     vote_work::RoundHostContext,
-    wire::{ProxyAllocationPreview, ProxyAvailability, ProxyDelegationErrorKind},
+    wire::{
+        GovNullifierProof, ProxyAllocationPreview, ProxyAvailability, ProxyAvailabilityKind,
+        ProxyDelegationErrorKind,
+    },
 };
 
 /// The vote end of every timed host here.
@@ -72,7 +75,7 @@ fn available() -> Scenario {
         round: json!({ "round": {
             "vote_round_id": round_b64(ROUND_ID),
             "status": 1,
-            "proxy_delegation": { "enabled": true, "next_delegate_index_at_creation": 4 },
+            "proxy_delegation": { "enabled": true },
         } }),
         params: Some(json!({ "params": { "max_delegates": 100 }, "next_delegate_index": 4 })),
         gov_nullifiers: GovNullifierProof::Unspent,
@@ -148,17 +151,19 @@ fn every_result_applies_in_the_contract_s_order() {
     assert_eq!(
         seen,
         [
-            ProxyAvailability::Unsupported,
-            ProxyAvailability::Paused,
-            ProxyAvailability::AlreadyVoted {
-                used_elsewhere: false
+            ProxyAvailability::from(ProxyAvailabilityKind::Unsupported),
+            ProxyAvailability::from(ProxyAvailabilityKind::Paused),
+            ProxyAvailability {
+                kind: ProxyAvailabilityKind::AlreadyVoted,
+                used_elsewhere: false,
             },
-            ProxyAvailability::AlreadyVoted {
-                used_elsewhere: true
+            ProxyAvailability {
+                kind: ProxyAvailabilityKind::AlreadyVoted,
+                used_elsewhere: true,
             },
-            ProxyAvailability::TimingUnavailable,
-            ProxyAvailability::VoteEnded,
-            ProxyAvailability::Available,
+            ProxyAvailability::from(ProxyAvailabilityKind::TimingUnavailable),
+            ProxyAvailability::from(ProxyAvailabilityKind::VoteEnded),
+            ProxyAvailability::from(ProxyAvailabilityKind::Available),
         ]
     );
 }
@@ -197,22 +202,29 @@ fn any_missing_capability_or_proxy_flag_is_unsupported() {
         scenario.params = None;
         assert_eq!(
             scenario.result(&db),
-            ProxyAvailability::Unsupported,
+            ProxyAvailability::from(ProxyAvailabilityKind::Unsupported),
             "{case}"
         );
     }
-    assert_eq!(available().result(&db), ProxyAvailability::Available);
+    assert_eq!(
+        available().result(&db),
+        ProxyAvailability::from(ProxyAvailabilityKind::Available)
+    );
 }
 
 #[test]
 fn an_undispatched_vote_without_a_share_plan_is_not_already_voted() {
     let db = wallet_with_vote(false);
-    assert_eq!(available().result(&db), ProxyAvailability::Available);
+    assert_eq!(
+        available().result(&db),
+        ProxyAvailability::from(ProxyAvailabilityKind::Available)
+    );
     let db = wallet_with_vote(true);
     assert_eq!(
         available().result(&db),
-        ProxyAvailability::AlreadyVoted {
-            used_elsewhere: false
+        ProxyAvailability {
+            kind: ProxyAvailabilityKind::AlreadyVoted,
+            used_elsewhere: false,
         }
     );
 }
@@ -260,8 +272,9 @@ fn a_saved_vote_share_plan_refuses_delegating() {
     );
     assert_eq!(
         available().result(&db),
-        ProxyAvailability::AlreadyVoted {
-            used_elsewhere: false
+        ProxyAvailability {
+            kind: ProxyAvailabilityKind::AlreadyVoted,
+            used_elsewhere: false,
         }
     );
 }
@@ -275,15 +288,19 @@ fn spent_governance_nullifiers_are_used_elsewhere_only_without_local_evidence() 
     let db = db_with_bundle_weights(&[10]);
     assert_eq!(
         spent.result(&db),
-        ProxyAvailability::AlreadyVoted {
-            used_elsewhere: true
+        ProxyAvailability {
+            kind: ProxyAvailabilityKind::AlreadyVoted,
+            used_elsewhere: true,
         }
     );
 
     // This wallet's own registration explains the spend.
     queries::store_delegation_tx_hash(&db.conn(), ROUND_ID, WALLET_ID, 0, &"cd".repeat(32))
         .unwrap();
-    assert_eq!(spent.result(&db), ProxyAvailability::Available);
+    assert_eq!(
+        spent.result(&db),
+        ProxyAvailability::from(ProxyAvailabilityKind::Available)
+    );
 }
 
 #[test]
@@ -300,8 +317,9 @@ fn an_unproven_nullifier_state_cannot_be_verified_unless_a_cast_settles_it() {
     let db = wallet_with_vote(true);
     assert_eq!(
         unproven.result(&db),
-        ProxyAvailability::AlreadyVoted {
-            used_elsewhere: false
+        ProxyAvailability {
+            kind: ProxyAvailabilityKind::AlreadyVoted,
+            used_elsewhere: false,
         }
     );
 }
@@ -358,9 +376,9 @@ fn this_build_reports_the_feature_only_once_it_is_enabled() {
     )
     .unwrap();
     let expected = if PROXY_DELEGATION_ENABLED {
-        ProxyAvailability::Available
+        ProxyAvailability::from(ProxyAvailabilityKind::Available)
     } else {
-        ProxyAvailability::Unsupported
+        ProxyAvailability::from(ProxyAvailabilityKind::Unsupported)
     };
     assert_eq!(result, expected);
     assert_eq!(

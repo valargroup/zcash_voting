@@ -354,7 +354,7 @@ Regression coverage:
    `validate_round_immediate_plans` would refuse every vote share delivery of
    the round. So once any vote of the round has a saved plan, a proxy
    allocation's preview and commit refuse with `AlreadyVoted`, and
-   `proxy::availability` reports `AlreadyVoted { used_elsewhere: false }`. A
+   `proxy::availability` reports `AlreadyVoted` with `used_elsewhere` false. A
    retired or recast vote's plan is deleted with its generation and no longer
    counts, and an undispatched vote without a plan still allows delegating
    (`lowest_bundle_with_vote_share_plan`, regression test

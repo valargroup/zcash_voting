@@ -16,7 +16,10 @@ use crate::{
     storage::VotingDb,
     types::validate_vote_round_id_hex,
     vote_work::RoundHostContext,
-    wire::{ProxyAvailability, ProxyDelegationError, ProxyDelegationErrorKind},
+    wire::{
+        GovNullifierProof, ProxyAvailability, ProxyAvailabilityKind, ProxyDelegationError,
+        ProxyDelegationErrorKind,
+    },
 };
 
 /// The [`WalletCapabilities::proxy_delegation`] version this build
@@ -47,18 +50,6 @@ pub const CIRCUIT_FINGERPRINTS: [(&str, &str); 4] = [
         "4ec7e24b9bbf275807a613d3d3ea94cfae215083b7aa91374b79de52bf7d35aa",
     ),
 ];
-
-/// What the host's participation reader proved about the account's
-/// governance nullifiers in the round (plan §4.4 Gov nullifiers, LIV-8).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum GovNullifierProof {
-    /// Non-membership of every one is proven.
-    Unspent,
-    /// At least one is proven spent.
-    Spent,
-    /// No proof could be fetched or verified.
-    Unavailable,
-}
 
 /// The chain's answers and the host's proofs [`availability`] reads.
 #[derive(Clone, Copy, Debug)]
@@ -116,25 +107,25 @@ pub(crate) fn evaluate_availability(
         || !chain_supports(inputs.protocol_capabilities)?
         || !round_offers(inputs.vote_round, round_id)?
     {
-        return Ok(ProxyAvailability::Unsupported);
+        return Ok(ProxyAvailabilityKind::Unsupported.into());
     }
     let params = inputs.proxy_delegation_params.ok_or_else(|| {
         ProxyDelegationError::other("the chain's proxy delegation params are missing")
     })?;
     if chain_paused(params)? {
-        return Ok(ProxyAvailability::Paused);
+        return Ok(ProxyAvailabilityKind::Paused.into());
     }
     if let Some(already_voted) = already_voted(db, round_id, inputs.gov_nullifiers)? {
         return Ok(already_voted);
     }
     let (Some(_), Some(vote_end)) = (host.ceremony_start_seconds, host.vote_end_time_seconds)
     else {
-        return Ok(ProxyAvailability::TimingUnavailable);
+        return Ok(ProxyAvailabilityKind::TimingUnavailable.into());
     };
     if host.now_seconds >= vote_end {
-        return Ok(ProxyAvailability::VoteEnded);
+        return Ok(ProxyAvailabilityKind::VoteEnded.into());
     }
-    Ok(ProxyAvailability::Available)
+    Ok(ProxyAvailabilityKind::Available.into())
 }
 
 /// Whether the chain's capabilities offer the proxy delegation version and
@@ -206,9 +197,7 @@ fn already_voted(
         .any(|(_, _, phase)| vote_phase_holds_proxy_batch(phase));
     if cast || lowest_bundle_with_vote_share_plan(&db.conn(), round_id, &db.wallet_id())?.is_some()
     {
-        return Ok(Some(ProxyAvailability::AlreadyVoted {
-            used_elsewhere: false,
-        }));
+        return Ok(Some(ProxyAvailabilityKind::AlreadyVoted.into()));
     }
     match gov_nullifiers {
         GovNullifierProof::Unspent => Ok(None),
@@ -219,7 +208,8 @@ fn already_voted(
         GovNullifierProof::Spent => Ok(db
             .delegation_broadcast_evidence(round_id, None)?
             .is_none()
-            .then_some(ProxyAvailability::AlreadyVoted {
+            .then_some(ProxyAvailability {
+                kind: ProxyAvailabilityKind::AlreadyVoted,
                 used_elsewhere: true,
             })),
     }
