@@ -164,6 +164,41 @@ impl ShareDeliveryState {
         Ok(true)
     }
 
+    /// Reserves the canonical helper `url` for a POST, unless the share is
+    /// `confirmed`, `url` already has a state, or, under
+    /// [`ShareAttemptCapacityPolicy::EnforcePlacementTarget`], the accepted
+    /// and in-flight helpers among `candidates` already reach
+    /// `target_count`. Vote and DC shares both reserve through this.
+    pub(crate) fn reserve(
+        &mut self,
+        url: &str,
+        confirmed: bool,
+        candidates: &[String],
+        target_count: usize,
+        capacity: ShareAttemptCapacityPolicy,
+    ) -> Result<crate::storage::queries::ShareAttemptReservation, VotingError> {
+        use crate::storage::queries::ShareAttemptReservation;
+        if confirmed || self.contains(url) {
+            return Ok(ShareAttemptReservation::AlreadyRecorded);
+        }
+        let reserved = self
+            .accepted_urls
+            .iter()
+            .chain(&self.in_flight_urls)
+            .filter(|reserved| candidates.contains(reserved))
+            .count();
+        if capacity == ShareAttemptCapacityPolicy::EnforcePlacementTarget
+            && reserved >= target_count
+        {
+            return Ok(ShareAttemptReservation::PlacementCapacityReached);
+        }
+        // Called unconditionally: the reservation is this call's only effect,
+        // so it must never sit inside a `debug_assert!`, which release builds
+        // compile out.
+        self.begin(url)?;
+        Ok(ShareAttemptReservation::Started)
+    }
+
     pub(crate) fn mark_accepted(&mut self, url: &str) -> Result<(), VotingError> {
         let url = crate::helper::url::canonicalize_helper_base_url(url)?;
         self.mark_accepted_canonical(url);
