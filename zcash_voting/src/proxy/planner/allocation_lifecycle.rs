@@ -305,34 +305,30 @@ fn plan_slots<R: RngCore + CryptoRng>(
         .into_iter()
         .map(|van| (van.bundle_index, van))
         .collect();
-    let mut checked = BTreeMap::new();
     let slots = assign_dc_slots(plan, rng, |bundle_index, dc_slot| {
-        if !checked.contains_key(&bundle_index) {
-            let missing = || {
-                ProxyDelegationError::other(format!(
-                    "bundle {bundle_index} has no stored delegation setup"
-                ))
-            };
-            let van = vans.get(&bundle_index).ok_or_else(missing)?;
-            let rand: [u8; 32] = blob_array(
-                "van_comm_rand",
-                van.van_comm_rand.as_ref().ok_or_else(missing)?,
-                |what| ProxyDelegationError::other(format!("bundle {bundle_index} stores {what}")),
-            )?;
-            let expected = expected_target_van(
-                &params,
-                target.raw_orchard_address(),
-                van.total_note_value.ok_or_else(missing)?,
-                &rand,
-            )?;
-            if van.registration_van.as_deref() != Some(expected.as_slice()) {
-                return Err(ProxyDelegationError::other(format!(
-                    "bundle {bundle_index}'s registration VAN was not made for this round hotkey"
-                )));
-            }
-            checked.insert(bundle_index, rand);
+        let missing = || {
+            ProxyDelegationError::other(format!(
+                "bundle {bundle_index} has no stored delegation setup"
+            ))
+        };
+        let van = vans.get(&bundle_index).ok_or_else(missing)?;
+        let rand: [u8; 32] = blob_array(
+            "van_comm_rand",
+            van.van_comm_rand.as_ref().ok_or_else(missing)?,
+            |what| ProxyDelegationError::other(format!("bundle {bundle_index} stores {what}")),
+        )?;
+        let expected = expected_target_van(
+            &params,
+            target.raw_orchard_address(),
+            van.total_note_value.ok_or_else(missing)?,
+            &rand,
+        )?;
+        if van.registration_van.as_deref() != Some(expected.as_slice()) {
+            return Err(ProxyDelegationError::other(format!(
+                "bundle {bundle_index}'s registration VAN was not made for this round hotkey"
+            )));
         }
-        Ok(key.slot_nullifier(&checked[&bundle_index], dc_slot)?)
+        Ok(key.slot_nullifier(&rand, dc_slot)?)
     })?;
     Ok(slots
         .into_iter()
