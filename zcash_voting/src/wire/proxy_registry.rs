@@ -64,10 +64,6 @@ pub struct ProxyDelegateListing {
 pub struct ProxyDelegateBrowse {
     /// The list's rows the registry cache holds, in list order.
     pub listed: Vec<ProxyDelegateListing>,
-    /// The shown list's version.
-    pub list_version: Option<u64>,
-    /// When the shown list was signed, in unix seconds.
-    pub list_issued_at: Option<u64>,
     /// No verified list is available, so browse is empty.
     pub list_unavailable: bool,
 }
@@ -125,12 +121,7 @@ pub enum WalletListUpdate {
 pub struct WalletListResolution {
     /// What the document did.
     pub update: WalletListUpdate,
-    /// The document's version, unless it was rejected.
-    pub document_version: Option<u64>,
     /// `Rejected`: the bare name of the first problem, as contract §12.3
     /// names it.
     pub rejection: Option<String>,
-    /// The version of the list to show: the document's when adopted, else
-    /// the stored one's. `None` without either.
-    pub newest_version: Option<u64>,
 }

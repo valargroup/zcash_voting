@@ -11,18 +11,11 @@ use crate::{
     wire::{WalletListResolution, WalletListUpdate},
 };
 
-/// What `update` reports for a verified document of `document_version`,
-/// leaving `newest_version` to show.
-fn resolution(
-    update: WalletListUpdate,
-    document_version: u64,
-    newest_version: u64,
-) -> WalletListResolution {
+/// What `update` reports for a verified document.
+fn resolution(update: WalletListUpdate) -> WalletListResolution {
     WalletListResolution {
         update,
-        document_version: Some(document_version),
         rejection: None,
-        newest_version: Some(newest_version),
     }
 }
 
@@ -38,27 +31,27 @@ fn the_newest_verified_wallet_list_is_kept() {
 
     assert_eq!(
         resolve(&first, None).unwrap(),
-        resolution(WalletListUpdate::Adopted, 1, 1)
+        resolution(WalletListUpdate::Adopted)
     );
     let stored = verified(&first);
     assert_eq!(
         resolve(&first, Some(&stored)).unwrap(),
-        resolution(WalletListUpdate::Unchanged, 1, 1)
+        resolution(WalletListUpdate::Unchanged)
     );
     assert_eq!(
         resolve(&second, Some(&stored)).unwrap(),
-        resolution(WalletListUpdate::Adopted, 2, 2)
+        resolution(WalletListUpdate::Adopted)
     );
 
     let stored = verified(&second);
     assert_eq!(
         resolve(&first, Some(&stored)).unwrap(),
-        resolution(WalletListUpdate::Older, 1, 2)
+        resolution(WalletListUpdate::Older)
     );
     let swapped = wallet_list(2, vec![row(&entry(17, "mallory"))]);
     assert_eq!(
         resolve(&swapped, Some(&stored)).unwrap(),
-        resolution(WalletListUpdate::ConflictingPayload, 2, 2)
+        resolution(WalletListUpdate::ConflictingPayload)
     );
 }
 
@@ -79,9 +72,7 @@ fn a_wallet_list_verifies_only_under_the_pinned_key() {
         resolution,
         WalletListResolution {
             update: WalletListUpdate::Rejected,
-            document_version: None,
             rejection: Some("NoPinnedSignature".to_owned()),
-            newest_version: Some(1),
         }
     );
 }

@@ -78,7 +78,6 @@ fn browse_shows_the_list_rows_the_cache_holds_with_their_reviewed_status() {
     let (registry, list) = (registry(), list());
     let browse = view(&registry, Some(&list)).browse();
     assert!(!browse.list_unavailable);
-    assert_eq!(browse.list_version, Some(3));
     let shown: Vec<(u32, bool, DelegateEntryStatus)> = browse
         .listed
         .iter()

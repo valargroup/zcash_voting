@@ -37,7 +37,6 @@ pub fn resolve_wallet_list(
     document: &[u8],
     stored: Option<&VerifiedWalletList>,
 ) -> Result<WalletListResolution, RegistryError> {
-    let stored_version = stored.map(|stored| stored.list().version);
     if let Some(stored) = stored {
         let list = stored.list();
         if list.wallet_id != pin.wallet_id || list.chain_id != pin.chain_id {
@@ -54,9 +53,7 @@ pub fn resolve_wallet_list(
         Err(error) => {
             return Ok(WalletListResolution {
                 update: WalletListUpdate::Rejected,
-                document_version: None,
                 rejection: Some(error.name().to_owned()),
-                newest_version: stored_version,
             })
         }
     };
@@ -74,11 +71,6 @@ pub fn resolve_wallet_list(
     };
     Ok(WalletListResolution {
         update,
-        document_version: Some(version),
         rejection: None,
-        newest_version: match update {
-            WalletListUpdate::Adopted => Some(version),
-            _ => stored_version,
-        },
     })
 }

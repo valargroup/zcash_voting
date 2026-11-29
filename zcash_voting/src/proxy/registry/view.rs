@@ -25,8 +25,6 @@ impl RegistryView<'_> {
         let Some(list) = self.list() else {
             return ProxyDelegateBrowse {
                 listed: Vec::new(),
-                list_version: None,
-                list_issued_at: None,
                 list_unavailable: true,
             };
         };
@@ -38,8 +36,6 @@ impl RegistryView<'_> {
             .collect();
         ProxyDelegateBrowse {
             listed,
-            list_version: Some(list.version),
-            list_issued_at: Some(list.issued_at),
             list_unavailable: false,
         }
     }
