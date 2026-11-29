@@ -10,9 +10,13 @@ use std::sync::{
 
 use super::fixtures::{host, unreachable_pir, RecordingProgress};
 use crate::{
-    chain_submission::tests::scripted_chain::{
-        accepted, chain_height, count, expect_code_two_pass, expect_tree_pass, landed,
-        registration_van, rejected, unrelated_leaf, ScriptedChain,
+    chain_submission::{
+        tests::scripted_chain::{
+            accepted, chain_height, count, expect_code_two_pass, expect_tree_pass, landed,
+            registration_van, rejected, unrelated_leaf, ScriptedChain, HASH,
+        },
+        ChainSubmissionConfirmationSource, ChainSubmissionDiagnosticKind, ChainSubmissionPending,
+        ChainSubmissionResult,
     },
     delegate::{DelegationProofStatus, SignedDelegationBundle},
     delegation_pipeline::{DelegationDriver, DelegationSigner, KeystoneSignatureSource},
@@ -212,6 +216,31 @@ fn plans_cast_on_bundle_0(executor: &RoundExecutor<Arc<ScriptedChain>>) -> bool 
     })
 }
 
+/// The chain outcomes `progress` recorded, in order.
+fn chain_outcomes(progress: &RecordingProgress) -> Vec<ChainSubmissionResult> {
+    progress
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|event| match event {
+            RoundStepProgress::ChainOutcome(result) => Some(result.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The diagnostic kind of a recovering or rejected outcome.
+fn diagnostic_kind(result: &ChainSubmissionResult) -> ChainSubmissionDiagnosticKind {
+    match result {
+        ChainSubmissionResult::Pending(ChainSubmissionPending::Recovering {
+            diagnostic, ..
+        })
+        | ChainSubmissionResult::Rejected(diagnostic) => diagnostic.kind(),
+        other => panic!("no diagnostic in {other:?}"),
+    }
+}
+
 /// Records a choice for the round's one proposal.
 fn choose<T: crate::ChainTransport>(executor: &RoundExecutor<T>) {
     executor
@@ -276,6 +305,25 @@ async fn an_attempt_is_signed_and_durable_before_its_post_and_landing_lifts_the_
             .unwrap();
         assert!(signed < chain);
     }
+    let [ChainSubmissionResult::Confirmed(confirmation)] = &chain_outcomes(&progress)[..] else {
+        panic!("expected one confirmation")
+    };
+    assert_eq!(
+        confirmation.source(),
+        ChainSubmissionConfirmationSource::Hash
+    );
+    // The DCs land right after the final VAN, in slot order.
+    assert_eq!(confirmation.final_van_position(), 5);
+    assert_eq!(confirmation.vote_commitment_positions(), &[6, 7]);
+    assert_eq!(round.db().load_van_position_u64(ROUND_ID, 0).unwrap(), 5);
+    assert_eq!(
+        round
+            .db()
+            .get_delegation_tx_hash(ROUND_ID, 0)
+            .unwrap()
+            .as_deref(),
+        Some(HASH)
+    );
     assert_eq!(round.stage(), ProxyBatchStage::Landed);
     assert_eq!(
         round.db().delegation_phase(ROUND_ID, 0).unwrap(),
@@ -345,10 +393,16 @@ async fn a_new_attempt_after_the_vote_end_is_refused() {
 }
 
 /// A refused batch, paused or not, stays pending on the wire and is sent
-/// again until it lands.
+/// again until it lands. That includes spent nullifiers the tree shows
+/// nowhere. Which (codespace, code) pairs are "other" is the protocol's
+/// classification, tested with it.
 #[tokio::test]
 async fn a_refused_batch_stays_pending_and_is_sent_again() {
-    for code in [51, 5] {
+    for (code, kind) in [
+        (51, ChainSubmissionDiagnosticKind::ProxyBatchPaused),
+        (5, ChainSubmissionDiagnosticKind::ChainRejected),
+        (2, ChainSubmissionDiagnosticKind::ChainRejected),
+    ] {
         let round = round(FixtureAnchor::Chain);
         round.chain.expect("GET", "/v1/height", chain_height(1_000));
         round.chain.expect(
@@ -356,11 +410,17 @@ async fn a_refused_batch_stays_pending_and_is_sent_again() {
             "/proxy-delegation-batch",
             rejected(round.digest, "vote", code),
         );
+        if code == 2 {
+            expect_code_two_pass(&round.chain, 1_000, &[unrelated_leaf(1)]);
+        }
+        let progress = RecordingProgress::default();
         assert_eq!(
-            round.step().await.disposition,
+            round.step_recording(&progress).await.disposition,
             RoundStepDisposition::Pending,
             "{code}"
         );
+        let outcomes = chain_outcomes(&progress);
+        assert_eq!(diagnostic_kind(outcomes.last().unwrap()), kind, "{code}");
 
         assert_eq!(round.stage(), ProxyBatchStage::Refused);
         assert!(round.executor.plan().unwrap().next_steps.contains(&STEP));
@@ -395,10 +455,20 @@ async fn a_lifted_registration_splits_the_batch_off_to_be_proved_again() {
     );
     expect_code_two_pass(&round.chain, 1_000, &[unrelated_leaf(1), registration]);
 
-    let outcome = round.step().await;
+    let progress = RecordingProgress::default();
+    let outcome = round.step_recording(&progress).await;
 
     assert_eq!(outcome.disposition, RoundStepDisposition::Advanced);
     round.chain.assert_drained();
+    assert_eq!(
+        diagnostic_kind(chain_outcomes(&progress).last().unwrap()),
+        ChainSubmissionDiagnosticKind::ProxyRegistrationLanded
+    );
+    assert_eq!(count(round.db(), "SELECT COUNT(*) FROM proxy_batches"), 0);
+    assert_eq!(
+        count(round.db(), "SELECT COUNT(*) FROM proxy_batch_attempts"),
+        0
+    );
     assert_eq!(round.db().load_van_position_u64(ROUND_ID, 0).unwrap(), 1);
     assert_eq!(
         round.db().delegation_phase(ROUND_ID, 0).unwrap(),

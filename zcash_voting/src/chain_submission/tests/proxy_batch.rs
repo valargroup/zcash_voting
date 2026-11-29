@@ -1,6 +1,7 @@
-//! The `proxy_delegation_batch` kind end to end, over the SQLite store and
-//! real derivation: every classification row of a 0x09 answer and recovery
-//! of an ambiguous submission.
+//! The `proxy_delegation_batch` kind over the SQLite store and real
+//! derivation, at the boundaries the `AdvanceProxyBatch` step's tests cannot
+//! observe: a retired generation before its re-sign, a pause, a tree
+//! confirmation, ambiguous submissions and lagging replicas.
 
 use std::{sync::Arc, time::Duration};
 
@@ -83,36 +84,6 @@ fn diagnostic_kind(outcome: &ChainAdvanceOutcome) -> ChainSubmissionDiagnosticKi
 }
 
 #[tokio::test]
-async fn an_accepted_batch_confirms_by_hash_and_lands_its_dcs() {
-    let (fixture, digest) = signed(FixtureAnchor::Registration);
-    let chain = Arc::new(ScriptedChain::default());
-    chain.expect("POST", "/proxy-delegation-batch", accepted(digest));
-    chain.expect("GET", "/tx/", landed(&fixture, digest, 5));
-
-    let outcome = advance(&client(&fixture.db, &chain, 1), digest)
-        .await
-        .unwrap();
-
-    let ChainAdvanceOutcome::Confirmed(confirmation) = outcome else {
-        panic!("expected a confirmation, got {outcome:?}")
-    };
-    assert_eq!(
-        confirmation.source(),
-        ChainSubmissionConfirmationSource::Hash
-    );
-    assert_eq!(confirmation.final_van_position(), 5);
-    assert_eq!(confirmation.vote_commitment_positions(), &[6, 7]);
-    chain.assert_drained();
-    assert_eq!(row(&fixture.db).unwrap().0, "confirmed");
-    let db = &fixture.db;
-    assert_eq!(db.load_van_position_u64(ROUND_ID, 0).unwrap(), 5);
-    assert_eq!(
-        db.get_delegation_tx_hash(ROUND_ID, 0).unwrap().as_deref(),
-        Some(HASH)
-    );
-}
-
-#[tokio::test]
 async fn an_expired_attempt_retires_the_generation_and_its_re_sign_is_admitted() {
     let (fixture, digest) = signed(FixtureAnchor::Chain);
     let chain = Arc::new(ScriptedChain::default());
@@ -176,44 +147,6 @@ async fn a_paused_batch_stays_recoverable_and_retries_once_the_pause_lifts() {
 }
 
 #[tokio::test]
-async fn a_spent_nullifier_with_the_registration_alone_in_the_tree_splits_the_batch_off() {
-    let (fixture, digest) = signed(FixtureAnchor::Registration);
-    let chain = Arc::new(ScriptedChain::default());
-    chain.expect(
-        "POST",
-        "/proxy-delegation-batch",
-        rejected(digest, "vote", 2),
-    );
-    let registration = registration_van(&fixture.db);
-    expect_code_two_pass(&chain, 1_100, &[unrelated_leaf(1), registration]);
-
-    let outcome = advance(&client(&fixture.db, &chain, 1), digest)
-        .await
-        .unwrap();
-
-    assert!(matches!(outcome, ChainAdvanceOutcome::Rejected(_)));
-    assert_eq!(
-        diagnostic_kind(&outcome),
-        ChainSubmissionDiagnosticKind::ProxyRegistrationLanded
-    );
-    chain.assert_drained();
-    let db = &fixture.db;
-    assert_eq!(row(db), None);
-    assert_eq!(db.load_van_position_u64(ROUND_ID, 0).unwrap(), 1);
-    assert_eq!(count(db, "SELECT COUNT(*) FROM proxy_batches"), 0);
-    assert_eq!(count(db, "SELECT COUNT(*) FROM proxy_batch_attempts"), 0);
-    // The slots keep their nullifiers and randomizers, so the batch is proved
-    // again byte for byte against the chain anchor.
-    assert_eq!(
-        count(
-            db,
-            "SELECT COUNT(*) FROM proxy_slots WHERE dc_slot_nf IS NOT NULL"
-        ),
-        fixture.batch.dcs.len() as i64
-    );
-}
-
-#[tokio::test]
 async fn a_spent_nullifier_with_the_batch_in_the_tree_confirms_from_the_tree() {
     let (fixture, digest) = signed(FixtureAnchor::Chain);
     let chain = Arc::new(ScriptedChain::default());
@@ -243,49 +176,6 @@ async fn a_spent_nullifier_with_the_batch_in_the_tree_confirms_from_the_tree() {
         confirmation.vote_commitment_positions().len(),
         fixture.batch.dcs.len()
     );
-}
-
-/// Any refusal but a pause or an expiry, including spent nullifiers the tree
-/// shows nowhere, leaves the batch pending, and the next pass sends it
-/// again. Which (codespace, code) pairs are "other" is the protocol's
-/// classification, tested with it.
-#[tokio::test]
-async fn any_other_refusal_leaves_the_batch_pending_and_sends_it_again() {
-    for (codespace, code) in [("vote", 5), ("vote", 2)] {
-        let (fixture, digest) = signed(FixtureAnchor::Chain);
-        let chain = Arc::new(ScriptedChain::default());
-        chain.expect(
-            "POST",
-            "/proxy-delegation-batch",
-            rejected(digest, codespace, code),
-        );
-        if (codespace, code) == ("vote", 2) {
-            expect_code_two_pass(&chain, 1_100, &[unrelated_leaf(1)]);
-        }
-        let client = client(&fixture.db, &chain, 1);
-
-        let outcome = advance(&client, digest).await.unwrap();
-
-        assert!(
-            matches!(outcome, ChainAdvanceOutcome::StillPending(_)),
-            "{codespace} {code}: {outcome:?}"
-        );
-        assert_eq!(
-            diagnostic_kind(&outcome),
-            ChainSubmissionDiagnosticKind::ChainRejected
-        );
-        assert_eq!(
-            row(&fixture.db),
-            Some(("recovering".to_string(), Some("chain_rejected".to_string())))
-        );
-
-        expect_tree_pass(&chain, &[unrelated_leaf(1)]);
-        chain.expect("POST", "/proxy-delegation-batch", accepted(digest));
-        chain.expect("GET", "/tx/", landed(&fixture, digest, 9));
-        let outcome = advance(&client, digest).await.unwrap();
-        assert!(matches!(outcome, ChainAdvanceOutcome::Confirmed(_)));
-        chain.assert_drained();
-    }
 }
 
 #[tokio::test]

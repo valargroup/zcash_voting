@@ -2397,13 +2397,14 @@ preceded, and from no terminal one
 keeps any earlier ambiguity and every 0x09 code 2 scans, a lagging answer
 cannot turn a landed batch into a refusal without a tree pass first.
 
-Coverage, over the SQLite store and real derivation:
-`an_accepted_batch_confirms_by_hash_and_lands_its_dcs`,
+Coverage through the `AdvanceProxyBatch` step:
+`an_attempt_is_signed_and_durable_before_its_post_and_landing_lifts_the_hold`,
+`a_refused_batch_stays_pending_and_is_sent_again` and
+`a_lifted_registration_splits_the_batch_off_to_be_proved_again`. Over the
+SQLite store and real derivation, for what the step cannot observe:
 `an_expired_attempt_retires_the_generation_and_its_re_sign_is_admitted`,
 `a_paused_batch_stays_recoverable_and_retries_once_the_pause_lifts`,
-`a_spent_nullifier_with_the_registration_alone_in_the_tree_splits_the_batch_off`,
 `a_spent_nullifier_with_the_batch_in_the_tree_confirms_from_the_tree`,
-`any_other_refusal_leaves_the_batch_pending_and_sends_it_again`,
 `another_rejection_after_an_ambiguous_attempt_keeps_the_batch_recoverable`,
 and `a_committed_failure_is_classified_on_its_codespace`.
 
