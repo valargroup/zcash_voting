@@ -1,7 +1,6 @@
 //! The registry cache reads `GET /delegates` pages as the REST API encodes
 //! them, refuses a page a server could use to skip or garble an entry, finds
-//! entries by index, address, fingerprint and handle, and survives its serde
-//! form.
+//! entries by index, address and handle, and survives its serde form.
 
 use serde_json::{json, Value};
 use zcash_vote_delegate::{DelegateStatus, ProxyDelegateEntry};
@@ -103,7 +102,7 @@ fn a_page_that_could_skip_or_garble_an_entry_is_refused() {
 }
 
 #[test]
-fn the_cache_finds_entries_by_index_address_and_fingerprint() {
+fn the_cache_finds_entries_by_index_and_address() {
     let mut cache = RegistryCache::new(CHAIN_ID);
     cache.insert_page(RegistryPage {
         entries: vec![entry(5, "alice"), entry(9, "bob")],
@@ -116,12 +115,6 @@ fn the_cache_finds_entries_by_index_address_and_fingerprint() {
             .entry_with_address(&address(5))
             .map(|entry| entry.index),
         Some(5)
-    );
-    assert_eq!(
-        cache
-            .entry_with_fingerprint(&address(9).fingerprint())
-            .map(|entry| entry.index),
-        Some(9)
     );
     assert!(cache.entry_with_address(&address(1)).is_none());
 
@@ -159,12 +152,6 @@ fn an_address_lookup_prefers_the_live_entry() {
     });
     assert_eq!(
         cache.entry_with_address(&address(5)).map(|e| e.index),
-        Some(9)
-    );
-    assert_eq!(
-        cache
-            .entry_with_fingerprint(&address(5).fingerprint())
-            .map(|e| e.index),
         Some(9)
     );
 }

@@ -23,7 +23,7 @@ use zcash_vote_delegate::{
 const WRITE_VECTORS_ENV: &str = "ZCASH_VOTE_DELEGATE_WRITE_VECTORS";
 
 /// The file's SHA-256, recorded in contracts-v1 §13.
-const VECTORS_SHA256: &str = "fea10cc1a191e163b377d8d62f2b364c816c05cab892212e805842d624a32339";
+const VECTORS_SHA256: &str = "95a301520d2df7e07440d5ca12233bc6443d9a561604641e42f4fca0abb39093";
 
 /// The Pallas base field modulus p, big-endian.
 const PALLAS_BASE_MODULUS: &str =

@@ -3,8 +3,7 @@
 //!
 //! A registry entry is identified by the 20-byte account address of the
 //! delegate's vote chain account, shown as classic BIP-173 bech32 (not
-//! bech32m) with HRP `sv`, lowercase only. See [`DelegateFingerprint`] for the
-//! fingerprint.
+//! bech32m) with HRP `sv`, lowercase only.
 
 use std::fmt;
 
@@ -12,9 +11,6 @@ use bech32::{primitives::decode::CheckedHrpstring, Bech32, Hrp};
 
 /// Human-readable part of a delegate address.
 pub const DELEGATE_ADDRESS_HRP: &str = "sv";
-
-/// The bech32 data alphabet. A character's position is its 5-bit value.
-const BECH32_CHARSET: &[u8; 32] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 
 /// An `sv1` string could not be decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,26 +45,6 @@ impl fmt::Display for DelegateAddressError {
 
 impl std::error::Error for DelegateAddressError {}
 
-/// A delegate address fingerprint could not be parsed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FingerprintParseError {
-    /// Not four groups of four characters joined by `-`.
-    WrongFormat,
-    /// A character is not a lower-case bech32 data character.
-    InvalidCharacter,
-}
-
-impl fmt::Display for FingerprintParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::WrongFormat => "fingerprint must be four groups of four characters",
-            Self::InvalidCharacter => "fingerprint has a character outside the bech32 alphabet",
-        })
-    }
-}
-
-impl std::error::Error for FingerprintParseError {}
-
 /// The 20-byte account address of a delegate entry.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DelegateAddress([u8; 20]);
@@ -91,7 +67,7 @@ impl DelegateAddress {
     }
 
     /// Decodes an `sv1…` string. Only the canonical encoding is accepted, so
-    /// the case-sensitive marker comparison stays exact.
+    /// an address has one accepted text.
     pub fn decode(text: &str) -> Result<Self, DelegateAddressError> {
         let checked =
             CheckedHrpstring::new::<Bech32>(text).map_err(|_| DelegateAddressError::NotBech32)?;
@@ -109,11 +85,19 @@ impl DelegateAddress {
         Ok(address)
     }
 
-    /// The address's [`DelegateFingerprint`].
-    pub fn fingerprint(&self) -> DelegateFingerprint {
-        let mut prefix = [0u8; 10];
-        prefix.copy_from_slice(&self.0[..10]);
-        DelegateFingerprint(prefix)
+    /// The address's fingerprint, its first 80 bits: the first 16 data
+    /// characters of its `sv1` string, grouped as `xxxx-xxxx-xxxx-xxxx`, and
+    /// shown in full as `#17 · xxxx-xxxx-xxxx-xxxx` (contract §11.2).
+    pub fn fingerprint(&self) -> String {
+        let encoded = self.encode();
+        let data = &encoded[DELEGATE_ADDRESS_HRP.len() + 1..][..16];
+        format!(
+            "{}-{}-{}-{}",
+            &data[..4],
+            &data[4..8],
+            &data[8..12],
+            &data[12..]
+        )
     }
 }
 
@@ -126,57 +110,5 @@ impl fmt::Display for DelegateAddress {
 impl fmt::Debug for DelegateAddress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "DelegateAddress({})", self.encode())
-    }
-}
-
-/// The first 80 bits of a delegate address, shown as the first 16 data
-/// characters of its `sv1` string grouped as `xxxx-xxxx-xxxx-xxxx`, and in
-/// full as `#17 · xxxx-xxxx-xxxx-xxxx` (contract §11.2).
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct DelegateFingerprint([u8; 10]);
-
-impl DelegateFingerprint {
-    /// Parses the grouped form, which must be lower case.
-    pub fn parse(text: &str) -> Result<Self, FingerprintParseError> {
-        let groups: Vec<&str> = text.split('-').collect();
-        if groups.len() != 4 || groups.iter().any(|group| group.len() != 4) {
-            return Err(FingerprintParseError::WrongFormat);
-        }
-        let mut bits = [0u8; 10];
-        for (position, character) in groups.concat().bytes().enumerate() {
-            let value = BECH32_CHARSET
-                .iter()
-                .position(|&candidate| candidate == character)
-                .ok_or(FingerprintParseError::InvalidCharacter)?;
-            for bit in 0..5 {
-                if (value >> (4 - bit)) & 1 == 1 {
-                    let offset = position * 5 + bit;
-                    bits[offset / 8] |= 0x80 >> (offset % 8);
-                }
-            }
-        }
-        Ok(Self(bits))
-    }
-}
-
-impl fmt::Display for DelegateFingerprint {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for position in 0..16 {
-            if position > 0 && position % 4 == 0 {
-                f.write_str("-")?;
-            }
-            let value = (0..5).fold(0usize, |value, bit| {
-                let offset = position * 5 + bit;
-                (value << 1) | usize::from((self.0[offset / 8] >> (7 - offset % 8)) & 1)
-            });
-            write!(f, "{}", char::from(BECH32_CHARSET[value]))?;
-        }
-        Ok(())
-    }
-}
-
-impl fmt::Debug for DelegateFingerprint {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "DelegateFingerprint({self})")
     }
 }

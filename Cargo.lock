@@ -4501,6 +4501,7 @@ dependencies = [
  "blake2b_simd",
  "ed25519-zebra",
  "hex",
+ "prost",
  "serde",
  "serde_json",
  "sha2 0.10.9",

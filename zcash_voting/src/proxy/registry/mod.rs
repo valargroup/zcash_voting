@@ -33,7 +33,7 @@ pub use registry_cache::{
     REGISTRY_PAGE_LIMIT,
 };
 pub use service_urls::{proxy_service_urls, ProxyServiceUrls};
-pub use view::{PasteQuery, RegistryView};
+pub use view::RegistryView;
 pub use wallet_list::{resolve_wallet_list, WalletListPin, WalletListResolution, WalletListUpdate};
 pub use zcash_vote_delegate::{
     PinnedListKey, VerifiedWalletList, WalletList, WalletListError, WalletListRow,

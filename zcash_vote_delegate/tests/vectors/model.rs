@@ -30,8 +30,6 @@ pub struct VectorFile {
     pub entry: Vec<Case<EntryInputs, EntryExpected>>,
     pub delegate_address: DelegateAddressSection,
     pub dc_secrets: Vec<Case<DcSecretsInputs, DcSecretsExpected>>,
-    pub marker: Vec<Case<MarkerInputs, MarkerExpected>>,
-    pub lookalike: LookalikeSection,
     pub config_domains: ConfigDomainsSection,
     pub wallet_list_payload: Vec<Case<WalletListPayloadInputs, WalletListPayloadExpected>>,
     pub wallet_list_document: Vec<Case<WalletListDocumentInputs, WalletListDocumentExpected>>,
@@ -88,20 +86,12 @@ pub struct DomainsSection {
     pub prefix_free: bool,
 }
 
+/// The registry entry key, the one store key wallets prove.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KvKeyInputs {
-    /// `entry`, `address`, `handle`, `next_index`, `params`, `ballot` or
-    /// `pool_share_count`.
+    /// `entry`.
     pub kind: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delegate_index: Option<u32>,
-    /// An `sv1…` address.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub address: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub handle: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vote_round_id: Option<String>,
+    pub delegate_index: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,50 +174,6 @@ pub struct DcSecretsExpected {
     pub dc_seed: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MarkerInputs {
-    pub text: String,
-}
-
-/// For a valid marker, the parsed address and the canonical text.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MarkerExpected {
-    pub address: Option<String>,
-    pub canonical_text: Option<String>,
-    pub error: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LookalikeSection {
-    pub fold: Vec<Case<FoldInputs, FoldExpected>>,
-    pub pairs: Vec<Case<PairInputs, PairExpected>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FoldInputs {
-    pub handle: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FoldExpected {
-    pub folded: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PairInputs {
-    pub a: String,
-    pub b: String,
-}
-
-/// `distance` is the OSA distance between the folds.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PairExpected {
-    pub fold_a: String,
-    pub fold_b: String,
-    pub distance: usize,
-    pub lookalike: bool,
-}
-
 /// The signing domains of the config family, and whether they are
 /// prefix-free.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,7 +188,6 @@ pub struct WalletListPayloadInputs {
     pub chain_id: String,
     pub version: u64,
     pub issued_at: u64,
-    pub reserved_names: Vec<String>,
     pub delegates: Vec<WalletListRowInputs>,
     pub signer_key_id: String,
     pub signer_secret_seed: String,
@@ -288,7 +233,7 @@ pub struct WalletListDocumentExpected {
     pub error: Option<String>,
 }
 
-/// One row of the chain's error table.
+/// One row of the chain's error table that wallets act on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorRow {
     pub name: String,

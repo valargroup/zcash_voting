@@ -14,7 +14,7 @@ pub enum DelegateLookup {
     },
     /// The text names no delegate in the registry cache.
     NotFound,
-    /// The text is not a marker post, an address, an index or a fingerprint.
+    /// The text holds no canonical `sv1` address.
     Unrecognized,
 }
 
@@ -52,9 +52,6 @@ pub struct ProxyDelegateListing {
     pub new_this_round: bool,
     /// Whether the entry is active, suspended or retired.
     pub status: DelegateEntryStatus,
-    /// A wallet list handle or reserved name the handle looks like, shown
-    /// as "Looks like @member".
-    pub lookalike_of: Option<String>,
 }
 
 /// What browse shows: the wallet's verified list (contract §11.10).

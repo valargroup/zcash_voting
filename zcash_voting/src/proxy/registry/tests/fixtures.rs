@@ -103,20 +103,12 @@ pub(super) fn row(entry: &ProxyDelegateEntry) -> WalletListRow {
 }
 
 /// Version `version` of the wallet's list.
-pub(super) fn wallet_list(
-    version: u64,
-    rows: Vec<WalletListRow>,
-    reserved_names: &[&str],
-) -> WalletList {
+pub(super) fn wallet_list(version: u64, rows: Vec<WalletListRow>) -> WalletList {
     WalletList {
         wallet_id: WALLET_ID.to_owned(),
         chain_id: CHAIN_ID.to_owned(),
         version,
         issued_at: ISSUED_AT,
-        reserved_names: reserved_names
-            .iter()
-            .map(|name| (*name).to_owned())
-            .collect(),
         delegates: rows,
     }
 }
@@ -142,7 +134,6 @@ pub(super) fn list_document(list: &WalletList, signer: &SigningKey, key_id: &str
         "chain_id": list.chain_id,
         "version": list.version,
         "issued_at": list.issued_at,
-        "reserved_names": list.reserved_names,
         "delegates": rows,
         "signatures": [{
             "key_id": key_id,

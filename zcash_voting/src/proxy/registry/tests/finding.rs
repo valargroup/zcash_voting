@@ -14,8 +14,7 @@ use crate::{
 /// - 17 `alice`;
 /// - 19 `bob`, and 23 `bob_dev`, new this round;
 /// - 31 `carol`, suspended;
-/// - 40 `dave`, retired, and 41 `dave`, his new entry;
-/// - 50 `alicee` and 52 `zcash`, which the wallet's list does not name.
+/// - 40 `dave`, retired.
 fn registry() -> RegistryCache {
     cache(vec![
         entry(17, "alice"),
@@ -23,9 +22,6 @@ fn registry() -> RegistryCache {
         entry(23, "bob_dev"),
         with_status(entry(31, "carol"), DelegateStatus::Suspended),
         with_status(entry(40, "dave"), DelegateStatus::Retired),
-        entry(41, "dave"),
-        entry(50, "alicee"),
-        entry(52, "zcash"),
     ])
 }
 
@@ -44,7 +40,6 @@ fn list() -> VerifiedWalletList {
             row(&entry(40, "dave")),
             row(&entry(60, "erin")),
         ],
-        &["zcash", "electriccoin"],
     ))
 }
 
@@ -64,12 +59,11 @@ fn alice() -> ProxyDelegateListing {
         index: 17,
         handle: "alice".to_owned(),
         address: address(17).encode(),
-        fingerprint: address(17).fingerprint().to_string(),
+        fingerprint: address(17).fingerprint(),
         reviewed: true,
         display_name: Some("Delegate 17".to_owned()),
         new_this_round: false,
         status: DelegateEntryStatus::Active,
-        lookalike_of: None,
     }
 }
 
@@ -129,48 +123,21 @@ fn search_matches_a_normalized_handle_exactly_among_live_entries() {
     assert_eq!(view.search("alic"), Vec::new());
 }
 
-/// A delegate whose handle looks like a wallet list handle or a reserved
-/// name says so. A list row is not warned about its own handle, but another
-/// entry with that handle is.
+/// A paste is answered from the cache alone: an address, alone or anywhere
+/// in a copied post, finds the entry with that address, and what the cache
+/// lacks is not found. An index or a fingerprint names nothing.
 #[test]
-fn a_lookalike_of_a_list_handle_or_reserved_name_is_flagged() {
+fn a_paste_finds_the_cached_entry_its_address_names() {
     let (registry, list) = (registry(), list());
     let view = view(&registry, Some(&list));
-    assert_eq!(view.search("alice")[0].lookalike_of, None);
-    assert_eq!(
-        view.search("alicee")[0].lookalike_of.as_deref(),
-        Some("alice")
-    );
-    assert_eq!(
-        view.search("zcash")[0].lookalike_of.as_deref(),
-        Some("zcash")
-    );
-    // 41 `dave` is not the list's row for 40 `dave`.
-    assert_eq!(view.search("dave")[0].lookalike_of.as_deref(), Some("dave"));
-}
-
-/// A paste is answered from the cache alone: an address, marker or
-/// fingerprint, in either case and grouped or not, finds the entry with that
-/// address, an index its entry, and what the cache lacks is not found.
-#[test]
-fn a_paste_finds_the_cached_entry_it_names() {
-    let (registry, list) = (registry(), list());
-    let view = view(&registry, Some(&list));
-    let fingerprint = address(17).fingerprint().to_string();
     for text in [
         address(17).encode(),
-        format!("  zcash-vote-delegate v1 {}\n", address(17)),
-        fingerprint.clone(),
-        fingerprint.replace('-', "").to_uppercase(),
-        "17".to_owned(),
-        "#17".to_owned(),
+        format!("  zcash-vote-delegate v1 {}\nDelegate to me!", address(17)),
     ] {
         assert_eq!(found(view.lookup(&text)), alice(), "{text}");
     }
-    assert_eq!(
-        found(view.lookup("40")).status,
-        DelegateEntryStatus::Retired
-    );
     assert_eq!(view.lookup(&address(99).encode()), DelegateLookup::NotFound);
-    assert_eq!(view.lookup("alice"), DelegateLookup::Unrecognized);
+    for text in ["alice", "17", "#17", &address(17).fingerprint()] {
+        assert_eq!(view.lookup(text), DelegateLookup::Unrecognized, "{text}");
+    }
 }

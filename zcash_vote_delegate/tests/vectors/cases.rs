@@ -5,17 +5,15 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
 use zcash_vote_delegate::{
-    are_lookalikes, dc_seed, delegate_address_store_key, delegate_ballot_store_key,
-    delegate_entry_store_key, delegate_handle_store_key, fold_handle, hotkey_round_key,
-    is_canonical_handle, is_canonical_proof_id, pool_share_count_store_key, proxy_batch_digest,
-    proxy_batch_sighash, verify_wallet_list, DcSeedInputs, DcShareLayout, DelegateAddress,
-    DelegateMarker, PinnedListKey, ProxyChainError, ProxyDelegateEntry,
-    ProxyDelegationActionFields, ProxyDelegationBatchFields, WalletList, WalletListRow,
-    ZcashNetwork, NEXT_DELEGATE_INDEX_STORE_KEY, PROXY_DELEGATION_BATCH_SIGHASH_DOMAIN,
-    PROXY_PARAMS_STORE_KEY, VOTE_CODESPACE, WALLET_LIST_FORMAT,
+    dc_seed, delegate_entry_store_key, hotkey_round_key, is_canonical_handle,
+    is_canonical_proof_id, proxy_batch_digest, proxy_batch_sighash, verify_wallet_list,
+    DcSeedInputs, DcShareLayout, DelegateAddress, PinnedListKey, ProxyChainError,
+    ProxyDelegateEntry, ProxyDelegationActionFields, ProxyDelegationBatchFields, WalletList,
+    WalletListRow, ZcashNetwork, PROXY_DELEGATION_BATCH_SIGHASH_DOMAIN, VOTE_CODESPACE,
+    WALLET_LIST_FORMAT,
 };
 
-use super::{bytes, decode_hex, error_name, hex32, hex_of, model::*, osa::osa_distance};
+use super::{bytes, decode_hex, error_name, hex32, hex_of, model::*};
 
 /// The file with every `expected` recomputed from its `inputs`, and the
 /// domain and error tables taken from the crate.
@@ -46,11 +44,6 @@ pub fn recompute(file: &VectorFile) -> VectorFile {
             decode: section(&file.delegate_address.decode, address_decode),
         },
         dc_secrets: section(&file.dc_secrets, dc_secrets),
-        marker: section(&file.marker, marker),
-        lookalike: LookalikeSection {
-            fold: section(&file.lookalike.fold, fold),
-            pairs: section(&file.lookalike.pairs, pair),
-        },
         config_domains: ConfigDomainsSection {
             domains: file.config_domains.domains.clone(),
             prefix_free: prefix_free(&file.config_domains.domains),
@@ -129,24 +122,12 @@ pub fn prefix_free(items: &[String]) -> bool {
     })
 }
 
-/// One store key.
+/// One registry entry key.
 fn kv_key(inputs: &KvKeyInputs) -> KvKeyExpected {
-    let round_id = || hex32(inputs.vote_round_id.as_deref().unwrap());
-    let key = match inputs.kind.as_str() {
-        "entry" => delegate_entry_store_key(inputs.delegate_index.unwrap()).to_vec(),
-        "address" => {
-            delegate_address_store_key(&address(inputs.address.as_deref().unwrap())).to_vec()
-        }
-        "handle" => delegate_handle_store_key(inputs.handle.as_deref().unwrap()),
-        "next_index" => NEXT_DELEGATE_INDEX_STORE_KEY.to_vec(),
-        "params" => PROXY_PARAMS_STORE_KEY.to_vec(),
-        "ballot" => delegate_ballot_store_key(&round_id(), inputs.delegate_index.unwrap()).to_vec(),
-        "pool_share_count" => {
-            pool_share_count_store_key(&round_id(), inputs.delegate_index.unwrap()).to_vec()
-        }
-        other => panic!("unknown store key kind {other}"),
-    };
-    KvKeyExpected { key: hex_of(&key) }
+    assert_eq!(inputs.kind, "entry", "unknown store key kind");
+    KvKeyExpected {
+        key: hex_of(&delegate_entry_store_key(inputs.delegate_index)),
+    }
 }
 
 /// The entry a stored value decodes to, or why it is refused.
@@ -176,7 +157,7 @@ fn address_encoding(inputs: &AddressEncodingInputs) -> AddressEncodingExpected {
     let address = DelegateAddress::from_bytes(bytes(&inputs.bytes));
     AddressEncodingExpected {
         address: address.encode(),
-        fingerprint: address.fingerprint().to_string(),
+        fingerprint: address.fingerprint(),
         display: format!(
             "#{} \u{b7} {}",
             inputs.delegate_index,
@@ -232,41 +213,6 @@ fn dc_secrets(inputs: &DcSecretsInputs) -> DcSecretsExpected {
     }
 }
 
-/// The parse of one post's text.
-fn marker(inputs: &MarkerInputs) -> MarkerExpected {
-    match DelegateMarker::parse(&inputs.text) {
-        Ok(marker) => MarkerExpected {
-            address: Some(marker.address.encode()),
-            canonical_text: Some(marker.to_text()),
-            error: None,
-        },
-        Err(error) => MarkerExpected {
-            address: None,
-            canonical_text: None,
-            error: Some(error_name(error)),
-        },
-    }
-}
-
-/// One handle's fold.
-fn fold(inputs: &FoldInputs) -> FoldExpected {
-    FoldExpected {
-        folded: fold_handle(&inputs.handle),
-    }
-}
-
-/// The folds, their distance and the lookalike verdict for two handles.
-fn pair(inputs: &PairInputs) -> PairExpected {
-    let fold_a = fold_handle(&inputs.a);
-    let fold_b = fold_handle(&inputs.b);
-    PairExpected {
-        distance: osa_distance(&fold_a, &fold_b),
-        lookalike: are_lookalikes(&inputs.a, &inputs.b),
-        fold_a,
-        fold_b,
-    }
-}
-
 /// The wallet list a payload case describes.
 pub fn wallet_list(inputs: &WalletListPayloadInputs) -> WalletList {
     WalletList {
@@ -274,7 +220,6 @@ pub fn wallet_list(inputs: &WalletListPayloadInputs) -> WalletList {
         chain_id: inputs.chain_id.clone(),
         version: inputs.version,
         issued_at: inputs.issued_at,
-        reserved_names: inputs.reserved_names.clone(),
         delegates: inputs
             .delegates
             .iter()
@@ -296,7 +241,6 @@ struct PublishedWalletList {
     chain_id: String,
     version: u64,
     issued_at: u64,
-    reserved_names: Vec<String>,
     delegates: Vec<PublishedWalletListRow>,
     signatures: Vec<PublishedSignature>,
 }
@@ -327,7 +271,6 @@ pub fn render_wallet_list(list: &WalletList, signatures: &[(&str, [u8; 64])]) ->
         chain_id: list.chain_id.clone(),
         version: list.version,
         issued_at: list.issued_at,
-        reserved_names: list.reserved_names.clone(),
         delegates: list
             .delegates
             .iter()
@@ -406,11 +349,6 @@ fn wallet_list_document(inputs: &WalletListDocumentInputs) -> WalletListDocument
             error: Some(error.name().to_owned()),
         },
     }
-}
-
-/// The address a vector's `sv1…` string names.
-fn address(text: &str) -> DelegateAddress {
-    DelegateAddress::decode(text).expect("vectors name canonical addresses")
 }
 
 /// The RFC 8032 key for a vector secret seed, as hex, and its signing key.

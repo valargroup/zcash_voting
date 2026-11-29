@@ -1,10 +1,8 @@
 //! Builds a [`ProxyDelegateListing`] from one registry entry (contract
-//! §11.7, §11.10 and §11.11). Browse, search and paste use the cache.
-//! Confirm uses the proven entry.
+//! §11.10 and §11.11). Browse, search and paste use the cache. Confirm uses
+//! the proven entry.
 
-use zcash_vote_delegate::{
-    are_lookalikes, DelegateStatus, ProxyDelegateEntry, WalletList, WalletListRow,
-};
+use zcash_vote_delegate::{DelegateStatus, ProxyDelegateEntry, WalletList};
 
 use crate::wire::{DelegateEntryStatus, ProxyDelegateListing};
 
@@ -21,7 +19,7 @@ pub(super) fn listing(
         index: entry.index,
         handle: entry.handle.clone(),
         address: entry.address.encode(),
-        fingerprint: entry.address.fingerprint().to_string(),
+        fingerprint: entry.address.fingerprint(),
         reviewed: row.is_some_and(|row| row.reviews(entry)),
         display_name: row.map(|row| row.name.clone()),
         new_this_round: first_new_index.is_some_and(|first_new| entry.index >= first_new),
@@ -30,22 +28,5 @@ pub(super) fn listing(
             DelegateStatus::Suspended => DelegateEntryStatus::Suspended,
             DelegateStatus::Retired => DelegateEntryStatus::Retired,
         },
-        lookalike_of: lookalike_of(wallet_list, entry),
     }
-}
-
-/// The first wallet list handle, then reserved name, that `entry`'s handle
-/// looks like (contract §11.7). The entry's own row is skipped: the one with
-/// its index and handle.
-fn lookalike_of(wallet_list: Option<&WalletList>, entry: &ProxyDelegateEntry) -> Option<String> {
-    let wallet_list = wallet_list?;
-    let own = |row: &WalletListRow| row.index == entry.index && row.handle == entry.handle;
-    let rows = wallet_list
-        .delegates
-        .iter()
-        .filter(|row| !own(row))
-        .map(|row| row.handle.as_str());
-    rows.chain(wallet_list.reserved_names.iter().map(String::as_str))
-        .find(|member| are_lookalikes(&entry.handle, member))
-        .map(str::to_owned)
 }

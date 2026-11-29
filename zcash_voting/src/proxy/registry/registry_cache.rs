@@ -6,9 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
-use zcash_vote_delegate::{
-    DelegateAddress, DelegateFingerprint, DelegateStatus, ProxyDelegateEntry,
-};
+use zcash_vote_delegate::{DelegateAddress, DelegateStatus, ProxyDelegateEntry};
 
 use super::base64_bytes;
 
@@ -159,25 +157,13 @@ impl RegistryCache {
     /// retired one. An address has at most one live entry, but a delegate
     /// who retires can register the same address again under a new index.
     pub fn entry_with_address(&self, address: &DelegateAddress) -> Option<&ProxyDelegateEntry> {
-        self.preferred_entry(|entry| entry.address == *address)
-    }
-
-    /// The cached entry whose address has `fingerprint`, preferring a live
-    /// entry as [`Self::entry_with_address`] does.
-    pub fn entry_with_fingerprint(
-        &self,
-        fingerprint: &DelegateFingerprint,
-    ) -> Option<&ProxyDelegateEntry> {
-        self.preferred_entry(|entry| entry.address.fingerprint() == *fingerprint)
-    }
-
-    /// The live entry matching `matches`, or else the highest-index match.
-    fn preferred_entry(
-        &self,
-        matches: impl Fn(&ProxyDelegateEntry) -> bool,
-    ) -> Option<&ProxyDelegateEntry> {
         let mut newest = None;
-        for entry in self.entries.values().rev().filter(|entry| matches(entry)) {
+        for entry in self
+            .entries
+            .values()
+            .rev()
+            .filter(|entry| entry.address == *address)
+        {
             if entry.status != DelegateStatus::Retired {
                 return Some(entry);
             }

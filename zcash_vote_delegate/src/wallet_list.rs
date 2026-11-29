@@ -20,10 +20,6 @@ pub const WALLET_LIST_DOMAIN: [u8; 34] = *b"zcash-shielded-vote:wallet-list:v1";
 pub const MAX_WALLET_LIST_BYTES: usize = 1024 * 1024;
 /// The most rows one wallet list holds.
 pub const MAX_WALLET_LIST_ROWS: usize = 1_000;
-/// The most reserved names one wallet list holds.
-pub const MAX_RESERVED_NAMES: usize = 1_000;
-/// The longest reserved name, in bytes.
-pub const MAX_RESERVED_NAME_BYTES: usize = 64;
 /// The longest display name, in Unicode scalar values.
 pub const MAX_LIST_NAME_CHARS: usize = 50;
 /// The most signatures one wallet list carries.
@@ -43,8 +39,6 @@ pub struct WalletList {
     pub version: u64,
     /// When the list was signed, in unix seconds. Display only.
     pub issued_at: u64,
-    /// Lowercase handles that feed lookalike warnings (contract §11.7).
-    pub reserved_names: Vec<String>,
     /// The curated delegates, strictly ascending by index.
     pub delegates: Vec<WalletListRow>,
 }
@@ -101,24 +95,11 @@ impl WalletList {
         if self.issued_at == 0 {
             return Err(WalletListError::InvalidIssuedAt);
         }
-        if self.reserved_names.len() > MAX_RESERVED_NAMES {
-            return Err(WalletListError::TooManyReservedNames);
-        }
         let mut payload = WALLET_LIST_DOMAIN.to_vec();
         push_lp8(&mut payload, self.wallet_id.as_bytes());
         push_lp8(&mut payload, self.chain_id.as_bytes());
         payload.extend_from_slice(&self.version.to_le_bytes());
         payload.extend_from_slice(&self.issued_at.to_le_bytes());
-        push_count16(&mut payload, self.reserved_names.len());
-        for (position, name) in self.reserved_names.iter().enumerate() {
-            if !is_reserved_name(name) {
-                return Err(WalletListError::InvalidReservedName);
-            }
-            if self.reserved_names[..position].contains(name) {
-                return Err(WalletListError::RepeatedReservedName);
-            }
-            push_lp8(&mut payload, name.as_bytes());
-        }
         if self.delegates.len() > MAX_WALLET_LIST_ROWS {
             return Err(WalletListError::TooManyDelegates);
         }
@@ -254,13 +235,6 @@ pub enum WalletListError {
     InvalidVersion,
     /// `issued_at` is 0.
     InvalidIssuedAt,
-    /// More than [`MAX_RESERVED_NAMES`] reserved names.
-    TooManyReservedNames,
-    /// A reserved name is not 1 to [`MAX_RESERVED_NAME_BYTES`] lowercase
-    /// ASCII letters, digits, `_` or `-`.
-    InvalidReservedName,
-    /// A reserved name appears twice.
-    RepeatedReservedName,
     /// More than [`MAX_WALLET_LIST_ROWS`] rows.
     TooManyDelegates,
     /// A row's index is 0.
@@ -292,9 +266,6 @@ impl WalletListError {
             Self::InvalidChainId => "InvalidChainId",
             Self::InvalidVersion => "InvalidVersion",
             Self::InvalidIssuedAt => "InvalidIssuedAt",
-            Self::TooManyReservedNames => "TooManyReservedNames",
-            Self::InvalidReservedName => "InvalidReservedName",
-            Self::RepeatedReservedName => "RepeatedReservedName",
             Self::TooManyDelegates => "TooManyDelegates",
             Self::InvalidIndex => "InvalidIndex",
             Self::IndexNotAscending => "IndexNotAscending",
@@ -326,7 +297,6 @@ struct WalletListWire {
     chain_id: String,
     version: u64,
     issued_at: u64,
-    reserved_names: Vec<String>,
     delegates: Vec<WalletListRowWire>,
     signatures: Vec<SignatureWire>,
 }
@@ -393,7 +363,6 @@ impl WalletListWire {
             chain_id: self.chain_id,
             version: self.version,
             issued_at: self.issued_at,
-            reserved_names: self.reserved_names,
             delegates,
         }
     }
@@ -412,15 +381,6 @@ fn is_wallet_id(id: &str) -> bool {
 /// Whether `id` is a chain id (see [`WalletListError::InvalidChainId`]).
 fn is_chain_id(id: &str) -> bool {
     (1..=MAX_CHAIN_ID_BYTES).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_graphic())
-}
-
-/// Whether `name` is a reserved name (see
-/// [`WalletListError::InvalidReservedName`]).
-fn is_reserved_name(name: &str) -> bool {
-    (1..=MAX_RESERVED_NAME_BYTES).contains(&name.len())
-        && name.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b'-'
-        })
 }
 
 /// Whether `character` is a bidirectional formatting character.

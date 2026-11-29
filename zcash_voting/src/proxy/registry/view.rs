@@ -3,15 +3,11 @@
 //! display only. Nothing here is trusted at commit.
 
 use zcash_vote_delegate::{
-    normalize_handle, DelegateAddress, DelegateFingerprint, DelegateMarker, ProxyDelegateEntry,
-    VerifiedWalletList, WalletList,
+    normalize_handle, DelegateAddress, ProxyDelegateEntry, VerifiedWalletList, WalletList,
 };
 
 use super::{listing::listing, RegistryCache};
 use crate::wire::{DelegateLookup, ProxyDelegateBrowse, ProxyDelegateListing};
-
-/// Characters in an ungrouped fingerprint.
-const FINGERPRINT_CHARACTERS: usize = 16;
 
 /// What a wallet has for finding delegates in one round.
 #[derive(Clone, Copy, Debug)]
@@ -23,37 +19,6 @@ pub struct RegistryView<'a> {
     /// The round's `next_delegate_index_at_creation`, which labels entries
     /// new this round, when the host knows it.
     pub first_new_index: Option<u32>,
-}
-
-/// What a pasted or scanned text names, after trimming whitespace.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PasteQuery {
-    /// An address: typed or scanned `sv1…`, or a marker post's address.
-    Address(DelegateAddress),
-    /// An index, `17` or `#17`, in canonical decimal of at least 1.
-    Index(u32),
-    /// A fingerprint: 16 bech32 characters, either case, grouped by `-` or not.
-    Fingerprint(DelegateFingerprint),
-}
-
-impl PasteQuery {
-    /// What `text` names, or `None` when it is none of the accepted forms.
-    pub fn parse(text: &str) -> Option<Self> {
-        let text = text.trim();
-        if let Ok(marker) = DelegateMarker::parse(text) {
-            return Some(Self::Address(marker.address));
-        }
-        if let Ok(address) = DelegateAddress::decode(text) {
-            return Some(Self::Address(address));
-        }
-        let digits = text.strip_prefix('#').unwrap_or(text);
-        let canonical =
-            !digits.starts_with('0') && digits.bytes().all(|byte| byte.is_ascii_digit());
-        if let Some(index) = digits.parse::<u32>().ok().filter(|_| canonical) {
-            return Some(Self::Index(index));
-        }
-        fingerprint_query(text).map(Self::Fingerprint)
-    }
 }
 
 impl RegistryView<'_> {
@@ -92,18 +57,17 @@ impl RegistryView<'_> {
             .collect()
     }
 
-    /// Paste or scan: the cached entry `text` names by address, index or
-    /// fingerprint.
+    /// Paste or scan: the cached entry for the first whitespace-separated
+    /// word of `text` that is a canonical `sv1` address. The text can be the
+    /// address alone or a whole copied post.
     pub fn lookup(&self, text: &str) -> DelegateLookup {
-        let Some(query) = PasteQuery::parse(text) else {
+        let Some(address) = text
+            .split_whitespace()
+            .find_map(|word| DelegateAddress::decode(word).ok())
+        else {
             return DelegateLookup::Unrecognized;
         };
-        let found = match query {
-            PasteQuery::Address(address) => self.cache.entry_with_address(&address),
-            PasteQuery::Fingerprint(fingerprint) => self.cache.entry_with_fingerprint(&fingerprint),
-            PasteQuery::Index(index) => self.cache.entry(index),
-        };
-        match found {
+        match self.cache.entry_with_address(&address) {
             Some(entry) => DelegateLookup::Found {
                 listing: self.listing(entry),
             },
@@ -120,20 +84,4 @@ impl RegistryView<'_> {
     fn list(&self) -> Option<&WalletList> {
         self.wallet_list.map(VerifiedWalletList::list)
     }
-}
-
-/// The fingerprint `text` spells, in the forms of [`PasteQuery::Fingerprint`].
-fn fingerprint_query(text: &str) -> Option<DelegateFingerprint> {
-    let compact = text.replace('-', "").to_ascii_lowercase();
-    if compact.len() != FINGERPRINT_CHARACTERS || !compact.is_ascii() {
-        return None;
-    }
-    let grouped = [
-        &compact[..4],
-        &compact[4..8],
-        &compact[8..12],
-        &compact[12..],
-    ]
-    .join("-");
-    DelegateFingerprint::parse(&grouped).ok()
 }

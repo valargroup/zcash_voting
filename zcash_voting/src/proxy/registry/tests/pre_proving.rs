@@ -146,7 +146,6 @@ fn the_confirm_listing_comes_from_the_proven_entry() {
     let list = verified(&wallet_list(
         1,
         vec![row(&entry(17, "alice")), row(&entry(18, "bob"))],
-        &[],
     ));
     let context = ConfirmContext {
         wallet_list: Some(&list),
@@ -176,7 +175,7 @@ fn the_confirm_listing_comes_from_the_proven_entry() {
     let mallory = confirmed[1].listing.as_ref().unwrap();
     assert_eq!(confirmed[1].check, DelegateCheck::Mismatch);
     assert_eq!(mallory.handle, "mallory");
-    assert_eq!(mallory.fingerprint, address(99).fingerprint().to_string());
+    assert_eq!(mallory.fingerprint, address(99).fingerprint());
     assert_eq!(mallory.status, DelegateEntryStatus::Suspended);
     assert!(!mallory.reviewed && mallory.new_this_round);
 

@@ -9,11 +9,9 @@
 
 use std::fmt;
 
-use crate::{is_canonical_handle, is_canonical_proof_id, DelegateAddress};
+use prost::Message as _;
 
-const WIRE_VARINT: u8 = 0;
-const WIRE_LENGTH_DELIMITED: u8 = 2;
-const MAX_VARINT_BYTES: usize = 10;
+use crate::{is_canonical_handle, is_canonical_proof_id, DelegateAddress};
 
 /// A registry entry's status. A live entry is active or suspended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -67,27 +65,9 @@ pub struct ProxyDelegateEntry {
 /// Bytes that are not the chain's encoding of a [`ProxyDelegateEntry`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryDecodeError {
-    /// The bytes end inside a field.
-    Truncated,
-    /// A varint is longer than ten bytes or overflows 64 bits.
-    MalformedVarint,
-    /// A field number the message does not define.
-    UnknownField {
-        /// The undefined field number.
-        field_number: u64,
-    },
-    /// A defined field carries the wrong protobuf wire type.
-    WrongWireType {
-        /// The field, such as `address`.
-        field: &'static str,
-        /// The wire type found.
-        wire_type: u8,
-    },
-    /// A `uint32` field holds a value above `u32::MAX`.
-    IntegerOverflow {
-        /// The field, such as `index`.
-        field: &'static str,
-    },
+    /// The bytes are not protobuf of this message: they end inside a field,
+    /// hold a malformed varint, or give a field the wrong wire type.
+    Malformed,
     /// A field holds a value no registration could have written: index 0, an
     /// address that is not 20 bytes, an unknown status, or a handle or post
     /// id that is not canonical.
@@ -95,24 +75,16 @@ pub enum EntryDecodeError {
         /// The field, such as `handle`.
         field: &'static str,
     },
-    /// The bytes decode but are not the chain's deterministic encoding.
+    /// The bytes decode but are not the chain's deterministic encoding, such
+    /// as an unknown or repeated field, an explicit zero, or an overlong
+    /// varint.
     NonCanonical,
 }
 
 impl fmt::Display for EntryDecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Truncated => f.write_str("registry entry bytes end inside a field"),
-            Self::MalformedVarint => f.write_str("registry entry has a malformed varint"),
-            Self::UnknownField { field_number } => {
-                write!(f, "registry entry has no field {field_number}")
-            }
-            Self::WrongWireType { field, wire_type } => {
-                write!(f, "registry entry field {field} has wire type {wire_type}")
-            }
-            Self::IntegerOverflow { field } => {
-                write!(f, "registry entry field {field} does not fit a u32")
-            }
+            Self::Malformed => f.write_str("registry entry bytes are not protobuf of the entry"),
             Self::InvalidValue { field } => {
                 write!(f, "registry entry field {field} holds an invalid value")
             }
@@ -124,6 +96,27 @@ impl fmt::Display for EntryDecodeError {
 }
 
 impl std::error::Error for EntryDecodeError {}
+
+/// `ProxyDelegateEntry` as protobuf declares it. The text fields are read
+/// as bytes, so invalid UTF-8 is an invalid value rather than malformed
+/// protobuf.
+#[derive(Clone, PartialEq, prost::Message)]
+struct EntryMessage {
+    #[prost(uint32, tag = "1")]
+    index: u32,
+    #[prost(bytes = "vec", tag = "2")]
+    address: Vec<u8>,
+    #[prost(bytes = "vec", tag = "4")]
+    handle: Vec<u8>,
+    #[prost(bytes = "vec", tag = "5")]
+    proof_id: Vec<u8>,
+    #[prost(uint32, tag = "6")]
+    status: u32,
+    #[prost(uint32, tag = "7")]
+    status_reason: u32,
+    #[prost(uint64, tag = "8")]
+    registered_height: u64,
+}
 
 impl ProxyDelegateEntry {
     /// Checks the field rules the types do not already hold: an index of at
@@ -145,40 +138,19 @@ impl ProxyDelegateEntry {
     /// Decodes a registry entry's value bytes. Fails unless `bytes` equal
     /// [`Self::encode`] of the result and pass [`Self::check_fields`].
     pub fn decode(bytes: &[u8]) -> Result<Self, EntryDecodeError> {
-        let mut reader = Reader::new(bytes);
-        let mut index = 0;
-        let mut address: &[u8] = &[];
-        let mut handle: &[u8] = &[];
-        let mut proof_id: &[u8] = &[];
-        let mut status = 0;
-        let mut status_reason = 0;
-        let mut registered_height = 0;
-        while !reader.is_empty() {
-            let (field_number, wire_type) = reader.field_key()?;
-            match field_number {
-                1 => index = reader.uint32(wire_type, "index")?,
-                2 => address = reader.length_delimited(wire_type, "address")?,
-                4 => handle = reader.length_delimited(wire_type, "handle")?,
-                5 => proof_id = reader.length_delimited(wire_type, "proof_id")?,
-                6 => status = reader.uint32(wire_type, "status")?,
-                7 => status_reason = reader.uint32(wire_type, "status_reason")?,
-                8 => registered_height = reader.varint_of(wire_type, "registered_height")?,
-                _ => return Err(EntryDecodeError::UnknownField { field_number }),
-            }
-        }
+        let message = EntryMessage::decode(bytes).map_err(|_| EntryDecodeError::Malformed)?;
         let invalid = |field| EntryDecodeError::InvalidValue { field };
-        let text =
-            |bytes: &[u8], field| String::from_utf8(bytes.to_vec()).map_err(|_| invalid(field));
+        let text = |bytes: Vec<u8>, field| String::from_utf8(bytes).map_err(|_| invalid(field));
         let entry = Self {
-            index,
-            address: <[u8; 20]>::try_from(address)
+            index: message.index,
+            address: <[u8; 20]>::try_from(message.address)
                 .map(DelegateAddress::from_bytes)
                 .map_err(|_| invalid("address"))?,
-            handle: text(handle, "handle")?,
-            proof_id: text(proof_id, "proof_id")?,
-            status: DelegateStatus::from_code(status).ok_or(invalid("status"))?,
-            status_reason,
-            registered_height,
+            handle: text(message.handle, "handle")?,
+            proof_id: text(message.proof_id, "proof_id")?,
+            status: DelegateStatus::from_code(message.status).ok_or(invalid("status"))?,
+            status_reason: message.status_reason,
+            registered_height: message.registered_height,
         };
         entry.check_fields()?;
         if entry.encode() != bytes {
@@ -189,115 +161,15 @@ impl ProxyDelegateEntry {
 
     /// The chain's deterministic encoding (see the module doc).
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        put_varint_field(&mut bytes, 1, u64::from(self.index));
-        put_bytes_field(&mut bytes, 2, &self.address.to_bytes());
-        put_bytes_field(&mut bytes, 4, self.handle.as_bytes());
-        put_bytes_field(&mut bytes, 5, self.proof_id.as_bytes());
-        put_varint_field(&mut bytes, 6, u64::from(self.status.code()));
-        put_varint_field(&mut bytes, 7, u64::from(self.status_reason));
-        put_varint_field(&mut bytes, 8, self.registered_height);
-        bytes
-    }
-}
-
-/// Appends a varint field unless `value` is zero, as proto3 omits it.
-fn put_varint_field(bytes: &mut Vec<u8>, field_number: u8, value: u64) {
-    if value != 0 {
-        put_varint(bytes, u64::from((field_number << 3) | WIRE_VARINT));
-        put_varint(bytes, value);
-    }
-}
-
-/// Appends a length-delimited field. Never omitted, since every caller's
-/// value is non-empty.
-fn put_bytes_field(bytes: &mut Vec<u8>, field_number: u8, value: &[u8]) {
-    put_varint(
-        bytes,
-        u64::from((field_number << 3) | WIRE_LENGTH_DELIMITED),
-    );
-    put_varint(bytes, value.len() as u64);
-    bytes.extend_from_slice(value);
-}
-
-/// Appends the minimal varint encoding of `value`.
-fn put_varint(bytes: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        bytes.push((value & 0x7f) as u8 | 0x80);
-        value >>= 7;
-    }
-    bytes.push(value as u8);
-}
-
-/// A cursor over protobuf bytes.
-struct Reader<'a> {
-    bytes: &'a [u8],
-}
-
-impl<'a> Reader<'a> {
-    /// A reader at the start of `bytes`.
-    fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes }
-    }
-
-    /// Whether every byte has been read.
-    fn is_empty(&self) -> bool {
-        self.bytes.is_empty()
-    }
-
-    /// Reads a field key and splits it into field number and wire type.
-    fn field_key(&mut self) -> Result<(u64, u8), EntryDecodeError> {
-        let key = self.varint()?;
-        Ok((key >> 3, (key & 0x7) as u8))
-    }
-
-    /// Reads a varint of at most ten bytes that fits 64 bits.
-    fn varint(&mut self) -> Result<u64, EntryDecodeError> {
-        let mut value = 0u64;
-        for (position, &byte) in self.bytes.iter().enumerate().take(MAX_VARINT_BYTES) {
-            // The tenth byte holds bit 63 alone, and must end the varint.
-            if position == MAX_VARINT_BYTES - 1 && byte > 1 {
-                return Err(EntryDecodeError::MalformedVarint);
-            }
-            value |= u64::from(byte & 0x7f) << (7 * position);
-            if byte < 0x80 {
-                self.bytes = &self.bytes[position + 1..];
-                return Ok(value);
-            }
+        EntryMessage {
+            index: self.index,
+            address: self.address.to_bytes().to_vec(),
+            handle: self.handle.clone().into_bytes(),
+            proof_id: self.proof_id.clone().into_bytes(),
+            status: self.status.code(),
+            status_reason: self.status_reason,
+            registered_height: self.registered_height,
         }
-        Err(EntryDecodeError::Truncated)
-    }
-
-    /// Reads the varint value of `field`, which must have the varint wire type.
-    fn varint_of(&mut self, wire_type: u8, field: &'static str) -> Result<u64, EntryDecodeError> {
-        if wire_type != WIRE_VARINT {
-            return Err(EntryDecodeError::WrongWireType { field, wire_type });
-        }
-        self.varint()
-    }
-
-    /// Reads the value of the `uint32` field `field`.
-    fn uint32(&mut self, wire_type: u8, field: &'static str) -> Result<u32, EntryDecodeError> {
-        u32::try_from(self.varint_of(wire_type, field)?)
-            .map_err(|_| EntryDecodeError::IntegerOverflow { field })
-    }
-
-    /// Reads the payload of the length-delimited field `field`.
-    fn length_delimited(
-        &mut self,
-        wire_type: u8,
-        field: &'static str,
-    ) -> Result<&'a [u8], EntryDecodeError> {
-        if wire_type != WIRE_LENGTH_DELIMITED {
-            return Err(EntryDecodeError::WrongWireType { field, wire_type });
-        }
-        let length = self.varint()?;
-        let length = usize::try_from(length)
-            .ok()
-            .filter(|length| *length <= self.bytes.len())
-            .ok_or(EntryDecodeError::Truncated)?;
-        let (payload, rest) = self.bytes.split_at(length);
-        self.bytes = rest;
-        Ok(payload)
+        .encode_to_vec()
     }
 }

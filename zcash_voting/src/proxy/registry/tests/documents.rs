@@ -45,8 +45,8 @@ fn the_config_extension_gives_its_url_list() {
 #[test]
 fn the_newest_verified_wallet_list_is_kept() {
     let pin = pin();
-    let first = wallet_list(1, vec![row(&entry(17, "alice"))], &["zcash"]);
-    let second = wallet_list(2, vec![row(&entry(17, "alice"))], &[]);
+    let first = wallet_list(1, vec![row(&entry(17, "alice"))]);
+    let second = wallet_list(2, vec![row(&entry(17, "alice")), row(&entry(19, "bob"))]);
     let document = |list| list_document(list, &list_signer(), PINNED_KEY_ID);
 
     let adopted = resolve_wallet_list(&pin, &document(&first), None).unwrap();
@@ -66,7 +66,7 @@ fn the_newest_verified_wallet_list_is_kept() {
     assert_eq!(older.update, WalletListUpdate::Older { version: 1 });
     assert_eq!(older.newest.as_ref(), Some(&second_stored));
 
-    let swapped = wallet_list(2, vec![row(&entry(17, "mallory"))], &[]);
+    let swapped = wallet_list(2, vec![row(&entry(17, "mallory"))]);
     let conflicting = resolve_wallet_list(&pin, &document(&swapped), Some(&second_stored)).unwrap();
     assert_eq!(conflicting.update, WalletListUpdate::ConflictingPayload);
     assert_eq!(conflicting.newest.as_ref(), Some(&second_stored));
@@ -76,8 +76,8 @@ fn the_newest_verified_wallet_list_is_kept() {
 /// stored list. The vectors pin every other verification failure.
 #[test]
 fn a_wallet_list_verifies_only_under_the_pinned_key() {
-    let list = wallet_list(3, vec![row(&entry(17, "alice"))], &[]);
-    let stored = verified(&wallet_list(1, Vec::new(), &[]));
+    let list = wallet_list(3, vec![row(&entry(17, "alice"))]);
+    let stored = verified(&wallet_list(1, Vec::new()));
     let other_key = SigningKey::from_bytes(&[10; 32]);
     let resolution = resolve_wallet_list(
         &pin(),
