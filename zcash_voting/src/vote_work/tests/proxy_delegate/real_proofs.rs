@@ -9,135 +9,25 @@ use std::{
     time::Instant,
 };
 
-use voting_circuits::{
-    delegation::{ImtProofData, ImtProvider, SpacedLeafImtProvider},
-    proxy_delegation::{create_proxy_delegation_proof, verify_proxy_delegation_proof},
+use voting_circuits::proxy_delegation::{
+    create_proxy_delegation_proof, verify_proxy_delegation_proof,
 };
-use voting_crypto_deps::incrementalmerkletree::{Hashable, Level};
 
 use super::super::fixtures::{host_with_driver_target, Interrupt, RecordingProgress, ROUND_ID};
 use super::fixtures::{proxy_database, proxy_executor, van_comm_rand, HOTKEY_SECRET, NETWORK};
 use crate::{
-    backend::{
-        orchard::{
-            self,
-            keys::Scope,
-            note::{ExtractedNoteCommitment, NoteVersion},
-            tree::MerkleHashOrchard,
-            value::NoteValue,
-            NOTE_COMMITMENT_TREE_DEPTH,
-        },
-        pasta_curves::{group::ff::PrimeField, pallas},
-        zcash_keys::keys::UnifiedSpendingKey,
-    },
+    backend::pasta_curves::{group::ff::PrimeField, pallas},
     delegate::{DelegationProofStatus, SignedDelegationBundle},
     delegation_pipeline::{DelegationDriver, DelegationSigner},
     governance::{BALLOT_DIVISOR, BUNDLE_NOTE_SLOTS},
     proxy::batch::{build_dc_chain, load_chain_inputs, load_proved_batch, BatchAnchor},
     round::VotingDb,
     session::NextStep,
-    types::{DelegationProgressReporter, WitnessData},
-    ChainSubmissionControl, Network, NoteInfo, PirFleet, RoundStepDisposition, RoundStepProgress,
+    types::DelegationProgressReporter,
+    zkp1::tests::{registration_notes, RegistrationNotes},
+    ChainSubmissionControl, Network, PirFleet, RoundStepDisposition, RoundStepProgress,
     VotingError, VotingHotkey, VotingHotkeyTarget,
 };
-
-/// One full note-slot bundle of synthetic wallet notes, with the note
-/// commitment tree witnesses and IMT non-membership proofs ZKP1 takes.
-struct RegistrationNotes {
-    notes: Vec<NoteInfo>,
-    witnesses: Vec<WitnessData>,
-    imt_proofs: Vec<ImtProofData>,
-    total: u64,
-}
-
-/// Builds the notes as `zkp1::test_real_delegation_proof` does: every note
-/// slot filled, so no padding or PIR server is needed. The notes are mainnet
-/// encoded; ZKP1 decodes their viewing key with that network.
-fn registration_notes() -> RegistrationNotes {
-    let account = voting_crypto_deps::zip32::AccountId::ZERO;
-    let usk = UnifiedSpendingKey::from_seed(&Network::Mainnet, &[0x42; 32], account).unwrap();
-    let ufvk = usk.to_unified_full_viewing_key();
-    let ufvk_str = crate::backend::encode_full_viewing_key(&ufvk, &Network::Mainnet).unwrap();
-    let fvk = ufvk.orchard().unwrap().clone();
-    let address = fvk.address_at(0u32, Scope::External);
-    let value = 25 * BALLOT_DIVISOR + 7;
-    let mut rng = voting_crypto_deps::rand::rngs::OsRng;
-    let notes: Vec<orchard::Note> = (0..BUNDLE_NOTE_SLOTS)
-        .map(|_| {
-            let (_, _, parent) = voting_crypto_deps::dummy_note(&mut rng, None, NoteVersion::V3);
-            voting_crypto_deps::new_note(
-                address,
-                NoteValue::from_raw(value),
-                voting_crypto_deps::rho_from_nullifier(parent.nullifier(&fvk)),
-                NoteVersion::V3,
-                &mut rng,
-            )
-        })
-        .collect();
-
-    // Eight leaves under one subtree, then empty siblings to the root.
-    let mut leaves = [MerkleHashOrchard::empty_leaf(); 8];
-    for (leaf, note) in leaves.iter_mut().zip(&notes) {
-        *leaf = MerkleHashOrchard::from_cmx(&ExtractedNoteCommitment::from(note.commitment()));
-    }
-    let level_one: Vec<_> = leaves
-        .chunks(2)
-        .map(|pair| MerkleHashOrchard::combine(Level::from(0), &pair[0], &pair[1]))
-        .collect();
-    let level_two: Vec<_> = level_one
-        .chunks(2)
-        .map(|pair| MerkleHashOrchard::combine(Level::from(1), &pair[0], &pair[1]))
-        .collect();
-    let mut root = MerkleHashOrchard::combine(Level::from(2), &level_two[0], &level_two[1]);
-    for level in 3..NOTE_COMMITMENT_TREE_DEPTH {
-        let sibling = MerkleHashOrchard::empty_root(Level::from(level as u8));
-        root = MerkleHashOrchard::combine(Level::from(level as u8), &root, &sibling);
-    }
-    let root = root.to_bytes().to_vec();
-
-    let imt = SpacedLeafImtProvider::new();
-    let mut witnesses = Vec::new();
-    let mut imt_proofs = Vec::new();
-    let mut infos = Vec::new();
-    for (index, note) in notes.iter().enumerate() {
-        let mut path = [MerkleHashOrchard::empty_leaf(); NOTE_COMMITMENT_TREE_DEPTH];
-        path[0] = leaves[index ^ 1];
-        path[1] = level_one[(index >> 1) ^ 1];
-        path[2] = level_two[(index >> 2) ^ 1];
-        for (level, sibling) in path.iter_mut().enumerate().skip(3) {
-            *sibling = MerkleHashOrchard::empty_root(Level::from(level as u8));
-        }
-        let cmx = ExtractedNoteCommitment::from(note.commitment());
-        witnesses.push(WitnessData {
-            note_commitment: MerkleHashOrchard::from_cmx(&cmx).to_bytes().to_vec(),
-            position: index as u64,
-            root: root.clone(),
-            auth_path: path.iter().map(|hash| hash.to_bytes().to_vec()).collect(),
-        });
-        let nullifier = note.nullifier(&fvk).to_bytes();
-        imt_proofs.push(
-            imt.non_membership_proof(pallas::Base::from_repr(nullifier).unwrap())
-                .unwrap(),
-        );
-        infos.push(NoteInfo {
-            commitment: cmx.to_bytes().to_vec(),
-            nullifier: nullifier.to_vec(),
-            value,
-            position: index as u64,
-            diversifier: note.recipient().diversifier().as_array().to_vec(),
-            rho: note.rho().to_bytes().to_vec(),
-            rseed: note.rseed().as_bytes().to_vec(),
-            scope: 0,
-            ufvk_str: ufvk_str.clone(),
-        });
-    }
-    RegistrationNotes {
-        notes: infos,
-        witnesses,
-        imt_proofs,
-        total: value * BUNDLE_NOTE_SLOTS as u64,
-    }
-}
 
 /// A delegation driver whose proof-only preparation proves the bundle's real
 /// ZKP1 and stores it. It never signs.
@@ -234,8 +124,9 @@ impl DelegationDriver for RealRegistrationDriver {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "generates a real ZKP1 and real ZKP4 proofs; run make proofs"]
 async fn a_real_registration_and_its_batch_prove_through_the_step() {
-    let notes = registration_notes();
-    let db = proxy_database(notes.total);
+    let note_value = 25 * BALLOT_DIVISOR + 7;
+    let notes = registration_notes(note_value);
+    let db = proxy_database(note_value * BUNDLE_NOTE_SLOTS as u64);
     let executor = proxy_executor(db.clone(), true);
     let target = VotingHotkey::from_stored_secret(&HOTKEY_SECRET, NETWORK)
         .unwrap()
