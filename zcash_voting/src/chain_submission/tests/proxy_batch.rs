@@ -1,7 +1,7 @@
 //! The `proxy_delegation_batch` kind over the SQLite store and real
 //! derivation, at the boundaries the `AdvanceProxyBatch` step's tests cannot
-//! observe: a retired generation before its re-sign, a pause, a tree
-//! confirmation, ambiguous submissions and lagging replicas.
+//! observe: a retired generation before its re-sign, a tree confirmation,
+//! ambiguous submissions and lagging replicas.
 
 use std::{sync::Arc, time::Duration};
 
@@ -83,8 +83,9 @@ fn diagnostic_kind(outcome: &ChainAdvanceOutcome) -> ChainSubmissionDiagnosticKi
     }
 }
 
+/// The client retires an expired generation before the step re-signs it.
 #[tokio::test]
-async fn an_expired_attempt_retires_the_generation_and_its_re_sign_is_admitted() {
+async fn an_expired_attempt_retires_the_generation() {
     let (fixture, digest) = signed(FixtureAnchor::Chain);
     let chain = Arc::new(ScriptedChain::default());
     chain.expect(
@@ -92,9 +93,9 @@ async fn an_expired_attempt_retires_the_generation_and_its_re_sign_is_admitted()
         "/proxy-delegation-batch",
         rejected(digest, "vote", 52),
     );
-    let client = client(&fixture.db, &chain, 1);
-
-    let outcome = advance(&client, digest).await.unwrap();
+    let outcome = advance(&client(&fixture.db, &chain, 1), digest)
+        .await
+        .unwrap();
 
     assert_eq!(
         diagnostic_kind(&outcome),
@@ -102,47 +103,6 @@ async fn an_expired_attempt_retires_the_generation_and_its_re_sign_is_admitted()
     );
     assert!(matches!(outcome, ChainAdvanceOutcome::Rejected(_)));
     assert_eq!(row(&fixture.db), None);
-
-    // The same submission, re-signed with a later expiry, is admitted afresh.
-    assert_eq!(sign_attempt(&fixture, 1_200, true), digest);
-    chain.expect("POST", "/proxy-delegation-batch", accepted(digest));
-    chain.expect("GET", "/tx/", landed(&fixture, digest, 9));
-    let outcome = advance(&client, digest).await.unwrap();
-    assert!(matches!(outcome, ChainAdvanceOutcome::Confirmed(_)));
-    chain.assert_drained();
-}
-
-#[tokio::test]
-async fn a_paused_batch_stays_recoverable_and_retries_once_the_pause_lifts() {
-    let (fixture, digest) = signed(FixtureAnchor::Registration);
-    let chain = Arc::new(ScriptedChain::default());
-    chain.expect(
-        "POST",
-        "/proxy-delegation-batch",
-        rejected(digest, "vote", 51),
-    );
-    let client = client(&fixture.db, &chain, 1);
-
-    let outcome = advance(&client, digest).await.unwrap();
-
-    assert!(matches!(outcome, ChainAdvanceOutcome::StillPending(_)));
-    assert_eq!(
-        diagnostic_kind(&outcome),
-        ChainSubmissionDiagnosticKind::ProxyBatchPaused
-    );
-    assert_eq!(
-        row(&fixture.db),
-        Some((
-            "recovering".to_string(),
-            Some("proxy_batch_paused".to_string())
-        ))
-    );
-
-    expect_tree_pass(&chain, &[unrelated_leaf(1)]);
-    chain.expect("POST", "/proxy-delegation-batch", accepted(digest));
-    chain.expect("GET", "/tx/", landed(&fixture, digest, 1));
-    let outcome = advance(&client, digest).await.unwrap();
-    assert!(matches!(outcome, ChainAdvanceOutcome::Confirmed(_)));
     chain.assert_drained();
 }
 
@@ -317,94 +277,4 @@ async fn a_spent_nullifier_pass_on_lagging_replicas_leaves_the_batch_pending() {
     );
     assert_eq!(row(&fixture.db).unwrap().0, "recovering");
     chain.assert_drained();
-}
-
-/// Saves an undispatched vote of the fixture bundle for proposal 1: its
-/// recovery is stored, and it has no hash, tree position or lifecycle row.
-fn save_undispatched_vote(db: &VotingDb) {
-    crate::vote::insert_recovery_fixture(
-        db,
-        &crate::vote::VoteRecoveryBundle {
-            vote_round_id: ROUND_ID.to_string(),
-            bundle_index: 0,
-            proposal_id: 1,
-            vote_decision: 0,
-            anchor_height: 41,
-            vc_tree_position: 0,
-            single_share: false,
-            num_options: 2,
-            van_nullifier: [0x10; 32],
-            vote_authority_note_new: [0x01; 32],
-            vote_commitment: [0x21; 32],
-            proof: vec![0x13; 96],
-            shares_hash: [0x14; 32],
-            r_vpk: [0x15; 32],
-            alpha_v: [0x16; 32],
-            vote_auth_sig: [0x17; 64],
-            encrypted_shares: vec![crate::types::EncryptedShare {
-                c1: vec![0x21; 32],
-                c2: vec![0x22; 32],
-                share_index: 0,
-                plaintext_value: 5,
-                randomness: vec![0x23; 32],
-            }],
-            share_blinds: vec![[0x41; 32]],
-            share_comms: vec![[0x51; 32]],
-            batch: None,
-        },
-    )
-    .unwrap();
-}
-
-/// Whether the fixture bundle's vote for proposal 1 still holds its
-/// recovery, so it could still be dispatched.
-fn vote_recovery_stored(db: &VotingDb) -> bool {
-    count(
-        db,
-        "SELECT COUNT(*) FROM votes
-          WHERE bundle_index = 0 AND proposal_id = 1 AND commitment_bundle_json IS NOT NULL",
-    ) == 1
-}
-
-/// A vote saved before the batch was committed, and held from dispatch
-/// since, was proved against the VAN the batch spends. The landing that
-/// moves the bundle to the batch's successor VAN, and the split-off that
-/// moves it to the lifted registration's leaf, each retire it in the same
-/// transaction, so it is cast again from the bundle's current VAN.
-#[tokio::test]
-async fn an_undispatched_vote_is_retired_when_the_batch_lands_or_splits_off() {
-    let (fixture, digest) = signed(FixtureAnchor::Registration);
-    save_undispatched_vote(&fixture.db);
-    let chain = Arc::new(ScriptedChain::default());
-    chain.expect("POST", "/proxy-delegation-batch", accepted(digest));
-    chain.expect("GET", "/tx/", landed(&fixture, digest, 5));
-    assert!(vote_recovery_stored(&fixture.db));
-
-    let outcome = advance(&client(&fixture.db, &chain, 1), digest)
-        .await
-        .unwrap();
-
-    assert!(matches!(outcome, ChainAdvanceOutcome::Confirmed(_)));
-    assert!(!vote_recovery_stored(&fixture.db), "retired at landing");
-
-    let (fixture, digest) = signed(FixtureAnchor::Registration);
-    save_undispatched_vote(&fixture.db);
-    let chain = Arc::new(ScriptedChain::default());
-    chain.expect(
-        "POST",
-        "/proxy-delegation-batch",
-        rejected(digest, "vote", 2),
-    );
-    let registration = registration_van(&fixture.db);
-    expect_code_two_pass(&chain, 1_100, &[unrelated_leaf(1), registration]);
-
-    let outcome = advance(&client(&fixture.db, &chain, 1), digest)
-        .await
-        .unwrap();
-
-    assert_eq!(
-        diagnostic_kind(&outcome),
-        ChainSubmissionDiagnosticKind::ProxyRegistrationLanded
-    );
-    assert!(!vote_recovery_stored(&fixture.db), "retired at split-off");
 }

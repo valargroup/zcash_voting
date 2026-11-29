@@ -2399,8 +2399,7 @@ Coverage through the `AdvanceProxyBatch` step:
 `a_refused_batch_stays_pending_and_is_sent_again` and
 `a_lifted_registration_splits_the_batch_off_to_be_proved_again`. Over the
 SQLite store and real derivation, for what the step cannot observe:
-`an_expired_attempt_retires_the_generation_and_its_re_sign_is_admitted`,
-`a_paused_batch_stays_recoverable_and_retries_once_the_pause_lifts`,
+`an_expired_attempt_retires_the_generation`,
 `a_spent_nullifier_with_the_batch_in_the_tree_confirms_from_the_tree`,
 `another_rejection_after_an_ambiguous_attempt_keeps_the_batch_recoverable`,
 and `a_committed_failure_is_classified_on_its_codespace`.
@@ -2424,7 +2423,8 @@ it in slot order and its slots are `0..k`.
 
 A split-off, in one transaction, deletes the row, records the registration's
 own leaf as the bundle's VAN, retires the undispatched votes as a landing does
-(`an_undispatched_vote_is_retired_when_the_batch_lands_or_splits_off`) and
+(`an_attempt_is_signed_and_durable_before_its_post_and_landing_lifts_the_hold`,
+`a_lifted_registration_splits_the_batch_off_to_be_proved_again`) and
 deletes the proved batch, so the same DCs are proved again against the chain
 anchor from their persisted slots. A confirmed proxy batch, like a confirmed
 vote, supersedes the bundle's delegation.

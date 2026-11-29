@@ -380,8 +380,7 @@ them.
   (`a_lifted_registration_splits_the_batch_off_to_be_proved_again`).
 - **A refused batch.** A pause or any other refusal leaves the batch
   `Refused` and the step `Pending`, so the next step sends it again until it
-  lands or voting ends (`a_refused_batch_stays_pending_and_is_sent_again`,
-  `a_paused_batch_stays_recoverable_and_retries_once_the_pause_lifts`).
+  lands or voting ends (`a_refused_batch_stays_pending_and_is_sent_again`).
 - **The persisted batch layout.** The share layout is chosen once, from the
   last-moment window, when the allocation is committed: single share if and
   only if `RoundHostContext::is_last_moment()`, the call casts use, and the

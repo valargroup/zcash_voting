@@ -13,7 +13,7 @@ use crate::{
     chain_submission::{
         tests::scripted_chain::{
             accepted, chain_height, count, expect_code_two_pass, expect_tree_pass, landed,
-            registration_van, rejected, unrelated_leaf, ScriptedChain, HASH,
+            registration_van, rejected, row, unrelated_leaf, ScriptedChain, HASH,
         },
         ChainSubmissionConfirmationSource, ChainSubmissionDiagnosticKind, ChainSubmissionPending,
         ChainSubmissionResult,
@@ -241,6 +241,55 @@ fn diagnostic_kind(result: &ChainSubmissionResult) -> ChainSubmissionDiagnosticK
     }
 }
 
+/// Saves an undispatched vote of the fixture bundle for choice 1 on proposal
+/// 1, made before the batch was committed: its recovery is stored, and it
+/// has no hash, tree position or lifecycle row. It was proved against the VAN
+/// the batch spends, so a landing or a split-off retires it.
+fn save_undispatched_vote(db: &VotingDb) {
+    crate::vote::insert_recovery_fixture(
+        db,
+        &crate::vote::VoteRecoveryBundle {
+            vote_round_id: ROUND_ID.to_string(),
+            bundle_index: 0,
+            proposal_id: 1,
+            vote_decision: 1,
+            anchor_height: 41,
+            vc_tree_position: 0,
+            single_share: false,
+            num_options: 2,
+            van_nullifier: [0x10; 32],
+            vote_authority_note_new: [0x01; 32],
+            vote_commitment: [0x21; 32],
+            proof: vec![0x13; 96],
+            shares_hash: [0x14; 32],
+            r_vpk: [0x15; 32],
+            alpha_v: [0x16; 32],
+            vote_auth_sig: [0x17; 64],
+            encrypted_shares: vec![crate::types::EncryptedShare {
+                c1: vec![0x21; 32],
+                c2: vec![0x22; 32],
+                share_index: 0,
+                plaintext_value: 5,
+                randomness: vec![0x23; 32],
+            }],
+            share_blinds: vec![[0x41; 32]],
+            share_comms: vec![[0x51; 32]],
+            batch: None,
+        },
+    )
+    .unwrap();
+}
+
+/// Whether the fixture bundle's vote for proposal 1 still holds its
+/// recovery, so it could still be dispatched.
+fn vote_recovery_stored(db: &VotingDb) -> bool {
+    count(
+        db,
+        "SELECT COUNT(*) FROM votes
+          WHERE bundle_index = 0 AND proposal_id = 1 AND commitment_bundle_json IS NOT NULL",
+    ) == 1
+}
+
 /// Records a choice for the round's one proposal.
 fn choose<T: crate::ChainTransport>(executor: &RoundExecutor<T>) {
     executor
@@ -255,6 +304,7 @@ fn choose<T: crate::ChainTransport>(executor: &RoundExecutor<T>) {
 async fn an_attempt_is_signed_and_durable_before_its_post_and_landing_lifts_the_hold() {
     let round = round(FixtureAnchor::Registration);
     choose(&round.executor);
+    save_undispatched_vote(round.db());
     assert_eq!(round.executor.plan().unwrap().next_steps, vec![STEP]);
     assert!(!plans_cast_on_bundle_0(&round.executor));
     round.chain.expect("GET", "/v1/height", chain_height(1_000));
@@ -270,6 +320,7 @@ async fn an_attempt_is_signed_and_durable_before_its_post_and_landing_lifts_the_
                 )
                 .expect("the attempt is durable before its POST");
             assert_eq!(expiry, 1_500);
+            assert!(vote_recovery_stored(&db));
         });
     }
     round
@@ -330,6 +381,7 @@ async fn an_attempt_is_signed_and_durable_before_its_post_and_landing_lifts_the_
         DelegationPhase::Confirmed
     );
     assert!(!round.executor.plan().unwrap().next_steps.contains(&STEP));
+    assert!(!vote_recovery_stored(round.db()), "retired at landing");
     assert!(
         plans_cast_on_bundle_0(&round.executor),
         "landing lifts the hold: the remainder is cast from the successor VAN"
@@ -394,16 +446,29 @@ async fn a_new_attempt_after_the_vote_end_is_refused() {
 
 /// A refused batch, paused or not, stays pending on the wire and is sent
 /// again until it lands. That includes spent nullifiers the tree shows
-/// nowhere. Which (codespace, code) pairs are "other" is the protocol's
-/// classification, tested with it.
+/// nowhere. A paused batch that carries the registration stays recovering
+/// between the steps. Which (codespace, code) pairs are "other" is the
+/// protocol's classification, tested with it.
 #[tokio::test]
 async fn a_refused_batch_stays_pending_and_is_sent_again() {
-    for (code, kind) in [
-        (51, ChainSubmissionDiagnosticKind::ProxyBatchPaused),
-        (5, ChainSubmissionDiagnosticKind::ChainRejected),
-        (2, ChainSubmissionDiagnosticKind::ChainRejected),
+    for (code, kind, anchor) in [
+        (
+            51,
+            ChainSubmissionDiagnosticKind::ProxyBatchPaused,
+            FixtureAnchor::Registration,
+        ),
+        (
+            5,
+            ChainSubmissionDiagnosticKind::ChainRejected,
+            FixtureAnchor::Chain,
+        ),
+        (
+            2,
+            ChainSubmissionDiagnosticKind::ChainRejected,
+            FixtureAnchor::Chain,
+        ),
     ] {
-        let round = round(FixtureAnchor::Chain);
+        let round = round(anchor);
         round.chain.expect("GET", "/v1/height", chain_height(1_000));
         round.chain.expect(
             "POST",
@@ -424,6 +489,15 @@ async fn a_refused_batch_stays_pending_and_is_sent_again() {
 
         assert_eq!(round.stage(), ProxyBatchStage::Refused);
         assert!(round.executor.plan().unwrap().next_steps.contains(&STEP));
+        if code == 51 {
+            assert_eq!(
+                row(round.db()),
+                Some((
+                    "recovering".to_string(),
+                    Some("proxy_batch_paused".to_string())
+                ))
+            );
+        }
 
         expect_tree_pass(&round.chain, &[unrelated_leaf(1)]);
         round
@@ -446,6 +520,7 @@ async fn a_refused_batch_stays_pending_and_is_sent_again() {
 #[tokio::test]
 async fn a_lifted_registration_splits_the_batch_off_to_be_proved_again() {
     let round = round(FixtureAnchor::Registration);
+    save_undispatched_vote(round.db());
     let registration = registration_van(round.db());
     round.chain.expect("GET", "/v1/height", chain_height(1_000));
     round.chain.expect(
@@ -454,6 +529,7 @@ async fn a_lifted_registration_splits_the_batch_off_to_be_proved_again() {
         rejected(round.digest, "vote", 2),
     );
     expect_code_two_pass(&round.chain, 1_000, &[unrelated_leaf(1), registration]);
+    assert!(vote_recovery_stored(round.db()));
 
     let progress = RecordingProgress::default();
     let outcome = round.step_recording(&progress).await;
@@ -464,6 +540,7 @@ async fn a_lifted_registration_splits_the_batch_off_to_be_proved_again() {
         diagnostic_kind(chain_outcomes(&progress).last().unwrap()),
         ChainSubmissionDiagnosticKind::ProxyRegistrationLanded
     );
+    assert!(!vote_recovery_stored(round.db()), "retired at split-off");
     assert_eq!(count(round.db(), "SELECT COUNT(*) FROM proxy_batches"), 0);
     assert_eq!(
         count(round.db(), "SELECT COUNT(*) FROM proxy_batch_attempts"),
