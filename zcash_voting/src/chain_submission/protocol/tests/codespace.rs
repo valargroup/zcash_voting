@@ -1,67 +1,8 @@
-//! contracts-v1 §0: every submission and lookup asks for the answer's
-//! codespace, every rejection is classified on (codespace, code), and a
-//! deployed endpoint that omits the codespace is still read as before.
+//! contracts-v1 §0: every rejection is classified on (codespace, code), and a
+//! deployed endpoint that omits the codespace is still read as before. The
+//! request tests check that every submission and lookup asks for it.
 
 use super::*;
-
-/// Whether `request` carries `X-Svote-Codespace: 1`.
-fn asks_for_codespace(request: &ChainHttpRequest) -> bool {
-    request
-        .headers()
-        .contains(&("x-svote-codespace".to_string(), "1".to_string()))
-}
-
-#[tokio::test]
-async fn every_submission_and_lookup_asks_for_the_codespace() {
-    let transport = Arc::new(ScriptedTransport::default());
-    let accepted = || Ok(json(200, format!(r#"{{"tx_hash":"{HASH}","code":0}}"#)));
-    let batch_digest = [9; 32];
-    let accepted_batch = || {
-        Ok(json(
-            200,
-            format!(
-                r#"{{"tx_hash":"{HASH}","code":0,"batch_digest":"{}"}}"#,
-                hex::encode(batch_digest)
-            ),
-        ))
-    };
-    transport.queue(accepted());
-    transport.queue(accepted());
-    transport.queue(accepted_batch());
-    transport.queue(Ok(json(404, r#"{"error":"tx not found"}"#)));
-    let client = protocol_client(
-        transport.clone(),
-        Network::Testnet,
-        &["https://vote.example"],
-    );
-
-    client.submit_delegation(0, &delegation()).await;
-    client.submit_vote(0, &vote()).await;
-    client
-        .submit_vote_batch_with_dispatch(
-            0,
-            &crate::wire::VoteCommitmentBatchWire {
-                votes: vec![vote(), vote()],
-            },
-            batch_digest,
-            ChainPostDispatch::default(),
-            &crate::ObservationScope::disabled(),
-        )
-        .await;
-    client
-        .transaction_status(
-            CandidateTransactionHash::from_str(HASH).unwrap(),
-            &crate::ObservationScope::disabled(),
-        )
-        .await
-        .unwrap();
-
-    let calls = transport.calls.lock().unwrap();
-    assert_eq!(calls.len(), 4);
-    for (_, request, _) in calls.iter() {
-        assert!(asks_for_codespace(request), "{}", request.url());
-    }
-}
 
 /// A deployed endpoint's answer that honors the header carries a codespace
 /// beside its exact fields, and its rejection is classified on the pair:

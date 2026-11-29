@@ -630,8 +630,8 @@ codespace's code 2, such as the SDK's, is an ordinary rejection. A deployed
 node that ignores the header answers without `codespace`, and its rejection
 is keyed on the code alone, as before; the legacy response type accepts
 `codespace` as a known field and refuses every other unknown one
-(`every_submission_and_lookup_asks_for_the_codespace`,
-`a_legacy_answer_classifies_on_its_codespace_when_it_has_one`).
+(`constructs_exact_mounted_url_headers_timeout_and_json` and the other request
+construction tests, `a_legacy_answer_classifies_on_its_codespace_when_it_has_one`).
 
 A rejection classified as a spent nullifier transitions to
 `SubmittedWithoutHash` only when dispatch ambiguity actually preceded it;

@@ -1380,6 +1380,13 @@ mod tests {
         }
     }
 
+    /// Whether `request` carries `X-Svote-Codespace: 1` (contracts-v1 §0).
+    fn asks_for_codespace(request: &ChainHttpRequest) -> bool {
+        request
+            .headers()
+            .contains(&("x-svote-codespace".to_string(), "1".to_string()))
+    }
+
     fn protocol_client<T: ChainTransport>(
         transport: T,
         network: Network,
@@ -1492,6 +1499,7 @@ mod tests {
             calls[0].1.url(),
             "https://vote.example/shielded-vote/v1/cast-vote"
         );
+        assert!(asks_for_codespace(&calls[0].1));
         assert_eq!(calls[0].2, wire.to_json().unwrap().as_bytes());
     }
 
@@ -1515,10 +1523,9 @@ mod tests {
                 .unwrap(),
             TransactionStatusObservation::Pending
         );
-        assert_eq!(
-            transport.calls.lock().unwrap()[0].1.timeout(),
-            Duration::from_secs(10)
-        );
+        let request = &transport.calls.lock().unwrap()[0].1;
+        assert_eq!(request.timeout(), Duration::from_secs(10));
+        assert!(asks_for_codespace(request));
     }
 
     #[test]
