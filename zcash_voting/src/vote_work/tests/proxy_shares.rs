@@ -35,7 +35,9 @@ use crate::{
     round_drive::{NoopRoundDriveReporter, RoundDriver, RoundHostSourceBridge, RoundQuiescence},
     session::{NextStep, ProxyBatchStage},
     share::pending_rounds_for_accounts,
-    share_policy::ShareTimingPolicy,
+    share_policy::{
+        last_moment_buffer_seconds, ShareTimingPolicy, SHARE_SUBMIT_AT_MAX_DELAY_SECONDS,
+    },
     share_tracking::{
         os_random_bytes, track_pending_shares, CommitmentRef, ShareKey, ShareTrackingParams,
         ShareTrackingReport,
@@ -494,12 +496,20 @@ async fn a_dc_is_planned_before_its_first_post_and_delivered_into_its_delegate_s
     let delegate = round.fixture.batch.dcs[0].delegate_index;
     let posts = round.helpers.posts();
     assert_eq!(posts.len(), 32, "16 shares, each to 2 of 3 helpers");
+    let now = round.host.now_seconds;
+    let buffer =
+        last_moment_buffer_seconds(round.host.ceremony_start_seconds.unwrap(), round.vote_end())
+            .unwrap();
+    let deadline = (round.vote_end() - buffer).min(now + SHARE_SUBMIT_AT_MAX_DELAY_SECONDS);
     for (_, body) in &posts {
         assert_eq!(body["proposal_id"], POOL_PROPOSAL_ID);
         assert_eq!(body["vote_decision"], delegate);
         assert_eq!(body["tree_position"], FINAL_VAN + 1);
         let submit_at = body["submit_at"].as_u64().unwrap();
-        assert!(submit_at >= round.host.now_seconds, "the standard schedule");
+        assert!(
+            (now..deadline).contains(&submit_at),
+            "the standard schedule, before the last-moment window"
+        );
     }
     assert!(round
         .shares(0)

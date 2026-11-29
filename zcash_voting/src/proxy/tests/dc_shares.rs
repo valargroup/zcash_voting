@@ -1,6 +1,7 @@
 //! A landed DC's shares: planned from the layout its slot committed, never
 //! as the round's immediate share, and derived again from the round hotkey,
-//! identically after a restart.
+//! identically after a restart. Delivery tests check the planned schedule
+//! and placement through the POSTs.
 
 use super::submission_fixtures::{
     proved_batch_with, FixtureAnchor, ProvedBatchFixture, HOTKEY_SECRET, ROUND_ID, WALLET_ID,
@@ -12,10 +13,7 @@ use crate::{
         DcShareLayout, POOL_PROPOSAL_ID,
     },
     share::compute_nullifier,
-    share_policy::{
-        last_moment_buffer_seconds, share_submission_target_count,
-        SHARE_SUBMIT_AT_MAX_DELAY_SECONDS,
-    },
+    share_policy::last_moment_buffer_seconds,
     storage::VotingDb,
     wire::VoteShareWire,
 };
@@ -53,57 +51,6 @@ fn landed(layout: DcShareLayout) -> ProvedBatchFixture {
         ))
         .unwrap();
     fixture
-}
-
-#[test]
-fn a_single_share_dc_plans_share_zero_alone_at_once_like_a_vote_share() {
-    // 15 helpers is where the vote-share cap of 5 differs from half the fleet.
-    for helpers in [3, 15] {
-        let plans = plan_dc_shares(
-            DcShareLayout::SingleShare,
-            &fleet(helpers),
-            CEREMONY_START + 10,
-            VOTE_END,
-            last_moment_buffer_seconds(CEREMONY_START, VOTE_END),
-        )
-        .unwrap();
-
-        assert_eq!(plans.len(), 1, "share 0 alone");
-        assert_eq!(plans[0].submit_at, 0, "at once, even before the window");
-        assert!(!plans[0].immediate, "never the round's immediate share");
-        let target = share_submission_target_count(helpers);
-        assert_eq!(plans[0].target_count as usize, target);
-        assert_eq!(plans[0].target_servers.len(), target);
-    }
-}
-
-#[test]
-fn a_standard_dc_plans_sixteen_shares_on_the_standard_schedule() {
-    let now = CEREMONY_START + 10;
-    let buffer = last_moment_buffer_seconds(CEREMONY_START, VOTE_END).unwrap();
-    let plans = plan_dc_shares(
-        DcShareLayout::Standard,
-        &fleet(5),
-        now,
-        VOTE_END,
-        Some(buffer),
-    )
-    .unwrap();
-
-    assert_eq!(plans.len(), 16);
-    let deadline = (VOTE_END - buffer).min(now + SHARE_SUBMIT_AT_MAX_DELAY_SECONDS);
-    for plan in &plans {
-        assert!(
-            !plan.immediate,
-            "no DC share is the round's immediate share"
-        );
-        assert!(
-            (now..deadline).contains(&plan.submit_at),
-            "a delayed submit_at before the last-moment window"
-        );
-        assert_eq!(plan.target_count, 3);
-        assert_eq!(plan.target_servers.len(), 3);
-    }
 }
 
 #[test]
@@ -163,6 +110,8 @@ fn a_landed_dc_s_payloads_reveal_into_its_delegate_s_pool() {
     }
 }
 
+/// A single-share DC derives share 0 alone, and its pool share names a
+/// delegate with no option bound.
 #[test]
 fn a_pool_share_names_a_delegate_with_no_option_bound() {
     let fixture = landed(DcShareLayout::SingleShare);
@@ -170,11 +119,11 @@ fn a_pool_share_names_a_delegate_with_no_option_bound() {
         .db
         .read_transaction("load", |tx| load_landed_dc(tx, ROUND_ID, WALLET_ID, 0, 0))
         .unwrap();
-    let json = derive_dc_share_payloads(&dc, &HOTKEY_SECRET)
-        .unwrap()
-        .payloads[0]
-        .to_wire_json(None, 0)
-        .unwrap();
+    let derived = derive_dc_share_payloads(&dc, &HOTKEY_SECRET).unwrap();
+    assert_eq!(derived.payloads.len(), 1);
+    assert_eq!(derived.nullifiers.len(), 1);
+    assert_eq!(derived.payloads[0].enc_share.share_index, 0);
+    let json = derived.payloads[0].to_wire_json(None, 0).unwrap();
     let mut body: serde_json::Value = serde_json::from_str(&json).unwrap();
 
     body["vote_decision"] = 1_000_000.into();
@@ -193,21 +142,6 @@ fn a_pool_share_names_a_delegate_with_no_option_bound() {
         VoteShareWire::from_json(&body.to_string()).is_err(),
         "a vote share keeps its option bound"
     );
-}
-
-#[test]
-fn a_single_share_dc_derives_share_zero_alone() {
-    let fixture = landed(DcShareLayout::SingleShare);
-    let dc = fixture
-        .db
-        .read_transaction("load", |tx| load_landed_dc(tx, ROUND_ID, WALLET_ID, 0, 0))
-        .unwrap();
-
-    let derived = derive_dc_share_payloads(&dc, &HOTKEY_SECRET).unwrap();
-
-    assert_eq!(derived.payloads.len(), 1);
-    assert_eq!(derived.payloads[0].enc_share.share_index, 0);
-    assert_eq!(derived.nullifiers.len(), 1);
 }
 
 #[test]

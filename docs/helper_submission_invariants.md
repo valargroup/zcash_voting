@@ -2361,8 +2361,7 @@ vote share. No DC share is ever the round's immediate share: DC planning never c
 share's row (nullifier, target, `submit_at` and planned helpers) is written
 in one immediate transaction before the DC's first POST, and rows another
 writer stored first win
-(`a_single_share_dc_plans_share_zero_alone_at_once_like_a_vote_share`,
-`a_standard_dc_plans_sixteen_shares_on_the_standard_schedule`,
+(`a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal`,
 `a_standard_dc_planned_inside_the_window_submits_every_share_at_once`,
 `a_dc_is_planned_before_its_first_post_and_delivered_into_its_delegate_s_pool`,
 `no_dc_share_is_the_round_s_immediate_share`).
@@ -2378,7 +2377,7 @@ passes `ShareTrackingParams::round_hotkey_seed`
 (`a_landed_dc_s_payloads_reveal_into_its_delegate_s_pool`,
 `shares_are_derived_again_identically_after_a_restart`,
 `another_hotkey_does_not_derive_the_landed_dc`,
-`a_single_share_dc_derives_share_zero_alone`).
+`a_pool_share_names_a_delegate_with_no_option_bound`).
 
 **Delivery.** Each share not handed off runs the same fan-out executor as a
 vote share (`dispatch_share_to_canonical_helpers`), journaling into
