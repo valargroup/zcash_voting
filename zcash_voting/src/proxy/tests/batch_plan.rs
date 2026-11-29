@@ -6,8 +6,9 @@ use voting_circuits::proxy_delegation::{dc_slot_nullifier_hash, ProxyDelegationB
 use voting_crypto_deps::CircuitValue as _;
 
 use super::fixtures::{
-    answered_db_with_bundle_weights, commit, db_with_bundle_weights, hotkey_van, request,
-    seeded_rng, van_comm_rand, FIXTURE_ROSTER, HOTKEY_SECRET, NETWORK, ROUND_ID, WALLET_ID,
+    answered_db_with_bundle_weights, commit, db_with_bundle_weights, hotkey_van, load_allocation,
+    request, seeded_rng, van_comm_rand, FIXTURE_ROSTER, HOTKEY_SECRET, NETWORK, ROUND_ID,
+    WALLET_ID,
 };
 use crate::wire::ProxyDelegateChoice;
 use crate::{
@@ -18,7 +19,7 @@ use crate::{
     hotkey::{spending_key_from_hotkey_seed, VOTING_HOTKEY_ACCOUNT_INDEX},
     proxy::{
         batch::{build_dc_chain, load_chain_inputs, BatchAnchor, BuiltDc},
-        batch_layout, commit_allocation, load_allocation, preview_allocation, DcShareLayout,
+        batch_layout, commit_allocation, preview_allocation, DcShareLayout,
     },
     storage::VotingDb,
     vote_work::RoundHostContext,

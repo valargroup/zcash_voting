@@ -23,9 +23,9 @@ use crate::{
     wire::{ProxyDelegateChoice, ProxyDelegationError, ProxyPreviewDelegation},
 };
 
-pub use allocation_lifecycle::{
-    commit, commit_allocation, load_allocation, preview, preview_allocation,
-};
+pub use allocation_lifecycle::{commit, preview};
+#[cfg(test)]
+pub use allocation_lifecycle::{commit_allocation, preview_allocation};
 pub(crate) use allocation_store::load_allocation as load_allocation_on;
 pub(crate) use slot_positions::assign_dc_slots;
 

@@ -2,11 +2,11 @@
 //! slot before any proof, and never amended.
 
 use super::fixtures::{
-    already_voted, answered_db_with_bundle_weights, commit_confirmed, dump_table, request,
-    set_bundle_note_total, ROUND_ID, WALLET_ID,
+    already_voted, answered_db_with_bundle_weights, commit_confirmed, dump_table, load_allocation,
+    request, set_bundle_note_total, ROUND_ID, WALLET_ID,
 };
 use crate::{
-    proxy::{load_allocation, preview_allocation, DcShareLayout},
+    proxy::{preview_allocation, DcShareLayout},
     wire::{ProxyDelegateChoice, ProxyDelegationError, ProxyDelegationErrorKind},
 };
 

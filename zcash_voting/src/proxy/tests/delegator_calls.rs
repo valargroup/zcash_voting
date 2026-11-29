@@ -7,12 +7,12 @@
 use zcash_vote_delegate::{DelegateAddress, DelegateStatus, ProxyDelegateEntry};
 
 use super::fixtures::{
-    answered_db_with_bundle_weights, choice, db_with_bundle_weights, FIXTURE_ROSTER, HOTKEY_SECRET,
-    ROUND_ID,
+    answered_db_with_bundle_weights, choice, db_with_bundle_weights, load_allocation,
+    FIXTURE_ROSTER, HOTKEY_SECRET, ROUND_ID,
 };
 use crate::{
     proxy::{
-        batch_layout, commit, load_allocation, preview, preview_allocation,
+        batch_layout, commit, preview, preview_allocation,
         registry::{ProvenRecord, ProvenValue, RegistryProofRequest},
         status, DelegateBallotList,
     },

@@ -7,9 +7,9 @@
 //! commits an allocation.
 //!
 //! A delegator's round runs in this order.
-//! 1. **Allocate.** [`preview_allocation`] packs 1 to [`MAX_PROXY_DELEGATES`]
-//!    percentage choices into the wallet's bundles, and [`commit_allocation`]
-//!    stores that plan once, with every DC's slot. From then on each bundle
+//! 1. **Allocate.** [`preview`] packs 1 to [`MAX_PROXY_DELEGATES`]
+//!    percentage choices into the wallet's bundles, and [`commit`] stores
+//!    that plan once, with every DC's slot. From then on each bundle
 //!    with slots is frozen and held from casts until its batch lands.
 //! 2. **Derive secrets.** Each DC's seed comes from the round hotkey
 //!    (`proxy_round_key`), never from wallet keys.
@@ -119,10 +119,11 @@ pub use delegator::{
     ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS, PROXY_DELEGATION_CHAIN_VERSION,
     PROXY_DELEGATION_WALLET_VERSION,
 };
-pub use planner::{
-    batch_layout, commit_allocation, load_allocation, plan_allocation, preview_allocation,
-    AllocationPlan, BundleBallots, CommittedAllocation, PlannedDc, ProxySlot,
+#[cfg(test)]
+pub(crate) use planner::{
+    batch_layout, commit_allocation, plan_allocation, preview_allocation, BundleBallots,
 };
+pub(crate) use planner::{AllocationPlan, CommittedAllocation, ProxySlot};
 pub use zcash_vote_delegate::{DcSeedInputs, DcShareLayout, DelegateAddress, POOL_PROPOSAL_ID};
 
 #[cfg(test)]
