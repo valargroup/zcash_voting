@@ -6,16 +6,16 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-
+pub(crate) use crate::proxy::tests::submission_fixtures::{batch_leaves, registration_van};
 use crate::{
     chain_submission::{
-        coordinator::tests::tree_responses, ChainHttpRequest, ChainHttpResponse, ChainTransport, ChainTransportError,
-        ChainTransportFuture,
+        coordinator::tests::tree_responses, ChainHttpRequest, ChainHttpResponse, ChainTransport,
+        ChainTransportError, ChainTransportFuture,
     },
     proxy::{
-        batch::{sign_batch_attempt, AttemptSigningRequest},
+        batch::sign_batch_attempt,
         tests::submission_fixtures::{
-            ProvedBatchFixture, CHAIN_ID, HOTKEY_SECRET, NETWORK, REGISTRATION_POSITION, ROUND_ID,
+            attempt_request, ProvedBatchFixture, REGISTRATION_POSITION, ROUND_ID,
         },
     },
     storage::VotingDb,
@@ -35,16 +35,7 @@ pub(crate) fn sign_attempt(
 ) -> [u8; 32] {
     sign_batch_attempt(
         &fixture.db,
-        AttemptSigningRequest {
-            round_id: ROUND_ID,
-            bundle_index: 0,
-            hotkey_seed: &HOTKEY_SECRET,
-            network: NETWORK,
-            chain_id: CHAIN_ID,
-            registration_signature: Some(fixture.registration_signature),
-            chain_height,
-            stored_attempt_expired: expired,
-        },
+        attempt_request(Some(fixture.registration_signature), chain_height, expired),
     )
     .unwrap()
     .attempt
@@ -290,24 +281,6 @@ pub(crate) fn tree_through_registration(db: &VotingDb) -> Vec<[u8; 32]> {
     let mut leaves: Vec<[u8; 32]> = (0..REGISTRATION_POSITION).map(unrelated_leaf).collect();
     leaves.push(registration_van(db));
     leaves
-}
-
-/// The batch's leaves in the order the chain appends them.
-pub(crate) fn batch_leaves(fixture: &ProvedBatchFixture) -> Vec<[u8; 32]> {
-    std::iter::once(fixture.batch.dcs.last().unwrap().vote_authority_note_new)
-        .chain(fixture.batch.dcs.iter().map(|dc| dc.delegation_commitment))
-        .collect()
-}
-
-/// The fixture bundle's registration VAN, `gov_comm`.
-pub(crate) fn registration_van(db: &VotingDb) -> [u8; 32] {
-    db.conn()
-        .query_row("SELECT gov_comm FROM bundles", [], |row| {
-            row.get::<_, Vec<u8>>(0)
-        })
-        .unwrap()
-        .try_into()
-        .unwrap()
 }
 
 /// The 0x09 row's state and diagnostic kind, if one exists.

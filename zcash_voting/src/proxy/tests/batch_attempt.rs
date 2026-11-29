@@ -4,14 +4,14 @@
 use zcash_vote_delegate::{proxy_batch_digest, proxy_batch_sighash};
 
 use super::submission_fixtures::{
-    proved_batch, FixtureAnchor, ProvedBatchFixture, CHAIN_ANCHOR_HEIGHT, CHAIN_ID, HOTKEY_SECRET,
-    NETWORK, ROUND_ID, WALLET_ID,
+    attempt_request, proved_batch, registration_van, FixtureAnchor, ProvedBatchFixture,
+    CHAIN_ANCHOR_HEIGHT, CHAIN_ID, ROUND_ID, WALLET_ID,
 };
 use crate::{
     proxy::{
         batch::{
             batch_fields, load_signed_attempt, sign_batch_attempt, verify_dc_signature,
-            AttemptSigningRequest, SignedBatchAttempt,
+            SignedBatchAttempt,
         },
         PROXY_BATCH_EXPIRY_BLOCKS,
     },
@@ -19,39 +19,9 @@ use crate::{
     types::VotingError,
 };
 
-/// A request to sign bundle 0's attempt at `chain_height`.
-fn request(
-    registration_signature: Option<[u8; 64]>,
-    chain_height: u64,
-) -> AttemptSigningRequest<'static> {
-    AttemptSigningRequest {
-        round_id: ROUND_ID,
-        bundle_index: 0,
-        hotkey_seed: &HOTKEY_SECRET,
-        network: NETWORK,
-        chain_id: CHAIN_ID,
-        registration_signature,
-        chain_height,
-        stored_attempt_expired: false,
-    }
-}
-
 /// The stored attempt of bundle 0.
 fn stored_attempt(db: &VotingDb) -> Option<SignedBatchAttempt> {
     load_signed_attempt(&db.conn(), ROUND_ID, WALLET_ID, 0).unwrap()
-}
-
-/// The registration VAN the fixture binds, read back from the bundle.
-fn registration_van(db: &VotingDb) -> [u8; 32] {
-    db.conn()
-        .query_row(
-            "SELECT gov_comm FROM bundles WHERE round_id = ?1 AND bundle_index = 0",
-            [ROUND_ID],
-            |row| row.get::<_, Vec<u8>>(0),
-        )
-        .unwrap()
-        .try_into()
-        .unwrap()
 }
 
 fn assert_invalid_input(result: Result<impl std::fmt::Debug, VotingError>, needle: &str) {
@@ -71,7 +41,11 @@ fn the_first_attempt_binds_the_registration_and_persists_every_signature() {
         registration_signature,
     } = proved_batch(FixtureAnchor::Registration);
 
-    let signed = sign_batch_attempt(&db, request(Some(registration_signature), 1_000)).unwrap();
+    let signed = sign_batch_attempt(
+        &db,
+        attempt_request(Some(registration_signature), 1_000, false),
+    )
+    .unwrap();
 
     assert!(signed.signed_now);
     let attempt = signed.attempt;
@@ -101,7 +75,7 @@ fn the_first_attempt_binds_the_registration_and_persists_every_signature() {
 fn a_chain_anchored_attempt_binds_no_registration() {
     let ProvedBatchFixture { db, batch, .. } = proved_batch(FixtureAnchor::Chain);
 
-    let attempt = sign_batch_attempt(&db, request(None, 2_000))
+    let attempt = sign_batch_attempt(&db, attempt_request(None, 2_000, false))
         .unwrap()
         .attempt;
 
@@ -122,19 +96,24 @@ fn a_chain_anchored_attempt_binds_no_registration() {
 fn a_live_attempt_is_kept_until_its_expiry_passes() {
     let fixture = proved_batch(FixtureAnchor::Registration);
     let db = &fixture.db;
-    let first = sign_batch_attempt(db, request(Some(fixture.registration_signature), 1_000))
-        .unwrap()
-        .attempt;
+    let first = sign_batch_attempt(
+        db,
+        attempt_request(Some(fixture.registration_signature), 1_000, false),
+    )
+    .unwrap()
+    .attempt;
 
     // Below the expiry the stored attempt is the live one, and no new
     // registration signature is needed or read.
-    let kept = sign_batch_attempt(db, request(None, first.expiry_height - 1)).unwrap();
+    let kept =
+        sign_batch_attempt(db, attempt_request(None, first.expiry_height - 1, false)).unwrap();
     assert!(!kept.signed_now);
     assert_eq!(kept.attempt, first);
 
     // At the expiry the chain refuses it, so the same batch is re-signed with
     // a later expiry and the device's registration signature is kept.
-    let resigned = sign_batch_attempt(db, request(None, first.expiry_height)).unwrap();
+    let resigned =
+        sign_batch_attempt(db, attempt_request(None, first.expiry_height, false)).unwrap();
     assert!(resigned.signed_now);
     let second = resigned.attempt;
     assert_eq!(
@@ -151,18 +130,14 @@ fn a_live_attempt_is_kept_until_its_expiry_passes() {
 fn an_expired_answer_re_signs_past_the_stored_expiry_even_from_a_lagging_height() {
     let fixture = proved_batch(FixtureAnchor::Registration);
     let db = &fixture.db;
-    let first = sign_batch_attempt(db, request(Some(fixture.registration_signature), 1_000))
-        .unwrap()
-        .attempt;
-
-    let resigned = sign_batch_attempt(
+    let first = sign_batch_attempt(
         db,
-        AttemptSigningRequest {
-            stored_attempt_expired: true,
-            ..request(None, 1_200)
-        },
+        attempt_request(Some(fixture.registration_signature), 1_000, false),
     )
-    .unwrap();
+    .unwrap()
+    .attempt;
+
+    let resigned = sign_batch_attempt(db, attempt_request(None, 1_200, true)).unwrap();
 
     assert!(resigned.signed_now);
     assert_eq!(
@@ -177,12 +152,12 @@ fn a_registration_batch_needs_a_valid_registration_signature() {
     let db = &fixture.db;
 
     assert_invalid_input(
-        sign_batch_attempt(db, request(None, 1_000)),
+        sign_batch_attempt(db, attempt_request(None, 1_000, false)),
         "needs the registration's SpendAuth signature",
     );
     let mut forged = fixture.registration_signature;
     forged[0] ^= 1;
-    assert!(sign_batch_attempt(db, request(Some(forged), 1_000)).is_err());
+    assert!(sign_batch_attempt(db, attempt_request(Some(forged), 1_000, false)).is_err());
     assert_eq!(stored_attempt(db), None);
 }
 
@@ -190,13 +165,16 @@ fn a_registration_batch_needs_a_valid_registration_signature() {
 fn an_attempt_is_not_signed_while_a_submission_may_be_on_the_wire() {
     let fixture = proved_batch(FixtureAnchor::Registration);
     let db = &fixture.db;
-    let first = sign_batch_attempt(db, request(Some(fixture.registration_signature), 1_000))
-        .unwrap()
-        .attempt;
+    let first = sign_batch_attempt(
+        db,
+        attempt_request(Some(fixture.registration_signature), 1_000, false),
+    )
+    .unwrap()
+    .attempt;
     insert_lifecycle_row(db, &first.batch_digest);
 
     assert_invalid_input(
-        sign_batch_attempt(db, request(None, first.expiry_height + 10)),
+        sign_batch_attempt(db, attempt_request(None, first.expiry_height + 10, false)),
         "may be on the wire",
     );
     assert_eq!(stored_attempt(db), Some(first));
@@ -206,7 +184,11 @@ fn an_attempt_is_not_signed_while_a_submission_may_be_on_the_wire() {
 fn stored_attempts_keep_their_identity_and_only_move_their_expiry_forward() {
     let fixture = proved_batch(FixtureAnchor::Registration);
     let db = &fixture.db;
-    sign_batch_attempt(db, request(Some(fixture.registration_signature), 1_000)).unwrap();
+    sign_batch_attempt(
+        db,
+        attempt_request(Some(fixture.registration_signature), 1_000, false),
+    )
+    .unwrap();
     let conn = db.conn();
     let refused = |sql: &str, message: &str| {
         let error = conn.execute(sql, []).unwrap_err().to_string();

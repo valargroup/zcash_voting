@@ -11,7 +11,10 @@ use crate::{
     chain_submission::tests::scripted_chain::sign_attempt,
     proxy::{
         batch::ProvedProxyDc,
-        tests::submission_fixtures::{proved_batch, FixtureAnchor, NETWORK, ROUND_ID, WALLET_ID},
+        tests::submission_fixtures::{
+            batch_leaves, proved_batch, registration_van, FixtureAnchor, NETWORK, ROUND_ID,
+            WALLET_ID,
+        },
         DcShareLayout,
     },
     storage::VotingDb,
@@ -120,22 +123,10 @@ fn derivation_rebuilds_the_signed_batch_its_layout_and_its_facts() {
         registration.spend_auth_sig,
         base64::prelude::BASE64_STANDARD.encode(fixture.registration_signature)
     );
-    let registration_van: [u8; 32] = fixture
-        .db
-        .conn()
-        .query_row("SELECT gov_comm FROM bundles", [], |row| {
-            row.get::<_, Vec<u8>>(0)
-        })
-        .unwrap()
-        .try_into()
-        .unwrap();
-    let final_van = fixture.batch.dcs.last().unwrap().vote_authority_note_new;
-    let mut leaves = vec![final_van];
-    leaves.extend(fixture.batch.dcs.iter().map(|dc| dc.delegation_commitment));
-    assert_eq!(derived.expected_layout().leaves(), leaves);
+    assert_eq!(derived.expected_layout().leaves(), batch_leaves(&fixture));
     assert_eq!(
         derived.expected_layout().split_off_leaf(),
-        Some(registration_van)
+        Some(registration_van(&fixture.db))
     );
     assert!(derived.proxy().unwrap().carries_registration());
 }

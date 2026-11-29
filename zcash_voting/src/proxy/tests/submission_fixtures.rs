@@ -24,8 +24,8 @@ use crate::{
     governance::{BALLOT_DIVISOR, BUNDLE_NOTE_SLOTS},
     proxy::{
         batch::{
-            build_dc_chain, insert_proved_batch, load_chain_inputs, BatchAnchor, ProvedProxyBatch,
-            ProvedProxyDc,
+            build_dc_chain, insert_proved_batch, load_chain_inputs, AttemptSigningRequest,
+            BatchAnchor, ProvedProxyBatch, ProvedProxyDc,
         },
         commit_allocation, preview_allocation, DcShareLayout,
     },
@@ -358,6 +358,47 @@ pub(crate) fn proved_batch_for(
         batch,
         registration_signature,
     }
+}
+
+/// A request to sign bundle 0's attempt at `chain_height`, carrying
+/// `registration_signature` and whether the stored attempt has `expired`.
+pub(crate) fn attempt_request(
+    registration_signature: Option<[u8; 64]>,
+    chain_height: u64,
+    expired: bool,
+) -> AttemptSigningRequest<'static> {
+    AttemptSigningRequest {
+        round_id: ROUND_ID,
+        bundle_index: 0,
+        hotkey_seed: &HOTKEY_SECRET,
+        network: NETWORK,
+        chain_id: CHAIN_ID,
+        registration_signature,
+        chain_height,
+        stored_attempt_expired: expired,
+    }
+}
+
+/// The registration VAN the fixture binds, read back from bundle 0's
+/// `gov_comm`.
+pub(crate) fn registration_van(db: &VotingDb) -> [u8; 32] {
+    db.conn()
+        .query_row(
+            "SELECT gov_comm FROM bundles WHERE round_id = ?1 AND bundle_index = 0",
+            [ROUND_ID],
+            |row| row.get::<_, Vec<u8>>(0),
+        )
+        .unwrap()
+        .try_into()
+        .unwrap()
+}
+
+/// The batch's leaves in the order the chain appends them: the last DC's
+/// successor VAN, then every DC in slot order.
+pub(crate) fn batch_leaves(fixture: &ProvedBatchFixture) -> Vec<[u8; 32]> {
+    std::iter::once(fixture.batch.dcs.last().unwrap().vote_authority_note_new)
+        .chain(fixture.batch.dcs.iter().map(|dc| dc.delegation_commitment))
+        .collect()
 }
 
 /// The batch digest every attempt of the fixture batch shares: D1 with
