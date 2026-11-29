@@ -19,10 +19,9 @@ use crate::{is_canonical_handle, is_canonical_proof_id, DelegateAddress};
 pub enum DelegateStatus {
     /// The delegate can ballot. Wire code 0.
     Active = 0,
-    /// Suspended by coordinators: the delegate cannot ballot or retire. Wire
-    /// code 1.
+    /// Suspended by coordinators: the delegate cannot ballot. Wire code 1.
     Suspended = 1,
-    /// Retired by its own address or by coordinators, for good. Wire code 2.
+    /// Retired by coordinators, for good. Wire code 2.
     Retired = 2,
 }
 

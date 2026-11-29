@@ -118,8 +118,8 @@ impl RegistryCache {
     }
 
     /// The cached entry for `address`: its live entry, or else its newest
-    /// retired one. An address has at most one live entry, but a delegate
-    /// who retires can register the same address again under a new index.
+    /// retired one. An address has at most one live entry, but once its
+    /// entry is retired it can be registered again under a new index.
     pub fn entry_with_address(&self, address: &DelegateAddress) -> Option<&ProxyDelegateEntry> {
         let mut newest = None;
         for entry in self

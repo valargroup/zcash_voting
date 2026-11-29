@@ -31,9 +31,9 @@ pub struct DelegateLookup {
 pub enum DelegateEntryStatus {
     /// The delegate can ballot.
     Active,
-    /// Coordinators suspended the entry, so it cannot ballot or retire.
+    /// Coordinators suspended the entry, so it cannot ballot.
     Suspended,
-    /// The entry is retired for good, by its own address or by coordinators.
+    /// Coordinators retired the entry for good.
     Retired,
 }
 
