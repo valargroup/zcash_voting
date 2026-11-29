@@ -2418,10 +2418,12 @@ Confirmation, by hash or by tree, validates the `proxy_delegation_batch`
 event: the round, the batch digest, `has_registration`, `nullifier_count`
 (the registration's governance nullifiers or none), `dc_count`, the VAN
 nullifiers in slot order, and a final VAN followed by every DC, adjacent. In
-one transaction it advances the bundle's VAN to the final VAN, records each
-DC's leaf in `proxy_dc_landings`, stores the hash as the delegation's when
-the batch carried the registration, and retires the bundle's undispatched
-votes, which were proved against the VAN the batch spent.
+one transaction it advances the bundle's VAN to the final VAN, stores the
+hash as the delegation's when the batch carried the registration, and
+retires the bundle's undispatched votes, which were proved against the VAN
+the batch spent. A DC's leaf is read back from the confirmed record: the
+final VAN's position plus one plus the DC's slot, since a batch's DCs follow
+it in slot order and its slots are `0..k`.
 
 A split-off, in one transaction, deletes the row, records the registration's
 own leaf as the bundle's VAN, retires the undispatched votes as a landing does

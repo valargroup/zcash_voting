@@ -347,8 +347,8 @@ pub(super) fn has_lifecycle_row(
     Ok(rows == 1)
 }
 
-/// Deletes the bundle's proved batch with its DCs, attempt and landings, so
-/// it is proved again from its persisted slots.
+/// Deletes the bundle's proved batch with its DCs and attempt, so it is
+/// proved again from its persisted slots.
 pub(crate) fn delete_proved_batch(
     conn: &Connection,
     round_id: &str,
@@ -367,56 +367,4 @@ pub(crate) fn delete_proved_batch(
     )
     .map(|_| ())
     .map_err(|error| VotingError::from_sqlite("delete proved proxy batch", &error))
-}
-
-/// Records each landed DC's `(dc_slot, tree_position)`. Replaying the same
-/// position is accepted and a different one is refused.
-pub(crate) fn record_dc_landings(
-    conn: &Connection,
-    round_id: &str,
-    wallet_id: &str,
-    bundle_index: u32,
-    landings: &[(u8, u64)],
-) -> Result<(), VotingError> {
-    for &(dc_slot, tree_position) in landings {
-        let position = i64::try_from(tree_position).map_err(|_| VotingError::InvalidInput {
-            message: format!("DC tree position {tree_position} does not fit storage"),
-        })?;
-        conn.execute(
-            "INSERT INTO proxy_dc_landings
-                 (round_id, wallet_id, bundle_index, dc_slot, tree_position)
-             VALUES (:round_id, :wallet_id, :bundle_index, :dc_slot, :position)
-             ON CONFLICT (round_id, wallet_id, bundle_index, dc_slot) DO NOTHING",
-            named_params! {
-                ":round_id": round_id,
-                ":wallet_id": wallet_id,
-                ":bundle_index": i64::from(bundle_index),
-                ":dc_slot": i64::from(dc_slot),
-                ":position": position,
-            },
-        )
-        .map_err(|error| VotingError::from_sqlite("record proxy DC landing", &error))?;
-        let stored: i64 = conn
-            .query_row(
-                "SELECT tree_position FROM proxy_dc_landings
-                  WHERE round_id = :round_id AND wallet_id = :wallet_id
-                    AND bundle_index = :bundle_index AND dc_slot = :dc_slot",
-                named_params! {
-                    ":round_id": round_id,
-                    ":wallet_id": wallet_id,
-                    ":bundle_index": i64::from(bundle_index),
-                    ":dc_slot": i64::from(dc_slot),
-                },
-                |row| row.get(0),
-            )
-            .map_err(|error| VotingError::from_sqlite("read proxy DC landing", &error))?;
-        if stored != position {
-            return Err(VotingError::InvalidInput {
-                message: format!(
-                    "DC slot {dc_slot} of bundle {bundle_index} landed at {stored}, not {tree_position}"
-                ),
-            });
-        }
-    }
-    Ok(())
 }

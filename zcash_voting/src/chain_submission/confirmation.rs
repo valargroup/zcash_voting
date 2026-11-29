@@ -694,12 +694,6 @@ pub(super) fn apply_confirmed_generation(
             let binding = bound.proxy().ok_or_else(|| VotingError::Internal {
                 message: "a proxy batch generation carries its binding".to_string(),
             })?;
-            let landings = binding
-                .dc_slots
-                .iter()
-                .copied()
-                .zip(positions.iter().copied())
-                .collect::<Vec<_>>();
             crate::confirmation::apply_proxy_batch_confirmation_with_conn(
                 conn,
                 identity.wallet_id(),
@@ -708,7 +702,6 @@ pub(super) fn apply_confirmed_generation(
                 transaction_hash.as_deref(),
                 binding.carries_registration(),
                 confirmation.final_van_position(),
-                &landings,
             )
         }
         _ => Err(VotingError::InvalidInput {

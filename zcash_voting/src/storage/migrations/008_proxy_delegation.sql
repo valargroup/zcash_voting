@@ -215,56 +215,22 @@ BEFORE UPDATE OF expiry_height ON proxy_batch_attempts
 WHEN NEW.expiry_height <= OLD.expiry_height
 BEGIN SELECT RAISE(ABORT, 'a re-signed proxy batch expires after the attempt it replaces'); END;
 
--- Where each DC of a landed batch sits in the round's commitment tree,
--- written once by the batch's confirmation together with the bundle's new
--- VAN position. Helper-share delivery reads a DC's tree position here.
-CREATE TABLE proxy_dc_landings (
-    round_id      TEXT NOT NULL,
-    wallet_id     TEXT NOT NULL DEFAULT '',
-    bundle_index  INTEGER NOT NULL CHECK (bundle_index BETWEEN 0 AND 4294967295),
-    dc_slot       INTEGER NOT NULL CHECK (dc_slot BETWEEN 0 AND 7),
-    tree_position INTEGER NOT NULL CHECK (tree_position BETWEEN 0 AND 16777215),
-    PRIMARY KEY (round_id, wallet_id, bundle_index, dc_slot),
-    FOREIGN KEY (round_id, wallet_id, bundle_index, dc_slot)
-        REFERENCES proxy_batch_dcs(round_id, wallet_id, bundle_index, dc_slot) ON DELETE CASCADE
-);
-CREATE TRIGGER proxy_dc_landings_immutable BEFORE UPDATE ON proxy_dc_landings
-BEGIN SELECT RAISE(ABORT, 'a landed proxy DC keeps its tree position'); END;
-
--- A landed DC's helper-share plan, the DC's counterpart of
--- `helper_share_plans`: the helper fleet it was planned against and one
--- `ShareSubmissionPlan` per share it delivers, written with the DC's share
--- rows before its first share POST and never changed. A single-share DC
--- plans share 0 alone with `submit_at = 0`; a standard DC plans all 16 on the
--- standard schedule. No DC share is ever the round's immediate share.
-CREATE TABLE proxy_share_plans (
-    round_id                    TEXT NOT NULL,
-    wallet_id                   TEXT NOT NULL DEFAULT '',
-    bundle_index                INTEGER NOT NULL CHECK (bundle_index BETWEEN 0 AND 4294967295),
-    dc_slot                     INTEGER NOT NULL CHECK (dc_slot BETWEEN 0 AND 7),
-    configured_server_urls_json TEXT NOT NULL CHECK (json_valid(configured_server_urls_json)
-                                                     AND json_type(configured_server_urls_json) = 'array'),
-    share_plans_json            TEXT NOT NULL CHECK (json_valid(share_plans_json)
-                                                     AND json_type(share_plans_json) = 'array'
-                                                     AND json_array_length(share_plans_json) IN (1, 16)),
-    created_at                  INTEGER NOT NULL CHECK (created_at >= 0),
-    PRIMARY KEY (round_id, wallet_id, bundle_index, dc_slot),
-    FOREIGN KEY (round_id, wallet_id, bundle_index, dc_slot)
-        REFERENCES proxy_dc_landings(round_id, wallet_id, bundle_index, dc_slot) ON DELETE CASCADE
-);
-CREATE TRIGGER proxy_share_plans_immutable BEFORE UPDATE ON proxy_share_plans
-BEGIN SELECT RAISE(ABORT, 'a DC share plan is immutable'); END;
-
 -- One planned share of a landed DC and its helper delivery state, kept as
--- `share_delegations` keeps a vote share's: canonical helper URLs that
--- definitely accepted it, that may hold it, and that are reserved before a
--- POST, pairwise disjoint. The reveal nullifier, placement target and
--- `submit_at` are fixed by the plan; `confirmed` records the configured
--- helper quorum observing the reveal and is never cleared. `handed_off_at`
--- records when a delivery pass found the share held by its reachable
--- target, `target_count` capped by the configured fleet's size, as a vote
--- share's placement is judged, and is written once. The share's secrets are derived again from the round hotkey for every POST
--- and are not stored.
+-- `share_delegations` keeps a vote share's. A landed DC's shares are planned
+-- once, before its first share POST, and written together: a single-share
+-- DC plans share 0 alone with `submit_at = 0`, a standard DC all 16 on the
+-- standard schedule, and no DC share is ever the round's immediate share.
+-- The reveal nullifier, placement target, `submit_at` and the helpers the
+-- share was planned for (`target_servers`) are fixed by the plan. The
+-- helper URLs that definitely accepted it, that may hold it, and that are
+-- reserved before a POST are canonical and pairwise disjoint. `confirmed`
+-- records the configured helper quorum observing the reveal and is never
+-- cleared. `handed_off_at` records when a delivery pass found the share held
+-- by its reachable target, `target_count` capped by the configured fleet's
+-- size, as a vote share's placement is judged, and is written once. The
+-- share's secrets are derived again from the round hotkey for every POST and
+-- are not stored. A DC's tree position is its slot's place after the
+-- confirmed batch's final VAN, so it is not stored either.
 CREATE TABLE proxy_dc_shares (
     round_id        TEXT NOT NULL,
     wallet_id       TEXT NOT NULL DEFAULT '',
@@ -274,6 +240,8 @@ CREATE TABLE proxy_dc_shares (
     nullifier       BLOB NOT NULL CHECK (length(nullifier) = 32),
     target_count    INTEGER NOT NULL CHECK (target_count >= 1),
     submit_at       INTEGER NOT NULL CHECK (submit_at >= 0),
+    target_servers  TEXT NOT NULL CHECK (json_valid(target_servers)
+                                         AND json_type(target_servers) = 'array'),
     sent_to_urls    TEXT NOT NULL DEFAULT '[]',
     ambiguous_urls  TEXT NOT NULL DEFAULT '[]',
     attempting_urls TEXT NOT NULL DEFAULT '[]',
@@ -282,11 +250,18 @@ CREATE TABLE proxy_dc_shares (
     created_at      INTEGER NOT NULL CHECK (created_at >= 0),
     PRIMARY KEY (round_id, wallet_id, bundle_index, dc_slot, share_index),
     FOREIGN KEY (round_id, wallet_id, bundle_index, dc_slot)
-        REFERENCES proxy_share_plans(round_id, wallet_id, bundle_index, dc_slot) ON DELETE CASCADE
+        REFERENCES proxy_batch_dcs(round_id, wallet_id, bundle_index, dc_slot) ON DELETE CASCADE
 );
+CREATE TRIGGER proxy_dc_shares_landed_only
+BEFORE INSERT ON proxy_dc_shares
+WHEN NOT EXISTS (SELECT 1 FROM chain_submissions cs
+                  WHERE cs.round_id = NEW.round_id AND cs.wallet_id = NEW.wallet_id
+                    AND cs.bundle_index = NEW.bundle_index
+                    AND cs.kind = 'proxy_delegation_batch' AND cs.state = 'confirmed')
+BEGIN SELECT RAISE(ABORT, 'a DC share is planned only once its batch landed'); END;
 CREATE TRIGGER proxy_dc_shares_plan_immutable
 BEFORE UPDATE OF round_id, wallet_id, bundle_index, dc_slot, share_index, nullifier,
-                 target_count, submit_at, created_at ON proxy_dc_shares
+                 target_count, submit_at, target_servers, created_at ON proxy_dc_shares
 BEGIN SELECT RAISE(ABORT, 'a planned DC share keeps its identity and schedule'); END;
 CREATE TRIGGER proxy_dc_shares_confirmation_written_once
 BEFORE UPDATE OF confirmed ON proxy_dc_shares

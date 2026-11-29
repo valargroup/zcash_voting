@@ -167,8 +167,6 @@ END;",
 ];
 
 const RESET_SQL: &str = "DROP TABLE IF EXISTS proxy_dc_shares;
-DROP TABLE IF EXISTS proxy_share_plans;
-DROP TABLE IF EXISTS proxy_dc_landings;
 DROP TABLE IF EXISTS proxy_batch_attempts;
 DROP TABLE IF EXISTS proxy_batch_dcs;
 DROP TABLE IF EXISTS proxy_batches;
@@ -322,8 +320,6 @@ fn reconcile_combined_preview(conn: &Connection) -> Result<bool, VotingError> {
              DROP TABLE IF EXISTS combined_cast_rejections;
              ALTER TABLE proofs DROP COLUMN circuit_key_fingerprint;
              DROP TABLE IF EXISTS proxy_dc_shares;
-             DROP TABLE IF EXISTS proxy_share_plans;
-             DROP TABLE IF EXISTS proxy_dc_landings;
              DROP TABLE IF EXISTS proxy_batch_attempts;
              DROP TABLE IF EXISTS proxy_batch_dcs;
              DROP TABLE IF EXISTS proxy_batches;

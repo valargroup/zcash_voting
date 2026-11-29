@@ -110,22 +110,6 @@ async fn an_accepted_batch_confirms_by_hash_and_lands_its_dcs() {
         db.get_delegation_tx_hash(ROUND_ID, 0).unwrap().as_deref(),
         Some(HASH)
     );
-    let landings: Vec<(i64, i64)> = db
-        .conn()
-        .prepare("SELECT dc_slot, tree_position FROM proxy_dc_landings ORDER BY tree_position")
-        .unwrap()
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    let expected: Vec<(i64, i64)> = fixture
-        .batch
-        .dcs
-        .iter()
-        .zip(6..)
-        .map(|(dc, position)| (i64::from(dc.dc_slot), position))
-        .collect();
-    assert_eq!(landings, expected);
 }
 
 #[tokio::test]
@@ -256,8 +240,8 @@ async fn a_spent_nullifier_with_the_batch_in_the_tree_confirms_from_the_tree() {
     assert_eq!(confirmation.final_van_position(), 8);
     assert_eq!(fixture.db.load_van_position_u64(ROUND_ID, 0).unwrap(), 8);
     assert_eq!(
-        count(&fixture.db, "SELECT COUNT(*) FROM proxy_dc_landings"),
-        fixture.batch.dcs.len() as i64
+        confirmation.vote_commitment_positions().len(),
+        fixture.batch.dcs.len()
     );
 }
 

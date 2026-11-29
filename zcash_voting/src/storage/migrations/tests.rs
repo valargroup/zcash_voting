@@ -69,14 +69,12 @@ fn without_combined_cast_rejections(schema: &str) -> String {
 }
 
 /// Every table version 26 adds.
-const PROXY_TABLES: [&str; 8] = [
+const PROXY_TABLES: [&str; 6] = [
     "proxy_allocations",
     "proxy_slots",
     "proxy_batches",
     "proxy_batch_dcs",
     "proxy_batch_attempts",
-    "proxy_dc_landings",
-    "proxy_share_plans",
     "proxy_dc_shares",
 ];
 

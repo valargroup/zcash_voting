@@ -37,7 +37,6 @@ pub(crate) use batch_message::ProxyDelegationBatchWire;
 pub(crate) use batch_store::insert_proved_batch;
 pub(crate) use batch_store::{
     batch_holds_casts, delete_proved_batch, load_proved_batch, proxy_batch_statuses_on,
-    record_dc_landings,
 };
 #[cfg(test)]
 pub(crate) use dc_chain::{build_dc_chain, BuiltDc};

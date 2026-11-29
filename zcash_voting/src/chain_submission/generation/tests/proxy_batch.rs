@@ -137,17 +137,7 @@ fn derivation_rebuilds_the_signed_batch_its_layout_and_its_facts() {
         derived.expected_layout().split_off_leaf(),
         Some(registration_van)
     );
-    let binding = derived.proxy().unwrap();
-    assert!(binding.carries_registration());
-    assert_eq!(
-        binding.dc_slots,
-        fixture
-            .batch
-            .dcs
-            .iter()
-            .map(|dc| dc.dc_slot)
-            .collect::<Vec<_>>()
-    );
+    assert!(derived.proxy().unwrap().carries_registration());
 }
 
 #[test]

@@ -87,8 +87,6 @@ impl ExpectedTreeLayout {
 /// The facts a 0x09 generation's confirmation and retirement read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProxyBatchBinding {
-    /// Each DC's slot, in batch order, where confirmation records its leaf.
-    pub(crate) dc_slots: Vec<u8>,
     /// Each DC's VAN nullifier, in batch order.
     pub(crate) van_nullifiers: Vec<[u8; 32]>,
     /// The number of governance nullifiers the batch spends, zero without a
@@ -1404,7 +1402,6 @@ pub(super) fn derive_proxy_batch(
             message: format!("bundle {bundle_index}'s proved proxy batch has no DC"),
         })?;
     let binding = ProxyBatchBinding {
-        dc_slots: proved.dcs.iter().map(|dc| dc.dc_slot).collect(),
         van_nullifiers: proved.dcs.iter().map(|dc| dc.van_nullifier).collect(),
         gov_nullifier_count: if registration.is_some() {
             BUNDLE_NOTE_SLOTS
