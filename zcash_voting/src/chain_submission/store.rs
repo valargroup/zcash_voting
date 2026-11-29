@@ -692,8 +692,6 @@ pub(super) mod memory {
         /// How often each combined generation has been retired. The double has
         /// no delegation setup to retire, so it records that the rule fired.
         combined_retirements: HashMap<ChainSubmissionIdentity, u32>,
-        /// The diagnostic kind of each 0x09 retirement, in order.
-        proxy_retirements: HashMap<ChainSubmissionIdentity, Vec<ChainSubmissionDiagnosticKind>>,
         fail_before_commit: bool,
         fail_before_commit_without_state: bool,
     }
@@ -791,20 +789,6 @@ pub(super) mod memory {
                 .get(identity)
                 .copied()
                 .unwrap_or(0)
-        }
-
-        /// Every retirement of the 0x09 generation `identity`, in order.
-        pub(in crate::chain_submission) fn proxy_retirements(
-            &self,
-            identity: &ChainSubmissionIdentity,
-        ) -> Vec<ChainSubmissionDiagnosticKind> {
-            self.state
-                .lock()
-                .unwrap()
-                .proxy_retirements
-                .get(identity)
-                .cloned()
-                .unwrap_or_default()
         }
 
         pub(in crate::chain_submission) fn projection(
@@ -1588,49 +1572,16 @@ pub(super) mod memory {
             })
         }
 
+        /// The double derives no proxy batch, so no proxy generation reaches
+        /// it.
         fn retire_proxy_generation(
             &self,
-            request: &StoreAdvancementRequest,
-            expected_generation: &ChainSubmissionGeneration,
-            retirement: ProxyRetirement,
-            now: u64,
+            _request: &StoreAdvancementRequest,
+            _expected_generation: &ChainSubmissionGeneration,
+            _retirement: ProxyRetirement,
+            _now: u64,
         ) -> Result<StoredChainSubmission, ChainSubmissionFailure> {
-            self.transact(Some(expected_generation.identity()), |state| {
-                let record = state
-                    .records
-                    .get(expected_generation.identity())
-                    .cloned()
-                    .ok_or_else(|| {
-                        ChainSubmissionFailure::without_state(
-                            ChainSubmissionFailureKind::InvariantViolation,
-                            "submission disappeared before proxy retirement",
-                        )
-                    })?;
-                ensure_generation(&record, expected_generation)?;
-                let derived = Self::derive(state, request.derivation())
-                    .map_err(|error| preserve_loaded_state(error, Some(&record)))?;
-                ensure_generation(&record, derived.generation())?;
-                if derived.proxy().is_none() {
-                    return Err(transition_failure(
-                        record.durable_state(),
-                        "only a proxy batch is retired",
-                    ));
-                }
-                let diagnostic = retirement.diagnostic();
-                let retired = retired_proxy_record(record, diagnostic, now)?;
-                state.records.remove(expected_generation.identity());
-                state
-                    .proxy_retirements
-                    .entry(expected_generation.identity().clone())
-                    .or_default()
-                    .push(
-                        retired
-                            .diagnostic()
-                            .expect("a retired record carries its diagnostic")
-                            .kind(),
-                    );
-                Ok(retired)
-            })
+            unreachable!("the in-memory store derives no proxy batch")
         }
     }
 }
