@@ -234,7 +234,8 @@ async fn the_chain_height_is_the_highest_any_endpoint_reports() {
         .await
         .unwrap();
 
-    assert_eq!(observed, 1450);
+    // The validator-set route reports the next block's height.
+    assert_eq!(observed, 1449);
     let calls = transport.calls.lock().unwrap();
     let urls: Vec<&str> = calls.iter().map(|(_, request, _)| request.url()).collect();
     assert_eq!(
@@ -250,7 +251,8 @@ async fn the_chain_height_is_the_highest_any_endpoint_reports() {
 }
 
 /// A node without the height route, or whose answer omits the height, is
-/// read from the validator-set route, as before the route existed.
+/// read from the validator-set route, as before the route existed. That
+/// route reports the next block's height, so its last block is one less.
 #[tokio::test]
 async fn a_node_without_the_height_route_falls_back_to_the_validator_set() {
     for missing in [
@@ -274,7 +276,7 @@ async fn a_node_without_the_height_route_falls_back_to_the_validator_set() {
                 .latest_block_height(&crate::ObservationScope::disabled())
                 .await
                 .unwrap(),
-            1300
+            1299
         );
     }
 }

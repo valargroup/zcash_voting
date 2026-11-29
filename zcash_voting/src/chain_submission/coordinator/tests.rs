@@ -647,6 +647,9 @@ async fn nullifier_spent_recovery_retry_after_unresolved_dispatch_is_terminal() 
 /// height any endpoint reports; below it the vote may have landed where the
 /// replica cannot show it yet, so the row stays `Recovering` and pending
 /// rather than ending hashless.
+///
+/// Regression: the validator-set route reports the next block's height, so
+/// a replica that answers 200 there has only committed block 199.
 #[tokio::test]
 async fn nullifier_spent_pass_on_a_lagging_replica_keeps_the_vote_recovering() {
     let identity = identity(1, 0);
@@ -680,7 +683,7 @@ async fn nullifier_spent_pass_on_a_lagging_replica_keeps_the_vote_recovering() {
         br#"{"code":2,"log":"nullifier already spent"}"#.to_vec(),
     )));
     transport.queue(Ok(chain_height_response(200)));
-    transport.queue(Ok(validator_set_height_response(150)));
+    transport.queue(Ok(validator_set_height_response(199)));
     for response in tree_responses(&[[8; 32]]) {
         transport.queue(Ok(response));
     }
@@ -1956,11 +1959,12 @@ fn chain_height_response(height: u64) -> ChainHttpResponse {
     ChainHttpResponse::json(200, format!(r#"{{"height":"{height}"}}"#).into_bytes())
 }
 
-/// A replica's validator-set answer at `height`, read before its snapshot.
+/// A replica's validator-set answer when its last block is `height`, read
+/// before its snapshot. CometBFT reports the next block's height.
 fn validator_set_height_response(height: u64) -> ChainHttpResponse {
     ChainHttpResponse::json(
         200,
-        format!(r#"{{"block_height":"{height}","validators":[]}}"#).into_bytes(),
+        format!(r#"{{"block_height":"{}","validators":[]}}"#, height + 1).into_bytes(),
     )
 }
 

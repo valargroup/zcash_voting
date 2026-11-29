@@ -289,9 +289,10 @@ fn replica_height(height: u64) -> ChainHttpResponse {
 }
 
 /// One replica's pass with a required height: its height read before the
-/// snapshot, then the snapshot of `leaves`.
+/// snapshot, then the snapshot of `leaves`. The validator-set route reports
+/// the block after the replica's last, `height`.
 fn replica_pass(height: u64, leaves: &[[u8; 32]]) -> Vec<ChainHttpResponse> {
-    std::iter::once(replica_height(height))
+    std::iter::once(replica_height(height + 1))
         .chain(tree_responses(leaves))
         .collect()
 }

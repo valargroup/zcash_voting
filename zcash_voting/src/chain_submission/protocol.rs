@@ -947,13 +947,23 @@ pub(super) struct ValidatorSetJson {
     pub(super) block_height: String,
 }
 
-/// Reads the decimal `block_height` from a validator-set answer.
+/// The last block's height from a validator-set answer's `block_height`.
+/// Asked for no height, CometBFT answers for the next block
+/// (`latestUncommittedHeight`: the last block plus one, or the last block
+/// while the node syncs), so one less never passes the last block.
+pub(super) fn validator_set_last_block(block_height: u64) -> u64 {
+    block_height.saturating_sub(1)
+}
+
+/// Reads the last block's height from a validator-set answer (see
+/// [`validator_set_last_block`]).
 fn parse_block_height_response(
     response: &ChainHttpResponse,
 ) -> Result<u64, ChainSubmissionDiagnostic> {
     parse_height_response(response, "block height", |parsed: ValidatorSetJson| {
         parsed.block_height
     })
+    .map(validator_set_last_block)
 }
 
 /// Reads the decimal height string `height` picks out of a 200 JSON answer;

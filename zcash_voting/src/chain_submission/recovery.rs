@@ -10,7 +10,10 @@ use vote_commitment_tree::{MerkleHashVote, TREE_CAPACITY, TREE_DEPTH};
 use super::{
     coordination::{CapturedSubmissionOperation, SubmissionOperationLease},
     generation::DerivedChainSubmission,
-    protocol::{ChainProtocolClient, LookupFailure, ValidatorSetJson, LATEST_VALIDATOR_SET_PATH},
+    protocol::{
+        validator_set_last_block, ChainProtocolClient, LookupFailure, ValidatorSetJson,
+        LATEST_VALIDATOR_SET_PATH,
+    },
     CandidateTransactionHash, ChainHttpRequest, ChainSubmissionDiagnostic,
     ChainSubmissionDiagnosticKind, ChainTransport, ChainTransportError,
 };
@@ -369,7 +372,11 @@ async fn scan_replica<T: ChainTransport>(
         )
         .await
         {
-            Ok(answer) => answer.block_height.parse::<u64>().ok(),
+            Ok(answer) => answer
+                .block_height
+                .parse::<u64>()
+                .ok()
+                .map(validator_set_last_block),
             Err(RecoveryScanFailure::Interrupted) => return Err(RecoveryScanFailure::Interrupted),
             Err(_) => None,
         }

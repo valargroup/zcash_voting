@@ -2449,7 +2449,9 @@ A tree's `/latest` `tree.height` is its last change, 0 in a fresh round, so
 it is never a chain height. The client reads contracts-v1 §8's two heights
 and falls back to the Cosmos SDK route
 `/cosmos/base/tendermint/v1beta1/validatorsets/latest?pagination.limit=1`
-wherever a node does not give them, as a dormant node does not:
+wherever a node does not give them, as a dormant node does not. That route
+reports CometBFT's next block height (`latestUncommittedHeight`, the last
+block plus one), so the client takes one less as the node's last block:
 
 - **The expiry height** is read as contracts-v1 §11.3 says. An endpoint
   that cannot be reached is not asked again

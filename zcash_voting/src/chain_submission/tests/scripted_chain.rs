@@ -197,12 +197,13 @@ pub(crate) fn chain_height(height: u64) -> Reply {
     json(200, serde_json::json!({ "height": height.to_string() }))
 }
 
-/// The validator-set answer of a replica at `height`.
+/// The validator-set answer of a replica whose last block is `height`, which
+/// CometBFT reports as the next block's height.
 pub(crate) fn block_height(height: u64) -> Reply {
     json(
         200,
         serde_json::json!({
-            "block_height": height.to_string(), "validators": [],
+            "block_height": (height + 1).to_string(), "validators": [],
             "pagination": { "next_key": null, "total": "0" },
         }),
     )
