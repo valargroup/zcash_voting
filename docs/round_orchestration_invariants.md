@@ -392,8 +392,8 @@ them.
   lands or voting ends (`a_refused_batch_stays_pending_and_is_sent_again`).
 - **Status view.** `proxy::status` and `proxy::progress` read the batch
   progress round planning reads, plus each landed DC's delivery, in one read
-  transaction, and plan nothing; `proxy::delegator::status` states their
-  stage rules. A refused batch shows as submitting, and the job's progress
+  transaction, and plan nothing; `proxy::delegator::status` maps them to
+  contracts-v1 §15.1's stages. A refused batch shows as submitting, and the job's progress
   flags it. Once the round closes a batch that never landed is not counted
   (`a_refused_batch_stays_pending_and_is_sent_again`,
   `a_delegation_is_as_far_as_its_least_advanced_dc`).

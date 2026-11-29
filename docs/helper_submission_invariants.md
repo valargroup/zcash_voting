@@ -2327,12 +2327,11 @@ Conformance: `helper_receipts_retry_with_fresh_tokens_and_existing_backoff`,
 ## Delegation commitment shares
 
 A proxy delegation's delegation commitment (DC) is a vote commitment for
-proposal 0, so its shares travel in the ordinary `VoteShareWire` with
-`proposal_id = 0` and `vote_decision = d`, the delegate; a helper's reveal
-adds them to delegate `d`'s pool (contract §11.8). `VoteShareWire` accepts
-that one branch: for proposal 0 the decision is a delegate index of at least
-1 with no option bound, and every other proposal keeps its range and option
-bound (`a_pool_share_names_a_delegate_with_no_option_bound`). Every rule
+proposal 0, so its shares travel in the ordinary `VoteShareWire` as
+contracts-v1 §11.8's pool shares, and a helper's reveal adds them to the
+delegate's pool. `VoteShareWire` accepts that one branch and keeps every
+other proposal's range and option bound
+(`a_pool_share_names_a_delegate_with_no_option_bound`). Every rule
 above applies to DC shares unchanged except where this section says
 otherwise; `zcash_voting::proxy::shares` implements them.
 
@@ -2394,14 +2393,13 @@ is unchanged. A helper whose answer was lost in this pass waits for the next
 (`a_share_short_of_its_target_is_owed_again_until_handed_off`,
 `a_refused_re_post_keeps_the_earlier_unknown_outcome`).
 
-**The helper's answers to a pool share** (contract §11.8). A pool share's
-answers are read as a vote share's are, with no code of their own:
-
-| Answer | Meaning | DC handling |
-| --- | --- | --- |
-| 422 `delegate_not_found` | `d = 0` or `d ≥ next_index` | an ordinary definite failure of that helper: the attempt is cleared, so the fan-out moves on to the next helper and nothing is left ambiguous; in reconciliation it is a failed re-post like any other |
-| 422 `proxy_delegation_disabled` | the round has no proxy flag | the same |
-| 503 `leaf_not_found` | the DC is not yet in that helper's tree | an unknown outcome, as any 5xx is: the helper is reconciled by a later pass's duplicate-safe re-post |
+**The helper's answers to a pool share** (contracts-v1 §11.8) are read as a
+vote share's are, with no code of their own. A 422 (`delegate_not_found`,
+`proxy_delegation_disabled`) is an ordinary definite failure of that helper:
+the attempt is cleared, so the fan-out moves on to the next helper and
+nothing is left ambiguous; in reconciliation it is a failed re-post like any
+other. A 503 `leaf_not_found` is an unknown outcome, as any 5xx is: the
+helper is reconciled by a later pass's duplicate-safe re-post.
 
 Nothing about a refusal is stored, and one helper's refusal never decides a
 DC, so a lagging or lying helper cannot drop a delegation the chain
@@ -2457,13 +2455,12 @@ exception
 `a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking`).
 
 **Status.** The delegator's status view (`proxy::status`, `proxy::progress`)
-reads hand-off and completion from these rows and writes nothing; the
-`proxy::delegator::status` module states its stage rules. A DC shows handed
-off once every planned share is, and still does after the round closes,
-whatever reveals tracking confirmed (contracts-v1 §15.1). A reveal only
-decides the job's completion: the job's progress reports a share 0 planned
-with `submit_at = 0` and whether background tracking confirmed every such
-reveal (`a_dc_s_stage_follows_its_batch_then_its_shares`,
+reads hand-off and completion from these rows and writes nothing. Its stages
+are contracts-v1 §15.1's, and the `proxy::delegator::status` module maps a
+DC's batch and rows to them. A reveal only decides the job's completion: the
+job's progress reports a share 0 planned with `submit_at = 0` and whether
+background tracking confirmed every such reveal
+(`a_dc_s_stage_follows_its_batch_then_its_shares`,
 `once_the_round_closes_only_a_handed_off_dc_is_counted`,
 `the_status_view_follows_each_delegation_from_preparing_to_handed_off`,
 `a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal`).

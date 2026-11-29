@@ -1,21 +1,12 @@
 //! The status view (plan §4.4 Status view, §4.5 Job), a plain view model
 //! with no proofs and no reveal counter (decisions 35 and 42).
 //!
-//! **A DC's stage:**
-//!
-//! - while active, `Preparing` before submission and `Submitting` while on
-//!   the wire, refused or not;
-//! - once landed, `Included` until every share is handed off (LIV-2), then
-//!   `HandedOff`;
-//! - once closed, `HandedOff` if every share was handed off, otherwise
-//!   `NotCounted`, including when its batch never landed (contracts-v1
-//!   §15.1). A pending share 0 reveal only holds back the job's completion.
-//!
-//! **A delegation** (one delegate's DCs) is `NotCounted` if any DC is, else
-//! its least advanced stage. Its ballots are its DCs'.
-//!
-//! **A delegate's ballot** is `Submitted` or `NoBallotYet` while active, and
-//! `Counted` or `NotCounted` once closed.
+//! The stages and ballot kinds are contracts-v1 §15.1's. While the round is
+//! active a DC is `Preparing` before submission, `Submitting` while on the
+//! wire, refused or not, and `Included` once landed until every share is
+//! handed off (LIV-2). A delegation's ballots are its DCs'. A delegate's
+//! ballot is `Submitted` or `NoBallotYet` while active, and `Counted` or
+//! `NotCounted` once closed.
 
 use std::collections::BTreeMap;
 
