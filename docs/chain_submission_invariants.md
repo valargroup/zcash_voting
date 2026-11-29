@@ -2314,13 +2314,11 @@ Conformance:
 
 A bundle's 0x09 proxy delegation batch has its own kind,
 `proxy_delegation_batch`, with identity target
-`ProxyDelegationBatch { batch_digest }` and identity-key discriminant 4. Its
-endpoint is `/shielded-vote/v1/proxy-delegation-batch`; the body is the
-`MsgProxyDelegationBatch` of one signed attempt
-(`constructs_exact_proxy_batch_url_and_json`). `batch_digest` is D1
-(`SVOTE_PROXY_DELEGATION_BATCH_SIGHASH_V1`) with expiry 0, which binds the
-chain id. This is the one identity that binds the configured chain id, because
-D1 does; the generation does not repeat it
+`ProxyDelegationBatch { batch_digest }` and identity-key discriminant 4. The
+endpoint and body are contracts-v1 §8's, one signed attempt per POST
+(`constructs_exact_proxy_batch_url_and_json`), and `batch_digest` is §4.1's.
+This is the one identity that binds the configured chain id, because D1
+does; the generation does not repeat it
 (`a_proxy_batch_key_never_collides_with_a_vote_batch_of_the_same_digest`).
 
 ### Attempts and the generation
@@ -2335,8 +2333,8 @@ under the stored randomized key and sighash. Storage triggers keep those
 three and refuse an expiry that does not rise. A new attempt is signed only
 while the bundle has no lifecycle row and the stored attempt has expired:
 the chain height reached its expiry, or the chain answered it expired. Its
-expiry is `max(height, stored expiry) + 500`, or `height + 500` for the
-first. Re-signing is a retry of the same submission: no proof is re-made and
+expiry is contracts-v1 §11.3's, counted from `max(height, stored expiry)`
+after the first. Re-signing is a retry of the same submission: no proof is re-made and
 no device signs again
 (`the_first_attempt_binds_the_registration_and_persists_every_signature`,
 `a_chain_anchored_attempt_binds_no_registration`,
@@ -2377,8 +2375,7 @@ rejection is classified on the pair (codespace, code): only codespace `vote`
 names a registered error, so the same number elsewhere is "other"
 (`proxy_batch_rejections_classify_on_codespace_and_code`). A proxy batch
 always advances under exact tree, whatever the episode asked for. The ante
-checks nullifiers before the expiry and the pause, which is what makes an
-expiry answer proof of absence.
+order of contracts-v1 §5.1 makes an expiry answer proof of absence.
 
 | Answer | Before | Result |
 | --- | --- | --- |
@@ -2415,11 +2412,10 @@ re-POST (`an_ambiguous_submission_is_recovered_from_the_tree_without_redispatch`
 For a proxy batch the layout and the split-off leaf together are
 contradictory and fail the pass.
 
-Confirmation, by hash or by tree, validates the `proxy_delegation_batch`
-event: the round, the batch digest, `has_registration`, `nullifier_count`
-(the registration's governance nullifiers or none), `dc_count`, the VAN
-nullifiers in slot order, and a final VAN followed by every DC, adjacent. In
-one transaction it advances the bundle's VAN to the final VAN, stores the
+Confirmation, by hash or by tree, checks every attribute of the
+`proxy_delegation_batch` event (contracts-v1 §7) against the batch,
+including a final VAN followed by every DC, adjacent. In one transaction it
+advances the bundle's VAN to the final VAN, stores the
 hash as the delegation's when the batch carried the registration, and
 retires the bundle's undispatched votes, which were proved against the VAN
 the batch spent. A DC's leaf is read back from the confirmed record: the
@@ -2450,23 +2446,19 @@ neither are the casts it would have carried
 ### Chain height
 
 A tree's `/latest` `tree.height` is its last change, 0 in a fresh round, so
-it is never a chain height. contracts-v1 §8 adds two heights, both decimal
-strings, and the client falls back to the Cosmos SDK route
+it is never a chain height. The client reads contracts-v1 §8's two heights
+and falls back to the Cosmos SDK route
 `/cosmos/base/tendermint/v1beta1/validatorsets/latest?pagination.limit=1`
 wherever a node does not give them, as a dormant node does not:
 
-- **The expiry height.** The signing step takes the highest latest height
-  any endpoint reports. Each endpoint is read from
-  `GET /shielded-vote/v1/height`, and from the validator-set route when that
-  answer gives no height (a 404, a missing or malformed `height`); an
-  endpoint that cannot be reached is not asked again
+- **The expiry height** is read as contracts-v1 §11.3 says. An endpoint
+  that cannot be reached is not asked again
   (`the_chain_height_is_the_highest_any_endpoint_reports`,
   `a_node_without_the_height_route_falls_back_to_the_validator_set`,
   `the_chain_height_lookup_fails_without_a_decimal_height`).
 - **The snapshot height.** A pass with a required height, code 2's, judges
-  a snapshot by `/latest`'s top-level `block_height`, the committed height it
-  was read at, which must be a decimal at or above `tree.height`, or the pass
-  fails. A snapshot without it is judged by the replica's validator-set
+  a snapshot by `/latest`'s `block_height` (contracts-v1 §8). One that is
+  not a decimal at or above `tree.height` fails the pass. A snapshot without it is judged by the replica's validator-set
   height read just before it, a lower bound on the snapshot's, best effort.
   No other pass reads either
   (`a_required_pass_judges_the_snapshot_by_its_block_height`,
