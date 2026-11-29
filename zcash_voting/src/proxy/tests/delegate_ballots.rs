@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::fixtures::ROUND_ID;
 use crate::{
-    proxy::{delegate_ballots_path, DelegateBallotList},
+    proxy::DelegateBallotList,
     wire::{ProxyDelegationError, ProxyDelegationErrorKind},
 };
 
@@ -53,10 +53,6 @@ fn refused(result: Result<DelegateBallotList, ProxyDelegationError>) -> bool {
 
 #[test]
 fn the_whole_list_is_read_from_one_answer() {
-    assert_eq!(
-        delegate_ballots_path(ROUND_ID),
-        format!("/shielded-vote/v1/delegate-ballots/{ROUND_ID}?limit=2000")
-    );
     let list = DelegateBallotList::from_response(
         ROUND_ID,
         &answer(&[(2, &[1, 0]), (5, &[0, 2]), (9, &[3, 3])], 0),

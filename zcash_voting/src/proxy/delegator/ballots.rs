@@ -18,12 +18,6 @@ use crate::{
 /// the client asks for, so one answer holds the whole list.
 const DELEGATE_BALLOTS_LIMIT: u32 = REGISTRY_LIMIT;
 
-/// The REST path of `round_id`'s whole delegate ballot list, for a round id
-/// of 64 lowercase hex digits.
-pub fn delegate_ballots_path(round_id: &str) -> String {
-    format!("/shielded-vote/v1/delegate-ballots/{round_id}?limit={DELEGATE_BALLOTS_LIMIT}")
-}
-
 /// The ballot list of one round.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DelegateBallotList {
@@ -34,7 +28,7 @@ pub struct DelegateBallotList {
 
 impl DelegateBallotList {
     /// `round_id`'s whole list from the answer to
-    /// [`delegate_ballots_path`].
+    /// `GET /shielded-vote/v1/delegate-ballots/{round_id}?limit=2000`.
     ///
     /// The answer holds at most 2,000 ballots for the round, each with 1 to 50 options, indices strictly ascending, and no
     /// continuation (`next_start_after` 0), so a server cannot skip a
