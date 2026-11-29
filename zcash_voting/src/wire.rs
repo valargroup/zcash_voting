@@ -87,8 +87,8 @@ mod proxy_registry;
 pub use proxy_delegator::{
     DelegateBallotView, GovNullifierProof, ProxyAllocationPreview, ProxyAllocationRequest,
     ProxyAllocationStatus, ProxyAvailability, ProxyAvailabilityKind, ProxyDelegateChoice,
-    ProxyDelegationError, ProxyDelegationErrorKind, ProxyDelegationProgress,
-    ProxyDelegationStage, ProxyDelegationView, ProxyPreviewDelegation,
+    ProxyDelegationError, ProxyDelegationErrorKind, ProxyDelegationProgress, ProxyDelegationStage,
+    ProxyDelegationView, ProxyPreviewDelegation,
 };
 pub use proxy_registry::{
     ConfirmedDelegate, DelegateCheck, DelegateEntryStatus, DelegateLookup, DelegateLookupKind,

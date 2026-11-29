@@ -2339,14 +2339,15 @@ otherwise; `zcash_voting::proxy::shares` implements them.
 **Identity.** A share's durable key names its commitment: `ShareKey` carries
 `CommitmentRef::Vote { proposal_id }` or `CommitmentRef::Proxy { dc_slot }`,
 since one bundle's DCs all reveal into proposal 0. The per-share operation
-lock keys on it too. A DC's plan is `proxy_share_plans` and its delivery
-state `proxy_dc_shares`, keyed by wallet, round, bundle and slot, not
+lock keys on it too. A DC's plan and delivery state are its rows in
+`proxy_dc_shares`, keyed by wallet, round, bundle and slot, not
 `helper_share_plans` and `share_delegations`: a vote's rows are bound to its
 ballot intent and recovery JSON, and a DC has neither
 (`share_step_views_round_trip_both_commitments`,
 `share_key_views_name_the_commitment`).
 
-**Planning.** A DC is planned once its batch landed, and only then. Its plan
+**Planning.** A DC is planned once its batch landed, and only then, which a
+trigger enforces against the batch's confirmed lifecycle row. Its plan
 is made by the proxy share planner, keyed by `(round, wallet, bundle,
 dc_slot)`, never by the votes table's planner. The planner passes
 `single_share = (layout == 1)` from the layout the DC's slot committed and
@@ -2356,10 +2357,10 @@ standard `submit_at` schedule, which is 0 for every share inside the
 last-moment window. Each DC share goes to the same placement target as a
 vote share. No DC share is ever the round's immediate share: DC planning never calls `derive_immediate_share` or
 `validate_round_immediate_plans`, never reads or writes
-`round_immediate_share`, and marks no plan `immediate` (PRV-3). The plan and
-every share's row (nullifier, target, `submit_at`) are written in one
-immediate transaction before the DC's first POST, and a plan another writer
-stored first wins
+`round_immediate_share`, and marks no plan `immediate` (PRV-3). Every
+share's row (nullifier, target, `submit_at` and planned helpers) is written
+in one immediate transaction before the DC's first POST, and rows another
+writer stored first win
 (`a_single_share_dc_plans_share_zero_alone_at_once_like_a_vote_share`,
 `a_standard_dc_plans_sixteen_shares_on_the_standard_schedule`,
 `a_standard_dc_planned_inside_the_window_submits_every_share_at_once`,

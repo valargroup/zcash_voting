@@ -8,7 +8,6 @@ use super::submission_fixtures::{
 use crate::{
     helper::client::HelperFleetPreflight,
     proxy::{
-        batch::record_dc_landings,
         shares::{derive_dc_share_payloads, load_landed_dc, plan_dc_shares},
         DcShareLayout, POOL_PROPOSAL_ID,
     },
@@ -32,14 +31,26 @@ fn fleet(count: usize) -> HelperFleetPreflight {
     HelperFleetPreflight::from_readiness(&urls, &urls).unwrap()
 }
 
-/// The fixture batch with its two DCs landed at positions 6 and 7.
+/// The fixture batch landed with its final VAN at 5, so its two DCs sit at
+/// positions 6 and 7. Only the lifecycle row's kind, state and final VAN
+/// matter to the landed DC, so the row is written with its other CHECKs
+/// lifted.
 fn landed(layout: DcShareLayout) -> ProvedBatchFixture {
     let fixture = proved_batch_with(FixtureAnchor::Registration, layout);
     fixture
         .db
-        .write_transaction("land the fixture DCs", |tx| {
-            record_dc_landings(tx, ROUND_ID, WALLET_ID, 0, &[(0, 6), (1, 7)])
-        })
+        .conn()
+        .execute_batch(&format!(
+            "PRAGMA ignore_check_constraints = ON;
+             INSERT INTO chain_submissions
+                 (identity_key, round_id, wallet_id, network, bundle_index, kind,
+                  ordered_batch_digest, generation_digest, state,
+                  committed_post_reservations, final_van_position, created_at, updated_at)
+             VALUES (zeroblob(32), '{ROUND_ID}', '{WALLET_ID}', 'testnet', 0,
+                     'proxy_delegation_batch', zeroblob(32), zeroblob(32), 'confirmed', 1, 5,
+                     1, 1);
+             PRAGMA ignore_check_constraints = OFF;"
+        ))
         .unwrap();
     fixture
 }

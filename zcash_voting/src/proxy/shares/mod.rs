@@ -41,6 +41,8 @@ pub(crate) struct DcShareRecord {
     pub(crate) target_count: u32,
     /// When helpers reveal the share, or 0 for at once.
     pub(crate) submit_at: u64,
+    /// The helpers the share was planned for, tried first.
+    pub(crate) target_servers: Vec<String>,
     /// Helpers that definitely accepted the share.
     pub(crate) sent_to_urls: Vec<String>,
     /// Helpers whose acceptance is unknown.

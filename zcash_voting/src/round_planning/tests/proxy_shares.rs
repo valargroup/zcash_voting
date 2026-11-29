@@ -20,6 +20,7 @@ fn share(share_index: u32, accepted: usize, at: u64) -> DcShareRecord {
         nullifier: [share_index as u8; 32],
         target_count: 2,
         submit_at: at,
+        target_servers: Vec::new(),
         sent_to_urls: (0..accepted)
             .map(|helper| format!("https://helper-{helper}.example"))
             .collect(),

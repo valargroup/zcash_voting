@@ -4,7 +4,7 @@
 use zcash_vote_delegate::DcShareLayout;
 
 use super::{
-    journal::{insert_dc_share_plan, load_dc_share_plans, load_dc_shares},
+    journal::{insert_dc_shares, load_dc_shares},
     payloads::LandedDc,
     DcShareRecord,
 };
@@ -49,25 +49,16 @@ pub(crate) fn plan_dc_shares(
     )
 }
 
-/// A DC's durable plan and share rows, in share order.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct StoredDcSharePlan {
-    /// One plan per delivered share.
-    pub(super) plans: Vec<ShareSubmissionPlan>,
-    /// One row per delivered share.
-    pub(super) shares: Vec<DcShareRecord>,
-}
-
-/// Returns the DC's stored plan, first making and storing one against the
-/// probed `fleet` when it has none. `vote_end_time_seconds` is the
+/// Returns the DC's stored shares, first planning them against the probed
+/// `fleet` and storing them when it has none. `vote_end_time_seconds` is the
 /// authenticated vote end, or `now_seconds` without one, and
 /// `last_moment_buffer_seconds` the round's buffer when its timing is
 /// authenticated.
 ///
-/// In one immediate transaction a plan another writer stored first wins.
-/// Otherwise the plan and a row per share, carrying `nullifiers`, the reveal
-/// nullifiers in share order, are written together. The caller checks the
-/// result with [`check_nullifiers`].
+/// In one immediate transaction shares another writer stored first win.
+/// Otherwise a row per share, carrying `nullifiers`, the reveal nullifiers
+/// in share order, is written. The caller checks the result with
+/// [`check_nullifiers`].
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_dc_share_plan(
     db: &VotingDb,
@@ -79,7 +70,7 @@ pub(super) fn prepare_dc_share_plan(
     now_seconds: u64,
     vote_end_time_seconds: u64,
     last_moment_buffer_seconds: Option<u64>,
-) -> Result<StoredDcSharePlan, VotingError> {
+) -> Result<Vec<DcShareRecord>, VotingError> {
     let plans = plan_dc_shares(
         dc.layout,
         fleet,
@@ -95,32 +86,30 @@ pub(super) fn prepare_dc_share_plan(
         if let Some(stored) = stored_plan(tx, round_id, scope.wallet_id(), dc)? {
             return Ok(stored);
         }
-        insert_dc_share_plan(
+        insert_dc_shares(
             tx,
             round_id,
             scope.wallet_id(),
             dc.bundle_index,
             dc.dc_slot,
-            fleet.configured_server_urls(),
             &plans,
             &shares,
             now_seconds,
         )?;
         stored_plan(tx, round_id, scope.wallet_id(), dc)?.ok_or_else(|| VotingError::Internal {
-            message: "a newly stored DC share plan was not found".to_string(),
+            message: "newly stored DC shares were not found".to_string(),
         })
     })
 }
 
-/// Refuses a stored plan whose rows do not carry `nullifiers`, the shares
-/// this hotkey derives for `dc`.
+/// Refuses stored shares that do not carry `nullifiers`, the shares this
+/// hotkey derives for `dc`.
 pub(super) fn check_nullifiers(
-    stored: &StoredDcSharePlan,
+    stored: &[DcShareRecord],
     dc: &LandedDc,
     nullifiers: &[[u8; 32]],
 ) -> Result<(), VotingError> {
-    let stored_nullifiers: Vec<[u8; 32]> =
-        stored.shares.iter().map(|share| share.nullifier).collect();
+    let stored_nullifiers: Vec<[u8; 32]> = stored.iter().map(|share| share.nullifier).collect();
     if stored_nullifiers != nullifiers {
         return Err(VotingError::Internal {
             message: format!(
@@ -133,27 +122,26 @@ pub(super) fn check_nullifiers(
     Ok(())
 }
 
-/// The DC's plan and rows on `conn`, checked to describe one plan.
+/// The DC's planned shares on `conn`, checked to cover its layout, or
+/// `None` before it is planned.
 pub(super) fn stored_plan(
     conn: &rusqlite::Connection,
     round_id: &str,
     wallet_id: &str,
     dc: &LandedDc,
-) -> Result<Option<StoredDcSharePlan>, VotingError> {
-    let Some(plans) = load_dc_share_plans(conn, round_id, wallet_id, dc.bundle_index, dc.dc_slot)?
+) -> Result<Option<Vec<DcShareRecord>>, VotingError> {
+    let Some(shares) = load_dc_shares(conn, round_id, wallet_id, dc.bundle_index, dc.dc_slot)?
     else {
         return Ok(None);
     };
-    let shares =
-        load_dc_shares(conn, round_id, wallet_id, dc.bundle_index, dc.dc_slot)?.unwrap_or_default();
     let indexes: Vec<u32> = shares.iter().map(|share| share.share_index).collect();
-    if plans.len() != shares.len() || indexes != super::delivered_share_indexes(dc.layout) {
+    if indexes != super::delivered_share_indexes(dc.layout) {
         return Err(VotingError::Internal {
             message: format!(
-                "the stored share plan of the DC in slot {} of bundle {} does not cover its layout",
+                "the stored shares of the DC in slot {} of bundle {} do not cover its layout",
                 dc.dc_slot, dc.bundle_index
             ),
         });
     }
-    Ok(Some(StoredDcSharePlan { plans, shares }))
+    Ok(Some(shares))
 }

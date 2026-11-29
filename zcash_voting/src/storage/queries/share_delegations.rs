@@ -770,10 +770,6 @@ pub fn pending_share_rounds(
                ) OR EXISTS (
                    SELECT 1
                    FROM proxy_dc_shares share
-                   JOIN proxy_dc_landings landing
-                     ON landing.round_id = share.round_id AND landing.wallet_id = share.wallet_id
-                    AND landing.bundle_index = share.bundle_index
-                    AND landing.dc_slot = share.dc_slot
                    WHERE share.round_id = rounds.round_id
                      AND share.wallet_id = rounds.wallet_id
                      AND share.handed_off_at IS NOT NULL

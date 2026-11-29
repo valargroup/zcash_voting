@@ -15,7 +15,7 @@ use super::{
 use crate::{
     helper::{client::HelperClient, url::canonical_helper_url_list},
     share::{ShareDeliveryAttemptOutcome, ShareOperationScope},
-    share_policy::{effective_share_submission_target_count, ShareSubmissionPlan},
+    share_policy::effective_share_submission_target_count,
     share_tracking::{
         dispatch_share_to_canonical_helpers, lock_share_operation_or_cancel, ConfiguredHelperFleet,
         ShareAttemptJournal, ShareFanOut,
@@ -131,12 +131,10 @@ pub(crate) async fn deliver_dc_shares(
     check_nullifiers(&stored, &dc, &derived.nullifiers)?;
 
     let deliveries = stored
-        .shares
         .iter()
-        .zip(&stored.plans)
         .zip(&derived.payloads)
-        .filter(|((share, _), _)| !share.handed_off())
-        .map(|((share, plan), payload)| {
+        .filter(|(share, _)| !share.handed_off())
+        .map(|(share, payload)| {
             deliver_share(
                 db,
                 &scope,
@@ -144,7 +142,6 @@ pub(crate) async fn deliver_dc_shares(
                 request.round_id,
                 &dc,
                 share,
-                plan,
                 payload,
                 &configured,
                 request.now_seconds,
@@ -180,9 +177,9 @@ fn time_left_to_vote_end(vote_end: u64, host_now: u64, wall_clock: Duration) -> 
         .min(vote_end.saturating_sub(wall_clock))
 }
 
-/// Fans `share` of `dc`, with its `plan` and `payload`, out to the
-/// `configured` helpers, planned helpers first, then reconciles it when it
-/// still falls short.
+/// Fans `share` of `dc`, with its `payload`, out to the `configured`
+/// helpers, its planned helpers first, then reconciles it when it still
+/// falls short.
 #[allow(clippy::too_many_arguments)]
 async fn deliver_share(
     db: &VotingDb,
@@ -191,14 +188,13 @@ async fn deliver_share(
     round_id: &str,
     dc: &LandedDc,
     share: &DcShareRecord,
-    plan: &ShareSubmissionPlan,
     payload: &SharePayload,
     configured: &ConfiguredHelperFleet,
     now_seconds: u64,
     cancel: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<(), VotingError> {
     let share_wire_json = payload.to_wire_json(Some(dc.tree_position), share.submit_at)?;
-    let planned: Vec<String> = canonical_helper_url_list(&plan.target_servers)?
+    let planned: Vec<String> = canonical_helper_url_list(&share.target_servers)?
         .into_iter()
         .filter(|url| configured.contains(url))
         .collect();

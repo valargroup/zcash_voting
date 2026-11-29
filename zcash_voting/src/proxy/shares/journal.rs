@@ -1,11 +1,11 @@
-//! A landed DC's durable share plan and delivery state, `proxy_share_plans`
-//! and `proxy_dc_shares` (schema version 26).
+//! A landed DC's durable shares and delivery state, `proxy_dc_shares`
+//! (schema version 26).
 //!
-//! The plan and its share rows are written once, together. After that only
-//! a share's helper lists (under `share::ShareDeliveryState`'s precedence),
-//! confirmation and hand-off change, and every write
-//! requires the nullifier the caller loaded, so it never lands on another
-//! share.
+//! A DC's share rows, each with its planned helpers, are written once,
+//! together. After that only a share's helper lists (under
+//! `share::ShareDeliveryState`'s precedence), confirmation and hand-off
+//! change, and every write requires the nullifier the caller loaded, so it
+//! never lands on another share.
 
 use std::collections::BTreeMap;
 
@@ -20,65 +20,73 @@ use crate::{
     },
     share_policy::ShareSubmissionPlan,
     share_tracking::{ShareAttemptJournal, ShareKey},
-    storage::{queries::ShareAttemptReservation, VotingDb},
+    storage::{
+        queries::{ShareAttemptReservation, PROXY_BATCH_SUBMISSION_KIND},
+        VotingDb,
+    },
     types::VotingError,
 };
 
-/// Every landed DC of `round_id`, with its planned shares, by `(bundle_index, dc_slot)`. Reads only on `conn`, so
-/// round planning can call it inside its snapshot transaction.
+/// The `FROM` clause of a round's landed DCs: each proved DC `dc` whose
+/// batch has a confirmed lifecycle row `cs`, with its slot `slot`. A landed
+/// DC's leaf is `cs.final_van_position + 1 + dc.dc_slot`, since a batch's
+/// DCs follow its final VAN in slot order and its slots are `0..k`.
+pub(super) fn landed_dcs_from() -> String {
+    format!(
+        "proxy_batch_dcs dc
+         JOIN chain_submissions cs
+           ON cs.round_id = dc.round_id AND cs.wallet_id = dc.wallet_id
+          AND cs.bundle_index = dc.bundle_index
+          AND cs.kind = '{PROXY_BATCH_SUBMISSION_KIND}' AND cs.state = 'confirmed'
+         JOIN proxy_slots slot
+           ON slot.round_id = dc.round_id AND slot.wallet_id = dc.wallet_id
+          AND slot.bundle_index = dc.bundle_index AND slot.dc_slot = dc.dc_slot"
+    )
+}
+
+/// Every landed DC of `round_id`, with its planned shares, by
+/// `(bundle_index, dc_slot)`. Reads only on `conn`, so round planning can
+/// call it inside its snapshot transaction.
 pub(crate) fn landed_dc_shares_on(
     conn: &Connection,
     wallet_id: &str,
     round_id: &str,
 ) -> Result<BTreeMap<(u32, u8), LandedDcShares>, VotingError> {
     let mut statement = conn
-        .prepare(
-            "SELECT landing.bundle_index, landing.dc_slot, slot.layout, landing.tree_position
-               FROM proxy_dc_landings landing
-               JOIN proxy_slots slot
-                 ON slot.round_id = landing.round_id AND slot.wallet_id = landing.wallet_id
-                AND slot.bundle_index = landing.bundle_index AND slot.dc_slot = landing.dc_slot
-              WHERE landing.round_id = :round_id AND landing.wallet_id = :wallet_id
-              ORDER BY landing.bundle_index, landing.dc_slot",
-        )
+        .prepare(&format!(
+            "SELECT dc.bundle_index, dc.dc_slot, slot.layout,
+                    cs.final_van_position + 1 + dc.dc_slot
+               FROM {}
+              WHERE dc.round_id = :round_id AND dc.wallet_id = :wallet_id
+              ORDER BY dc.bundle_index, dc.dc_slot",
+            landed_dcs_from()
+        ))
         .map_err(|error| VotingError::from_sqlite("prepare landed proxy DC query", &error))?;
-    let rows = statement
+    let landed: Vec<LandedDcShares> = statement
         .query_map(
             named_params! { ":round_id": round_id, ":wallet_id": wallet_id },
             |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?,
-                ))
+                Ok(LandedDcShares {
+                    bundle_index: row.get(0)?,
+                    dc_slot: row.get(1)?,
+                    layout: crate::proxy::layout_column(row, 2)?,
+                    tree_position: row.get(3)?,
+                    shares: None,
+                })
             },
         )
-        .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
-        .map_err(|error| VotingError::from_sqlite("load landed proxy DCs", &error))?;
-    let mut landed = BTreeMap::new();
-    for (bundle_index, dc_slot, layout, tree_position) in rows {
-        let corrupt = |what: &str| VotingError::Internal {
-            message: format!("a stored proxy DC landing has {what}"),
-        };
-        let bundle_index =
-            u32::try_from(bundle_index).map_err(|_| corrupt("an invalid bundle index"))?;
-        let dc_slot = u8::try_from(dc_slot).map_err(|_| corrupt("an invalid slot"))?;
-        let shares = load_dc_shares(conn, round_id, wallet_id, bundle_index, dc_slot)?;
-        landed.insert(
-            (bundle_index, dc_slot),
-            LandedDcShares {
-                bundle_index,
-                dc_slot,
-                layout: crate::proxy::layout_from_column(layout)
-                    .ok_or_else(|| corrupt("an unknown layout"))?,
-                tree_position: u64::try_from(tree_position)
-                    .map_err(|_| corrupt("a negative tree position"))?,
-                shares,
-            },
-        );
-    }
-    Ok(landed)
+        .and_then(|rows| rows.collect())
+        .map_err(|error| VotingError::from_sqlite_read("load landed proxy DCs", &error))?;
+    landed
+        .into_iter()
+        .map(|dc| {
+            let shares = load_dc_shares(conn, round_id, wallet_id, dc.bundle_index, dc.dc_slot)?;
+            Ok((
+                (dc.bundle_index, dc.dc_slot),
+                LandedDcShares { shares, ..dc },
+            ))
+        })
+        .collect()
 }
 
 /// The DC's planned shares in share order, or `None` before it is planned.
@@ -89,8 +97,8 @@ pub(super) fn load_dc_shares(
     bundle_index: u32,
     dc_slot: u8,
 ) -> Result<Option<Vec<DcShareRecord>>, VotingError> {
-    // A plan and its share rows are written together and leave together, so
-    // a DC has share rows exactly when it is planned.
+    // A DC's share rows are written together and leave together, so it has
+    // share rows exactly when it is planned.
     let mut statement = conn
         .prepare(&format!(
             "SELECT {SHARE_COLUMNS}
@@ -108,12 +116,10 @@ pub(super) fn load_dc_shares(
                 ":bundle_index": i64::from(bundle_index),
                 ":dc_slot": i64::from(dc_slot),
             },
-            |row| Ok(share_record(row, "load DC shares", bundle_index, dc_slot)),
+            share_record,
         )
         .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
-        .map_err(|error| VotingError::from_sqlite("load DC shares", &error))?
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
+        .map_err(|error| VotingError::from_sqlite_read("load DC shares", &error))?;
     Ok((!records.is_empty()).then_some(records))
 }
 
@@ -141,62 +147,22 @@ pub(super) fn load_dc_share(
             ":dc_slot": i64::from(dc_slot),
             ":share_index": i64::from(share_index),
         },
-        |row| Ok(share_record(row, "load DC share", bundle_index, dc_slot)),
+        share_record,
     )
     .optional()
-    .map_err(|error| VotingError::from_sqlite("load DC share", &error))?
-    .transpose()
+    .map_err(|error| VotingError::from_sqlite_read("load DC share", &error))
 }
 
-/// The DC's stored share plans, one per planned share in share order, or
-/// `None` before it is planned. The fleet stored beside them is never read
-/// back.
-pub(super) fn load_dc_share_plans(
-    conn: &Connection,
-    round_id: &str,
-    wallet_id: &str,
-    bundle_index: u32,
-    dc_slot: u8,
-) -> Result<Option<Vec<ShareSubmissionPlan>>, VotingError> {
-    let stored: Option<String> = conn
-        .query_row(
-            "SELECT share_plans_json FROM proxy_share_plans
-              WHERE round_id = :round_id AND wallet_id = :wallet_id
-                AND bundle_index = :bundle_index AND dc_slot = :dc_slot",
-            named_params! {
-                ":round_id": round_id,
-                ":wallet_id": wallet_id,
-                ":bundle_index": i64::from(bundle_index),
-                ":dc_slot": i64::from(dc_slot),
-            },
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| VotingError::from_sqlite("load DC share plan", &error))?;
-    stored
-        .map(|plans| {
-            serde_json::from_str(&plans).map_err(|error| VotingError::Internal {
-                message: format!(
-                    "the stored share plan of the DC in slot {dc_slot} of bundle {bundle_index} \
-                     is unreadable: {error}"
-                ),
-            })
-        })
-        .transpose()
-}
-
-/// Writes a DC's plan as first made, made against the canonical fleet
-/// `configured_server_urls` at `now`, and its share rows, each delivered
-/// share's index and reveal nullifier in `plans` order, inside the caller's
-/// write transaction.
+/// Writes a DC's share rows as first planned, one per `plans` entry with
+/// its share's index and reveal nullifier from `shares`, in that order,
+/// inside the caller's write transaction.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn insert_dc_share_plan(
+pub(super) fn insert_dc_shares(
     conn: &Connection,
     round_id: &str,
     wallet_id: &str,
     bundle_index: u32,
     dc_slot: u8,
-    configured_server_urls: &[String],
     plans: &[ShareSubmissionPlan],
     shares: &[(u32, [u8; 32])],
     now: u64,
@@ -210,35 +176,20 @@ pub(super) fn insert_dc_share_plan(
             ),
         });
     }
-    let encoding_error = |error: serde_json::Error| VotingError::Internal {
-        message: format!("failed to encode a DC share plan: {error}"),
-    };
-    let fleet = serde_json::to_string(configured_server_urls).map_err(encoding_error)?;
-    let plans_json = serde_json::to_string(plans).map_err(encoding_error)?;
     let now = i64::try_from(now).unwrap_or(i64::MAX);
-    conn.execute(
-        "INSERT INTO proxy_share_plans
-             (round_id, wallet_id, bundle_index, dc_slot, configured_server_urls_json,
-              share_plans_json, created_at)
-         VALUES (:round_id, :wallet_id, :bundle_index, :dc_slot, :fleet, :plans, :now)",
-        named_params! {
-            ":round_id": round_id,
-            ":wallet_id": wallet_id,
-            ":bundle_index": i64::from(bundle_index),
-            ":dc_slot": i64::from(dc_slot),
-            ":fleet": fleet,
-            ":plans": plans_json,
-            ":now": now,
-        },
-    )
-    .map_err(|error| VotingError::from_sqlite("insert DC share plan", &error))?;
     for (share_plan, (share_index, nullifier)) in plans.iter().zip(shares) {
+        let target_servers =
+            serde_json::to_string(&share_plan.target_servers).map_err(|error| {
+                VotingError::Internal {
+                    message: format!("failed to encode a DC share's helpers: {error}"),
+                }
+            })?;
         conn.execute(
             "INSERT INTO proxy_dc_shares
                  (round_id, wallet_id, bundle_index, dc_slot, share_index, nullifier,
-                  target_count, submit_at, created_at)
+                  target_count, submit_at, target_servers, created_at)
              VALUES (:round_id, :wallet_id, :bundle_index, :dc_slot, :share_index, :nullifier,
-                     :target_count, :submit_at, :now)",
+                     :target_count, :submit_at, :target_servers, :now)",
             named_params! {
                 ":round_id": round_id,
                 ":wallet_id": wallet_id,
@@ -248,6 +199,7 @@ pub(super) fn insert_dc_share_plan(
                 ":nullifier": nullifier.as_slice(),
                 ":target_count": i64::from(share_plan.target_count),
                 ":submit_at": i64::try_from(share_plan.submit_at).unwrap_or(i64::MAX),
+                ":target_servers": target_servers,
                 ":now": now,
             },
         )
@@ -481,42 +433,34 @@ impl ShareAttemptJournal for DcShareJournal<'_> {
 }
 
 /// The `proxy_dc_shares` columns [`share_record`] reads, in its order.
-const SHARE_COLUMNS: &str = "share_index, nullifier, target_count, submit_at, sent_to_urls, \
-                             ambiguous_urls, attempting_urls, confirmed, handed_off_at, created_at";
+const SHARE_COLUMNS: &str = "share_index, nullifier, target_count, submit_at, target_servers, \
+                             sent_to_urls, ambiguous_urls, attempting_urls, confirmed, \
+                             handed_off_at IS NOT NULL, created_at";
 
-/// One row selected as [`SHARE_COLUMNS`] as a record, refusing values the
-/// schema cannot hold. A column SQLite cannot read fails as `context`.
-fn share_record(
-    row: &rusqlite::Row<'_>,
-    context: &str,
-    bundle_index: u32,
-    dc_slot: u8,
-) -> Result<DcShareRecord, VotingError> {
-    let sqlite = |error: rusqlite::Error| VotingError::from_sqlite(context, &error);
-    let corrupt = |what: &str| VotingError::Internal {
-        message: format!(
-            "a stored share of the DC in slot {dc_slot} of bundle {bundle_index} has {what}"
-        ),
-    };
-    let int = |column: usize| row.get::<_, i64>(column).map_err(sqlite);
+/// One row selected as [`SHARE_COLUMNS`] as a record. A stored value the
+/// record cannot hold fails as corrupt.
+fn share_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<DcShareRecord> {
     let urls = |column: usize| {
-        serde_json::from_str::<Vec<String>>(&row.get::<_, String>(column).map_err(sqlite)?)
-            .map_err(|_| corrupt("unreadable helpers"))
+        let text: String = row.get(column)?;
+        serde_json::from_str::<Vec<String>>(&text).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                column,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })
     };
     Ok(DcShareRecord {
-        share_index: u32::try_from(int(0)?).map_err(|_| corrupt("an invalid share index"))?,
-        nullifier: crate::proxy::blob_array(
-            "nullifier",
-            row.get::<_, Vec<u8>>(1).map_err(sqlite)?,
-            corrupt,
-        )?,
-        target_count: u32::try_from(int(2)?).map_err(|_| corrupt("an invalid target"))?,
-        submit_at: u64::try_from(int(3)?).map_err(|_| corrupt("a negative submit_at"))?,
-        sent_to_urls: urls(4)?,
-        ambiguous_urls: urls(5)?,
-        attempting_urls: urls(6)?,
-        confirmed: row.get(7).map_err(sqlite)?,
-        handed_off_to_reachable_target: row.get::<_, Option<i64>>(8).map_err(sqlite)?.is_some(),
-        created_at: u64::try_from(int(9)?).map_err(|_| corrupt("a negative created_at"))?,
+        share_index: row.get(0)?,
+        nullifier: row.get(1)?,
+        target_count: row.get(2)?,
+        submit_at: row.get(3)?,
+        target_servers: urls(4)?,
+        sent_to_urls: urls(5)?,
+        ambiguous_urls: urls(6)?,
+        attempting_urls: urls(7)?,
+        confirmed: row.get(8)?,
+        handed_off_to_reachable_target: row.get(9)?,
+        created_at: row.get(10)?,
     })
 }

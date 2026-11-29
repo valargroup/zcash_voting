@@ -14,13 +14,13 @@ use voting_circuits::proxy_delegation::build_proxy_delegation_proof;
 use zcash_vote_delegate::{DcSeedInputs, DcShareLayout};
 use zeroize::Zeroizing;
 
-use super::delivered_share_indexes;
+use super::{delivered_share_indexes, journal::landed_dcs_from};
 use crate::{
     backend::pasta_curves::{group::ff::PrimeField, pallas},
     hotkey::{spending_key_from_hotkey_seed, VOTING_HOTKEY_ACCOUNT_INDEX},
     proxy::{
         batch::{canonical_base, decode_round_id, election_key, share_layout},
-        blob_array, proxy_round_key, POOL_PROPOSAL_ID,
+        proxy_round_key, POOL_PROPOSAL_ID,
     },
     share::compute_nullifier,
     storage::queries,
@@ -88,109 +88,55 @@ pub(crate) fn load_landed_dc(
     bundle_index: u32,
     dc_slot: u8,
 ) -> Result<LandedDc, VotingError> {
-    type Row = (
-        Vec<u8>,
-        Option<i64>,
-        Option<Vec<u8>>,
-        i64,
-        i64,
-        i64,
-        Option<Vec<u8>>,
-        Vec<u8>,
-        Vec<u8>,
-        i64,
-    );
-    let row: Option<Row> = conn
-        .query_row(
+    let round = decode_round_id(round_id)?;
+    let network = queries::load_round_network(conn, round_id, wallet_id)?;
+    conn.query_row(
+        &format!(
             "SELECT r.ea_pk, b.address_index, b.van_comm_rand,
                     slot.delegate_index, slot.weight_ballots, slot.layout, slot.alpha_v,
-                    dc.van_nullifier, dc.delegation_commitment, landing.tree_position
-               FROM proxy_dc_landings landing
-               JOIN proxy_batch_dcs dc
-                 ON dc.round_id = landing.round_id AND dc.wallet_id = landing.wallet_id
-                AND dc.bundle_index = landing.bundle_index AND dc.dc_slot = landing.dc_slot
-               JOIN proxy_slots slot
-                 ON slot.round_id = landing.round_id AND slot.wallet_id = landing.wallet_id
-                AND slot.bundle_index = landing.bundle_index AND slot.dc_slot = landing.dc_slot
+                    dc.van_nullifier, dc.delegation_commitment,
+                    cs.final_van_position + 1 + dc.dc_slot
+               FROM {}
                JOIN bundles b
-                 ON b.round_id = landing.round_id AND b.wallet_id = landing.wallet_id
-                AND b.bundle_index = landing.bundle_index
-               JOIN rounds r ON r.round_id = landing.round_id AND r.wallet_id = landing.wallet_id
-              WHERE landing.round_id = :round_id AND landing.wallet_id = :wallet_id
-                AND landing.bundle_index = :bundle_index AND landing.dc_slot = :dc_slot",
-            named_params! {
-                ":round_id": round_id,
-                ":wallet_id": wallet_id,
-                ":bundle_index": i64::from(bundle_index),
-                ":dc_slot": i64::from(dc_slot),
-            },
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                    row.get(6)?,
-                    row.get(7)?,
-                    row.get(8)?,
-                    row.get(9)?,
-                ))
-            },
-        )
-        .optional()
-        .map_err(|error| VotingError::from_sqlite("load landed proxy DC", &error))?;
-    let Some((
-        ea_pk,
-        address_index,
-        van_comm_rand,
-        delegate_index,
-        weight_ballots,
-        layout,
-        alpha_v,
-        van_nullifier,
-        delegation_commitment,
-        tree_position,
-    )) = row
-    else {
-        return Err(VotingError::InvalidInput {
-            message: format!(
-                "the DC in slot {dc_slot} of bundle {bundle_index} has not landed; its shares \
-                 are delivered only after its batch lands"
-            ),
-        });
-    };
-    let corrupt = |what: &str| VotingError::Internal {
-        message: format!("landed DC in slot {dc_slot} of bundle {bundle_index} stores {what}"),
-    };
-    let bytes32 = |name: &str, bytes: Vec<u8>| blob_array(name, bytes, corrupt);
-    Ok(LandedDc {
-        round_id: decode_round_id(round_id)?,
-        network: queries::load_round_network(conn, round_id, wallet_id)?,
-        ea_pk: bytes32("ea_pk", ea_pk)?,
-        address_index: address_index
-            .and_then(|index| u32::try_from(index).ok())
-            .ok_or_else(|| corrupt("no valid address index"))?,
-        van_comm_rand: bytes32(
-            "van_comm_rand",
-            van_comm_rand.ok_or_else(|| corrupt("no van_comm_rand"))?,
-        )?,
-        bundle_index,
-        dc_slot,
-        delegate_index: u32::try_from(delegate_index)
-            .map_err(|_| corrupt("an invalid delegate index"))?,
-        weight_ballots: u64::try_from(weight_ballots).map_err(|_| corrupt("a negative weight"))?,
-        layout: crate::proxy::layout_from_column(layout)
-            .ok_or_else(|| corrupt("an unknown layout"))?,
-        alpha_v: bytes32(
-            "spend-auth randomizer",
-            alpha_v.ok_or_else(|| corrupt("no spend-auth randomizer"))?,
-        )?,
-        van_nullifier: bytes32("VAN nullifier", van_nullifier)?,
-        delegation_commitment: bytes32("delegation commitment", delegation_commitment)?,
-        tree_position: u64::try_from(tree_position)
-            .map_err(|_| corrupt("a negative tree position"))?,
+                 ON b.round_id = dc.round_id AND b.wallet_id = dc.wallet_id
+                AND b.bundle_index = dc.bundle_index
+               JOIN rounds r ON r.round_id = dc.round_id AND r.wallet_id = dc.wallet_id
+              WHERE dc.round_id = :round_id AND dc.wallet_id = :wallet_id
+                AND dc.bundle_index = :bundle_index AND dc.dc_slot = :dc_slot",
+            landed_dcs_from()
+        ),
+        named_params! {
+            ":round_id": round_id,
+            ":wallet_id": wallet_id,
+            ":bundle_index": i64::from(bundle_index),
+            ":dc_slot": i64::from(dc_slot),
+        },
+        |row| {
+            Ok(LandedDc {
+                round_id: round,
+                network,
+                ea_pk: row.get(0)?,
+                address_index: row.get(1)?,
+                van_comm_rand: row.get(2)?,
+                bundle_index,
+                dc_slot,
+                delegate_index: row.get(3)?,
+                weight_ballots: row.get(4)?,
+                layout: crate::proxy::layout_column(row, 5)?,
+                alpha_v: row.get(6)?,
+                van_nullifier: row.get(7)?,
+                delegation_commitment: row.get(8)?,
+                tree_position: row.get(9)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|error| VotingError::from_sqlite_read("load landed proxy DC", &error))?
+    .ok_or_else(|| VotingError::InvalidInput {
+        message: format!(
+            "the DC in slot {dc_slot} of bundle {bundle_index} has not landed; its shares \
+             are delivered only after its batch lands"
+        ),
     })
 }
 
