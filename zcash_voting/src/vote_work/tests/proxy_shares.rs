@@ -26,8 +26,8 @@ use crate::{
     proxy::{
         progress, status,
         tests::submission_fixtures::{
-            batch_digest, bound_executor, proved_batch_with, scripted_chain_config, FixtureAnchor,
-            ProvedBatchFixture, HOTKEY_SECRET, ROUND_ID, WALLET_ID,
+            batch_digest, bound_executor, proved_batch_for, scripted_chain_config, two_delegates,
+            FixtureAnchor, ProvedBatchFixture, HOTKEY_SECRET, ROUND_ID, WALLET_ID,
         },
         DcShareLayout, DelegateBallotList, POOL_PROPOSAL_ID,
     },
@@ -41,8 +41,8 @@ use crate::{
         ShareTrackingReport,
     },
     wire::{
-        DelegateBallotKind, DelegateBallotView, ProxyDelegationProgress, ProxyDelegationStage,
-        ProxyRoundPhase,
+        DelegateBallotKind, DelegateBallotView, ProxyDelegateChoice, ProxyDelegationProgress,
+        ProxyDelegationStage, ProxyRoundPhase,
     },
     ChainSubmissionControl, HelperClient, HelperHealth, RoundExecutor, RoundHostContext,
     RoundStepDisposition, RoundStepFailureKind,
@@ -71,11 +71,11 @@ enum Answer {
 /// whichever helpers they go to, then from a per-helper script (`queued`
 /// once both run out), and reports every share revealed or pending.
 #[derive(Default)]
-struct Helpers {
+pub(super) struct Helpers {
     posts: Mutex<Vec<(String, serde_json::Value)>>,
     next_answers: Mutex<VecDeque<Answer>>,
     answers: Mutex<HashMap<String, VecDeque<Answer>>>,
-    revealed: AtomicBool,
+    pub(super) revealed: AtomicBool,
     before_post: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     /// How long a readiness probe takes to answer.
     status_delay: Mutex<Duration>,
@@ -112,7 +112,7 @@ impl Helpers {
     }
 
     /// Every POST body, with the helper it went to.
-    fn posts(&self) -> Vec<(String, serde_json::Value)> {
+    pub(super) fn posts(&self) -> Vec<(String, serde_json::Value)> {
         self.posts.lock().unwrap().clone()
     }
 }
@@ -200,11 +200,11 @@ impl HelperTransport for Helpers {
 }
 
 /// A round whose fixture batch landed, with its executor and helpers.
-struct LandedRound {
-    fixture: ProvedBatchFixture,
-    executor: RoundExecutor<Arc<ScriptedChain>>,
-    helpers: Arc<Helpers>,
-    host: RoundHostContext,
+pub(super) struct LandedRound {
+    pub(super) fixture: ProvedBatchFixture,
+    pub(super) executor: RoundExecutor<Arc<ScriptedChain>>,
+    pub(super) helpers: Arc<Helpers>,
+    pub(super) host: RoundHostContext,
     /// The device clock the executor reads, the Unix epoch until set.
     wall_clock: Arc<Mutex<Duration>>,
 }
@@ -328,7 +328,17 @@ fn dc_steps(steps: &[NextStep]) -> Vec<(bool, u8, u32)> {
 /// The fixture batch under `layout`, chain-anchored, its executor over a
 /// scripted chain and three scripted helpers, and the batch not yet landed.
 fn proved_round(layout: DcShareLayout) -> (LandedRound, Arc<ScriptedChain>) {
-    let fixture = proved_batch_with(FixtureAnchor::Chain, layout);
+    proved_round_for(layout, two_delegates(), &[(1, 2)])
+}
+
+/// [`proved_round`] committing `request` in a round whose roster is
+/// `roster`, each proposal with its option count.
+pub(super) fn proved_round_for(
+    layout: DcShareLayout,
+    request: Vec<ProxyDelegateChoice>,
+    roster: &[(u32, u32)],
+) -> (LandedRound, Arc<ScriptedChain>) {
+    let fixture = proved_batch_for(FixtureAnchor::Chain, layout, request);
     let chain = Arc::new(ScriptedChain::default());
     let helpers = Arc::new(Helpers::default());
     let wall_clock = Arc::new(Mutex::new(Duration::ZERO));
@@ -337,7 +347,7 @@ fn proved_round(layout: DcShareLayout) -> (LandedRound, Arc<ScriptedChain>) {
         Arc::clone(&chain),
         scripted_chain_config(),
         HelperClient::new(helpers.clone(), HelperHealth::default()),
-        &[(1, 2)],
+        roster,
     )
     .with_wall_clock({
         let wall_clock = Arc::clone(&wall_clock);
@@ -367,7 +377,7 @@ async fn landed_round(layout: DcShareLayout) -> LandedRound {
 }
 
 /// Lands `round`'s proved batch through its own step.
-async fn land(round: &LandedRound, chain: &ScriptedChain) {
+pub(super) async fn land(round: &LandedRound, chain: &ScriptedChain) {
     let digest = batch_digest(&round.fixture);
     chain.expect("GET", "/v1/height", chain_height(1_000));
     chain.expect("POST", "/proxy-delegation-batch", accepted(digest));
