@@ -3,8 +3,8 @@
 //!
 //! The file's `entry_value` section holds `ProxyDelegateEntry` values as the
 //! chain writes them, which [`ProxyDelegateEntry::decode`] must read back to
-//! the generator's inputs. Its `routing` section is the chain's own and has
-//! no Rust counterpart.
+//! the generator's inputs. Its `routing`, `kv_keys` and `errors` sections
+//! are the chain's own and have no Rust counterpart.
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -16,7 +16,7 @@ const COMMITTED_CHAIN_VECTORS: &str =
 
 /// The file's SHA-256, recorded in contract §13.
 const CHAIN_VECTORS_SHA256: &str =
-    "cbeaa12d18039607950516aa06cd511e24aac9300152ea3d9dc74b61ba6c8fbf";
+    "980180c98e3421b07abf8b38de0465c40ba0a58040e8e6745d0fd922e59dcd76";
 
 /// The parts of the chain vector file this crate checks.
 #[derive(Deserialize)]
