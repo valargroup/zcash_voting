@@ -504,8 +504,7 @@ exactly as before
   roster the host passes has a ballot intent, read in the commit's own
   transaction. So a delegation either takes the whole weight or is submitted
   with the kept share's answers, and the round is never left half voted by
-  design (`a_commit_that_keeps_ballots_needs_the_kept_share_answered`,
-  `a_commit_with_the_kept_share_unanswered_is_refused`).
+  design (`a_commit_that_keeps_ballots_needs_the_kept_share_answered`).
 
 ### Share obligations
 

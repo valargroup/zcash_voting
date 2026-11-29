@@ -75,31 +75,63 @@ fn a_preview_is_the_planner_s_split_and_records_nothing() {
     assert!(!committed(&db));
 }
 
-/// A commit that keeps ballots with a roster proposal unanswered is refused
-/// with its own kind and records nothing.
+/// A plan that keeps ballots commits only once every roster proposal has an
+/// answer, so the kept share is voted in the same submit, and a refused
+/// commit writes nothing. A plan that delegates every ballot needs no
+/// answers.
 #[test]
-fn a_commit_with_the_kept_share_unanswered_is_refused() {
+fn a_commit_that_keeps_ballots_needs_the_kept_share_answered() {
     let db = answered_db_with_bundle_weights(&[100, 50]);
     let previewed = preview(&db, &request(), &early()).unwrap();
-    assert_eq!(
-        kind(commit(
-            &db,
-            &request(),
-            &previewed,
-            &allowed(),
-            &early(),
-            &[1, 2],
-            &HOTKEY_SECRET,
-        )),
-        ProxyDelegationErrorKind::KeptShareUnanswered
-    );
+    for roster in [&[1, 2][..], &[]] {
+        assert_eq!(
+            kind(commit(
+                &db,
+                &request(),
+                &previewed,
+                &allowed(),
+                &early(),
+                roster,
+                &HOTKEY_SECRET,
+            )),
+            ProxyDelegationErrorKind::KeptShareUnanswered,
+            "{roster:?}"
+        );
+    }
     assert!(!committed(&db));
+
+    db.conn().execute("DELETE FROM ballot_intent", []).unwrap();
+    let whole = ProxyAllocationRequest {
+        round_id: ROUND_ID.to_owned(),
+        choices: vec![choice(3, 10_000)],
+    };
+    let previewed = preview(&db, &whole, &early()).unwrap();
+    commit(
+        &db,
+        &whole,
+        &previewed,
+        &[DelegateCheck::Ok],
+        &early(),
+        &[1, 2],
+        &HOTKEY_SECRET,
+    )
+    .unwrap();
+    assert!(committed(&db));
 }
 
+/// A commit stores exactly the confirmed preview's split, which reads back
+/// with the request's choices.
 #[test]
-fn a_commit_records_the_previewed_plan_once() {
+fn a_commit_records_the_previewed_plan() {
     let db = answered_db_with_bundle_weights(&[100, 50]);
     let previewed = preview(&db, &request(), &early()).unwrap();
+    let split: Vec<(u32, u64)> = previewed
+        .delegations
+        .iter()
+        .map(|delegation| (delegation.delegate_index, delegation.ballots))
+        .collect();
+    assert_eq!(split, [(3, 75), (4, 38)]);
+    assert_eq!(previewed.kept_ballots, 37);
 
     commit(
         &db,
@@ -113,44 +145,16 @@ fn a_commit_records_the_previewed_plan_once() {
     .unwrap();
 
     let allocation = load_allocation(&db, ROUND_ID).unwrap().unwrap();
-    let quotas: Vec<_> = allocation
-        .choices()
-        .iter()
-        .map(|choice| {
-            let ballots: u64 = allocation
-                .slots()
-                .iter()
-                .filter(|slot| slot.delegate_index == choice.delegate_index)
-                .map(|slot| slot.weight_ballots)
-                .sum();
-            (choice.delegate_index, ballots)
-        })
-        .collect();
-    assert_eq!(
-        quotas,
-        previewed
-            .delegations
+    assert_eq!(allocation.choices(), request().choices);
+    let delegated = |delegate_index: u32| -> u64 {
+        allocation
+            .slots()
             .iter()
-            .map(|delegation| (delegation.delegate_index, delegation.ballots))
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        kind(commit(
-            &db,
-            &request(),
-            &previewed,
-            &allowed(),
-            &early(),
-            &FIXTURE_ROSTER,
-            &HOTKEY_SECRET,
-        )),
-        ProxyDelegationErrorKind::Other,
-        "the allocation is final"
-    );
-    assert_eq!(
-        kind(preview(&db, &request(), &early())),
-        ProxyDelegationErrorKind::Other
-    );
+            .filter(|slot| slot.delegate_index == delegate_index)
+            .map(|slot| slot.weight_ballots)
+            .sum()
+    };
+    assert_eq!((delegated(3), delegated(4)), (75, 38));
 }
 
 /// A commit needs an `Ok` verdict for every choice. The plan moving since
