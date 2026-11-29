@@ -1,13 +1,13 @@
 //! The proxy delegation registry client (contract §11.10, §11.11 and §12).
 //! It is transport-agnostic. The host fetches bytes and runs the
-//! participation reader's proofs. In the order a round uses them:
+//! participation reader's proofs against the vote chain RPC host its
+//! participation check uses. In the order a round uses them:
 //!
-//! 1. [`proxy_service_urls`] reads the dynamic config's URL list.
-//! 2. [`parse_registry_page`] fills a [`RegistryCache`].
-//! 3. [`resolve_wallet_list`] verifies the wallet's signed list.
-//! 4. A [`RegistryView`] browses, searches handles and answers a paste or
+//! 1. [`parse_registry_page`] fills a [`RegistryCache`].
+//! 2. [`resolve_wallet_list`] verifies the wallet's signed list.
+//! 3. A [`RegistryView`] browses, searches handles and answers a paste or
 //!    scan.
-//! 5. [`confirm_proof_requests`] and [`check_delegates`] check each chosen
+//! 4. [`confirm_proof_requests`] and [`check_delegates`] check each chosen
 //!    delegate's proven entry before a commit.
 //!
 //! Only proven entries are trusted. The cache can at most change what is
@@ -17,7 +17,6 @@ mod listing;
 mod pre_proving;
 mod proofs;
 mod registry_cache;
-mod service_urls;
 mod view;
 mod wallet_list;
 
@@ -32,7 +31,6 @@ pub use registry_cache::{
     parse_registry_page, registry_page_path, ChainReadError, RegistryCache, RegistryPage,
     REGISTRY_PAGE_LIMIT,
 };
-pub use service_urls::{proxy_service_urls, ProxyServiceUrls};
 pub use view::RegistryView;
 pub use wallet_list::{resolve_wallet_list, WalletListPin, WalletListResolution, WalletListUpdate};
 pub use zcash_vote_delegate::{
