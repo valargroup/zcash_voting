@@ -138,25 +138,13 @@ pub(super) fn wallet_list(version: u64, rows: Vec<WalletListRow>) -> WalletList 
 /// `list` as its signer publishes it, signed by `signer` under `key_id`.
 pub(super) fn list_document(list: &WalletList, signer: &SigningKey, key_id: &str) -> Vec<u8> {
     let payload = list.payload().unwrap();
-    let rows: Vec<Value> = list
-        .delegates
-        .iter()
-        .map(|row| {
-            json!({
-                "index": row.index,
-                "handle": row.handle,
-                "address": row.address,
-                "name": row.name,
-            })
-        })
-        .collect();
     json!({
         "format": "zcash-vote-wallet-list/v1",
         "wallet_id": list.wallet_id,
         "chain_id": list.chain_id,
         "version": list.version,
         "issued_at": list.issued_at,
-        "delegates": rows,
+        "delegates": list.delegates,
         "signatures": [{
             "key_id": key_id,
             "alg": "ed25519",

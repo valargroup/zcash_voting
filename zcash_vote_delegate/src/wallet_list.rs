@@ -7,7 +7,7 @@
 use std::{collections::BTreeSet, fmt};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use serde::{de, Deserialize, Deserializer};
+use serde::{de, Deserialize, Deserializer, Serialize};
 use unicode_normalization::is_nfc;
 
 use crate::{is_canonical_handle, DelegateAddress, DelegateStatus, ProxyDelegateEntry};
@@ -43,8 +43,10 @@ pub struct WalletList {
     pub delegates: Vec<WalletListRow>,
 }
 
-/// One curated delegate.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One curated delegate, in its published JSON shape. Unknown members are
+/// refused.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WalletListRow {
     /// The registry index.
     pub index: u32,
@@ -297,18 +299,8 @@ struct WalletListWire {
     chain_id: String,
     version: u64,
     issued_at: u64,
-    delegates: Vec<WalletListRowWire>,
+    delegates: Vec<WalletListRow>,
     signatures: Vec<SignatureWire>,
-}
-
-/// One row as published.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WalletListRowWire {
-    index: u32,
-    handle: String,
-    address: String,
-    name: String,
 }
 
 /// One signature, in the dynamic config's signature shape.
@@ -348,22 +340,12 @@ impl WalletListWire {
 
     /// The signed content.
     fn into_list(self) -> WalletList {
-        let delegates = self
-            .delegates
-            .into_iter()
-            .map(|row| WalletListRow {
-                index: row.index,
-                handle: row.handle,
-                address: row.address,
-                name: row.name,
-            })
-            .collect();
         WalletList {
             wallet_id: self.wallet_id,
             chain_id: self.chain_id,
             version: self.version,
             issued_at: self.issued_at,
-            delegates,
+            delegates: self.delegates,
         }
     }
 }
