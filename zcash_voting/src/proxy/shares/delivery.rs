@@ -72,16 +72,16 @@ pub(crate) struct DcDeliveryPass {
 
 /// Plans every landed DC of the round that has no plan yet ([`planned_dc`]),
 /// probing the fleet once for them all, so background tracking owns their
-/// shares, and returns each DC it planned as `(bundle_index, dc_slot)`. Run
-/// as a batch lands, and by a tracking pass for a DC that landing left
-/// unplanned.
+/// shares, and returns each DC it planned as `(bundle_index, dc_slot)`, or
+/// `None` once the host cancelled. Run as a batch lands, and by a tracking
+/// pass for a DC that landing left unplanned.
 pub(crate) async fn plan_landed_dcs(
     db: &VotingDb,
     scope: &ShareOperationScope,
     client: &HelperClient,
     planning: DcPlanning<'_>,
     cancel: &(dyn Fn() -> bool + Send + Sync),
-) -> Result<Vec<(u32, u8)>, VotingError> {
+) -> Result<Option<Vec<(u32, u8)>>, VotingError> {
     let unplanned: Vec<(u32, u8)> = db
         .read_transaction("load landed proxy DCs", |tx| {
             landed_dc_shares_on(tx, scope.wallet_id(), planning.round_id)
@@ -92,7 +92,7 @@ pub(crate) async fn plan_landed_dcs(
         .collect();
     let mut planned = Vec::new();
     if unplanned.is_empty() {
-        return Ok(planned);
+        return Ok(Some(planned));
     }
     let configured = ConfiguredHelperFleet::new(planning.configured_server_urls)?;
     let mut fleet = None;
@@ -102,11 +102,11 @@ pub(crate) async fn plan_landed_dcs(
             .await?
             .is_none()
         {
-            break;
+            return Ok(None);
         }
         planned.push((bundle_index, dc_slot));
     }
-    Ok(planned)
+    Ok(Some(planned))
 }
 
 /// Runs one delivery pass over the landed DC in `request.bundle_index`'s
@@ -166,7 +166,7 @@ pub(crate) async fn deliver_dc_shares(
 /// The DC with its stored plan and its shares derived from the hotkey,
 /// planning it against a probe of the `configured` fleet when it has no
 /// plan yet. `fleet` keeps one probe across calls. `None` when the host
-/// cancelled during the probe, with nothing planned.
+/// cancelled before or during the probe, with nothing planned.
 async fn planned_dc(
     db: &VotingDb,
     scope: &ShareOperationScope,
@@ -194,6 +194,10 @@ async fn planned_dc(
         Some(stored) => stored,
         None => {
             if fleet.is_none() {
+                // Nothing is probed for a step or pass the host has left.
+                if cancel() {
+                    return Ok(None);
+                }
                 *fleet = Some(client.preflight_fleet(configured.urls()).await?);
             }
             // The probe may have waited on unreachable helpers; plan nothing

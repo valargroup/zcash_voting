@@ -2483,8 +2483,10 @@ configured-helper quorum, top-up of a short share, resubmission order,
 journaling, cutoff and cancellation ("Recovery invariants"). Only then
 does a pass holding the hotkey plan a landed DC left without rows (see
 Planning) and walk its shares, so no share the round already holds waits
-on that plan's helper probe
-(`tracking_walks_the_shares_it_holds_before_probing_to_plan_a_dc`). Three
+on that plan's helper probe, and a pass the host has cancelled probes
+nothing and reports itself cancelled
+(`tracking_walks_the_shares_it_holds_before_probing_to_plan_a_dc`,
+`a_cancelled_pass_probes_nothing_to_plan_a_dc`). Three
 rules are the DC's own. A pass records a DC share's hand-off once its reachable
 target holds it, as delivery does. It tries a DC share's planned helpers
 before the rest of the fleet, as delivery does, so a share it delivers

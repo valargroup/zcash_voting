@@ -431,23 +431,37 @@ async fn track_in(
     now_seconds: u64,
     with_hotkey: bool,
 ) -> ShareTrackingReport {
+    let params = ShareTrackingParams {
+        round_hotkey_seed: with_hotkey.then_some(HOTKEY_SECRET.as_slice()),
+        ..tracking_params(round, fleet, now_seconds)
+    };
     track_pending_shares(
         round.db(),
-        &ShareTrackingParams {
-            round_id: ROUND_ID,
-            configured_server_urls: fleet,
-            now_seconds,
-            vote_end_time_seconds: round.host.vote_end_time_seconds,
-            policy: ShareTimingPolicy::default(),
-            round_hotkey_seed: with_hotkey.then_some(HOTKEY_SECRET.as_slice()),
-            last_moment_buffer_seconds: round.host.last_moment_buffer_seconds(),
-            random_bytes: &os_random_bytes,
-        },
+        &params,
         &HelperClient::new(round.helpers.clone(), HelperHealth::default()),
         &|| false,
     )
     .await
     .unwrap()
+}
+
+/// A pass's parameters over `fleet` at `now_seconds`, with the round
+/// hotkey and the round's last-moment buffer.
+fn tracking_params<'a>(
+    round: &'a LandedRound,
+    fleet: &'a [String],
+    now_seconds: u64,
+) -> ShareTrackingParams<'a> {
+    ShareTrackingParams {
+        round_id: ROUND_ID,
+        configured_server_urls: fleet,
+        now_seconds,
+        vote_end_time_seconds: round.host.vote_end_time_seconds,
+        policy: ShareTimingPolicy::default(),
+        round_hotkey_seed: Some(HOTKEY_SECRET.as_slice()),
+        last_moment_buffer_seconds: round.host.last_moment_buffer_seconds(),
+        random_bytes: &os_random_bytes,
+    }
 }
 
 /// The slot of the fixture batch's DC to `delegate_index`.
@@ -763,6 +777,36 @@ async fn tracking_walks_the_shares_it_holds_before_probing_to_plan_a_dc() {
             .iter()
             .all(|&(_, accepted, _)| accepted == 2));
     }
+}
+
+/// A pass the host already cancelled probes no helper to plan a DC, and
+/// reports itself cancelled rather than finished.
+#[tokio::test]
+async fn a_cancelled_pass_probes_nothing_to_plan_a_dc() {
+    let round = landed_round(DcShareLayout::SingleShare).await;
+    round
+        .db()
+        .conn()
+        .execute("DELETE FROM proxy_dc_shares", [])
+        .unwrap();
+    let probed = round.helpers.probes().len();
+
+    let report = track_pending_shares(
+        round.db(),
+        &tracking_params(
+            &round,
+            &round.host.configured_helper_urls,
+            round.host.now_seconds,
+        ),
+        &HelperClient::new(round.helpers.clone(), HelperHealth::default()),
+        &|| true,
+    )
+    .await
+    .unwrap();
+
+    assert!(report.cancelled);
+    assert_eq!(round.helpers.probes().len(), probed);
+    assert!(round.shares(0).is_empty());
 }
 
 /// Tracking that delivers a share no helper has reached yet sends it to its

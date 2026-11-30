@@ -1134,7 +1134,7 @@ async fn walk_pending_shares(
     // the probe, and its shares are walked in this pass. Best effort, as at
     // landing: the next pass tries again.
     if let (Some(hotkey_seed), false) = (params.round_hotkey_seed, report.cancelled) {
-        let planned = crate::proxy::shares::plan_landed_dcs(
+        let planned = match crate::proxy::shares::plan_landed_dcs(
             db,
             scope,
             &observed_client,
@@ -1149,7 +1149,14 @@ async fn walk_pending_shares(
             cancel,
         )
         .await
-        .unwrap_or_default();
+        {
+            Ok(Some(planned)) => planned,
+            Ok(None) => {
+                report.cancelled = true;
+                Vec::new()
+            }
+            Err(_) => Vec::new(),
+        };
         if !planned.is_empty() {
             let planned_shares: Vec<_> = crate::proxy::shares::tracked_dc_shares(
                 db,
