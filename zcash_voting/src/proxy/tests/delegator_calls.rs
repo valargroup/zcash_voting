@@ -164,8 +164,9 @@ fn the_setup_call_lets_a_fresh_round_preview_and_commit() {
 }
 
 /// The commit writes the kept share's answers in its own transaction. A
-/// refused commit records none of them and leaves earlier answers as they
-/// were, and a commit that lands stores them with the allocation.
+/// refused commit, including one answering a proposal outside the roster,
+/// records none of them and leaves earlier answers as they were, and a
+/// commit that lands stores them with the allocation.
 #[test]
 fn a_commit_records_the_kept_answers_only_with_its_allocation() {
     let db = db_with_bundle_weights(&[100, 50]);
@@ -189,6 +190,15 @@ fn a_commit_records_the_kept_answers_only_with_its_allocation() {
     assert_eq!(
         kind(commit_answering(&[(1, Decision::Choice(1), 2)])),
         ProxyDelegationErrorKind::KeptShareUnanswered
+    );
+    assert_eq!(
+        kind(commit_answering(&[
+            (1, Decision::Choice(1), 2),
+            (2, Decision::Skipped, 2),
+            (3, Decision::Choice(0), 2),
+        ])),
+        ProxyDelegationErrorKind::Other,
+        "proposal 3 is not in the roster"
     );
     assert_eq!(
         db.ballot_intents(ROUND_ID).unwrap(),

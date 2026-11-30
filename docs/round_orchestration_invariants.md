@@ -510,9 +510,10 @@ exactly as before
   without answers
   (`delegating_everything_never_asks_for_a_ballot_or_casts` in
   `vote_work/tests/proxy_remainder.rs`; `a_kept_remainder_still_votes`).
-- **A commit answers the kept share.** `commit_allocation` records the kept
-  share's answers the host passes as ballot intents in its own transaction,
-  then refuses a plan that keeps ballots with `KeptShareUnanswered` unless
+- **A commit answers the kept share.** `commit_allocation` refuses an answer
+  for a proposal outside the roster the host passes, as
+  `set_ballot_intents` does, records the kept share's answers as ballot
+  intents in its own transaction, then refuses a plan that keeps ballots with `KeptShareUnanswered` unless
   every proposal of the roster the host passes has one. So the answers and
   the allocation persist together or not at all, a delegation either takes
   the whole weight or is submitted with the kept share's answers, and the

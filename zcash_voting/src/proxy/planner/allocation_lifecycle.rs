@@ -179,8 +179,9 @@ pub fn preview_allocation(
 /// `plan_uncommitted`. Returns what [`load_allocation`] reads back.
 ///
 /// The same transaction then records `kept_answers` as ballot intents,
-/// validated as [`VotingDb::set_ballot_intents`] validates them, so they
-/// persist only with the allocation. A plan that keeps ballots is refused
+/// validated as [`VotingDb::set_ballot_intents`] validates them and each
+/// refused unless its proposal is in `roster`, so they persist only with
+/// the allocation. A plan that keeps ballots is refused
 /// with [`ProxyDelegationErrorKind::KeptShareUnanswered`] unless every
 /// proposal in `roster`, the round's authenticated proposal ids, then has
 /// an intent (a choice or a skip). So a delegation never leaves the kept
@@ -198,6 +199,14 @@ pub fn commit_allocation<R: RngCore + CryptoRng>(
     rng: &mut R,
 ) -> Result<CommittedAllocation, ProxyDelegationError> {
     validate_ballot_intents(kept_answers)?;
+    if let Some((proposal_id, ..)) = kept_answers
+        .iter()
+        .find(|(proposal_id, ..)| !roster.contains(proposal_id))
+    {
+        return Err(ProxyDelegationError::other(format!(
+            "proposal {proposal_id} is not in the round roster"
+        )));
+    }
     let wallet_id = db.wallet_id();
     let now = now_secs();
     db.write_transaction("commit proxy allocation", |tx| {
