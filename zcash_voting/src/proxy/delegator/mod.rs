@@ -1,5 +1,5 @@
 //! The delegator's client API calls (contracts-v1 §15.1), taking and
-//! returning the [`crate::wire`] types Vizor's bridge exposes to Dart.
+//! returning the flat [`crate::wire`] types §15.1 requires of every wallet.
 //!
 //! In round order: [`availability`] (before [`preview`] and again just before
 //! [`commit`]), [`preview`], then [`commit`].
