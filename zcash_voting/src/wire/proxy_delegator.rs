@@ -1,6 +1,6 @@
 //! Delegator types of the client API (proxy delegation contracts-v1 §15.1),
-//! with the contract's names and shapes. Vizor's bridge exposes them to Dart
-//! unchanged.
+//! with the contract's names. They are flat, as §15.1 requires of every
+//! wallet's client types.
 
 use serde::{Deserialize, Serialize};
 
