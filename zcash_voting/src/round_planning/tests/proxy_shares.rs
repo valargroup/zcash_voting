@@ -138,7 +138,7 @@ fn only_shares_no_helper_reached_are_owed() {
         expected,
         "a confirmed share is tracked no more"
     );
-    assert!(plan.blocking_recovery);
+    assert!(plan.blocking_recovery && plan.has_proxy_work);
 }
 
 /// A handed-off share, planned at once or on the delayed schedule, awaits
@@ -165,6 +165,10 @@ fn a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking() {
             "{at}"
         );
         assert!(!plan.blocking_recovery, "{at}");
+        assert!(
+            !plan.pending_recovery && !plan.has_proxy_work,
+            "only tracking is left: {at}"
+        );
         assert_eq!(plan.primary_action, RoundPlanAction::Idle, "{at}");
         assert!(plan.has_unconfirmed_shares, "{at}");
         let obligations = classify_round(&tracked, &[1]).unwrap().obligations;

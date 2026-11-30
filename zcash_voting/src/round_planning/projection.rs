@@ -186,8 +186,19 @@ pub(crate) fn project(
         )
     });
     // `SubmittedWithoutHash` and `SubmissionRejected` are terminal: they block
-    // the foreground above but are not pending recovery work.
-    let pending_recovery = submission_managed || !steps.is_empty();
+    // the foreground above but are not pending recovery work. A DC share's
+    // reveal is background tracking's alone, so a delegated round whose own
+    // ballot is done is not left in progress until delayed reveals confirm.
+    let pending_recovery = submission_managed
+        || steps.iter().any(|step| {
+            !matches!(
+                step,
+                NextStep::ConfirmShare {
+                    commitment: CommitmentRef::Proxy { .. },
+                    ..
+                }
+            )
+        });
     let needs_draft_setup =
         !blocking_recovery && !all_decided && !obligations.open_proposals.is_empty();
     // Bundle setup is the only thing that can unblock the round, and it is
@@ -375,7 +386,16 @@ pub(crate) fn project(
             .copied()
             .collect(),
         nothing_left_to_vote: obligations.nothing_left_to_vote,
-        has_proxy_work: has_unlanded_proxy_batch,
+        has_proxy_work: has_unlanded_proxy_batch
+            || obligations.obligations.iter().any(|obligation| {
+                matches!(
+                    obligation,
+                    Obligation::Deliver {
+                        commitment: CommitmentRef::Proxy { .. },
+                        ..
+                    }
+                )
+            }),
         has_unlanded_proxy_batch,
         proxy_needs_registration_proof,
     })

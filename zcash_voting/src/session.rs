@@ -754,7 +754,9 @@ pub struct CompletedVoteDisplay {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoundPlan {
     pub round_id: String,
-    /// True iff any recovery step remains (`!next_steps.is_empty()`).
+    /// True iff a submission is lifecycle-managed or any recovery step
+    /// remains other than a DC share's `ConfirmShare`, which background
+    /// tracking owns as it owns a tracked vote share's reveal.
     pub pending_recovery: bool,
     /// Ordered remaining recovery work.
     pub next_steps: Vec<NextStep>,
@@ -874,8 +876,8 @@ pub struct RoundPlan {
     /// `fully_delegated_bundles`. Then `open_proposals` and
     /// `unrostered_intents` are empty and ballot intents are kept but ignored.
     pub nothing_left_to_vote: bool,
-    /// True while the plan owes proxy delegation work: a `ProxyDelegate` or
-    /// `AdvanceProxyBatch` step.
+    /// True while the plan owes proxy delegation work: a `ProxyDelegate`,
+    /// `AdvanceProxyBatch` or DC `SubmitShares` step.
     pub has_proxy_work: bool,
     /// True while a proxy batch the plan proves or submits has not landed,
     /// refused or not. Its bundle casts nothing until it lands, and sending

@@ -335,6 +335,10 @@ them.
   `ProxyDelegate` bundle's delegation is `Prepared` or `PcztBuilt` (a
   `Proved` one reuses its saved proof)
   (`a_proxy_only_round_plans_its_batch_without_a_ballot`).
+  `has_proxy_work` also holds while a DC owes `Deliver`. A DC share's
+  `ConfirmShare` leaves `pending_recovery` false, since background tracking
+  alone finishes it
+  (`a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking`).
 - **The two-way hold.** A pending batch spends its bundle's VAN at full
   authority, so it holds the bundle from every fresh cast and from dispatching
   an undispatched unit: neither `Cast`, `Delegate` nor `ReconcileChain` of a

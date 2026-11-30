@@ -508,7 +508,8 @@ pub struct RoundPlanView {
     /// Every bundle is fully delegated, so no ballot is owed.
     #[serde(default)]
     pub nothing_left_to_vote: bool,
-    /// The plan owes proxy delegation work.
+    /// The plan owes proxy delegation work: proving or submitting a batch,
+    /// or delivering a DC's shares.
     #[serde(default)]
     pub has_proxy_work: bool,
     /// A proxy batch the plan proves or submits has not landed.
