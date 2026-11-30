@@ -836,6 +836,11 @@ pub struct ShareTrackingPassReportView {
     pub unconfirmed_at_entry: Option<u32>,
     #[serde(default)]
     pub confirmed: Vec<ShareKeyView>,
+    /// DC shares the pass recorded as handed off. The last one can clear the
+    /// plan's `has_proxy_work` with nothing confirmed, so a host reloads its
+    /// plan on these as on `confirmed`.
+    #[serde(default)]
+    pub handed_off: Vec<ShareKeyView>,
     #[serde(default)]
     pub resubmitted: Vec<ResubmittedShareView>,
     #[serde(default)]

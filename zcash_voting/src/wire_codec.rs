@@ -1204,6 +1204,11 @@ impl From<crate::share_tracking::ShareTrackingReport> for ShareTrackingPassRepor
                 .into_iter()
                 .map(ShareKeyView::from)
                 .collect(),
+            handed_off: report
+                .handed_off
+                .into_iter()
+                .map(ShareKeyView::from)
+                .collect(),
             resubmitted: report
                 .resubmitted
                 .into_iter()

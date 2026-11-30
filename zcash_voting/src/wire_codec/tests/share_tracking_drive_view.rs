@@ -36,6 +36,7 @@ fn pass_report() -> ShareTrackingReport {
     ShareTrackingReport {
         unconfirmed_at_entry: Some(4),
         confirmed: vec![share(0)],
+        handed_off: vec![ShareKey::proxy(1, 2, 0)],
         resubmitted: vec![resubmitted(1)],
         ambiguous: vec![resubmitted(2)],
         unrecoverable: vec![share(3)],
@@ -123,6 +124,8 @@ fn a_finished_pass_carries_everything_that_pass_did() {
     assert_eq!(view.pass, Some(3));
     let report = view.report.expect("a finished pass carries its report");
     assert_eq!(report.confirmed.len(), 1);
+    assert_eq!(report.handed_off.len(), 1);
+    assert_eq!(report.handed_off[0].dc_slot, Some(2));
     assert_eq!(report.resubmitted.len(), 1);
     assert_eq!(report.resubmitted[0].server_url, "https://helper.example");
     assert_eq!(report.ambiguous.len(), 1);

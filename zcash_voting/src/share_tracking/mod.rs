@@ -447,6 +447,11 @@ pub struct ShareTrackingReport {
     pub unconfirmed_at_entry: Option<u32>,
     /// Shares durably marked confirmed during this pass.
     pub confirmed: Vec<ShareKey>,
+    /// DC shares this pass recorded as handed off: their reachable target
+    /// of configured helpers now holds them. The last one of a round can
+    /// clear `RoundPlan::has_proxy_work` with no reveal confirmed, so a
+    /// host reloads its plan on these too.
+    pub handed_off: Vec<ShareKey>,
     /// Shares that reached a new helper during this pass.
     pub resubmitted: Vec<ResubmittedShare>,
     /// Recovery attempts whose helper acceptance outcome remains unknown.
@@ -767,6 +772,12 @@ pub(crate) trait StoredShare: ShareSchedule {
     /// keep the plan's per-helper spread. A vote share names none.
     fn planned_helpers(&self) -> &[String] {
         &[]
+    }
+    /// Whether a pass records the share's hand-off once its reachable
+    /// target holds it: a DC share not yet handed off. A vote share has no
+    /// hand-off.
+    fn awaits_hand_off(&self) -> bool {
+        false
     }
 }
 
@@ -1300,8 +1311,11 @@ async fn track_share<S: TrackedShare>(
     let mut current_time = params.now_seconds.saturating_add(elapsed_seconds());
     // An acceptance records its own hand-off; this one is for a share the
     // fleet's change placed.
-    if delivery_state.accepted_urls().len() >= target_count {
-        tracked.record_placed(&share)?;
+    let mut awaits_hand_off = share.awaits_hand_off();
+    if awaits_hand_off && delivery_state.accepted_urls().len() >= target_count {
+        tracked.record_placed()?;
+        report.handed_off.push(key);
+        awaits_hand_off = false;
     }
     let mut flags = share_tracking_flags(
         &share,
@@ -1458,6 +1472,10 @@ async fn track_share<S: TrackedShare>(
                 break;
             }
         }
+    }
+    // The acceptance that placed the share recorded its hand-off.
+    if awaits_hand_off && delivery_state.accepted_urls().len() >= target_count {
+        report.handed_off.push(key);
     }
     Ok(!report.cancelled)
 }

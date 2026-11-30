@@ -53,9 +53,10 @@ pub(crate) trait TrackedShare: ShareAttemptJournal {
     fn mark_confirmed(&self) -> Result<bool, VotingError>;
 
     /// Records that the share's reachable target of configured helpers
-    /// holds it, for a share that tracks its hand-off. `share` is the row as
-    /// the pass loaded it. A vote share records nothing.
-    fn record_placed(&self, _share: &Self::Record) -> Result<(), VotingError> {
+    /// holds it, for a share that awaits its hand-off
+    /// ([`StoredShare::awaits_hand_off`](super::StoredShare::awaits_hand_off)).
+    /// A vote share records nothing.
+    fn record_placed(&self) -> Result<(), VotingError> {
         Ok(())
     }
 

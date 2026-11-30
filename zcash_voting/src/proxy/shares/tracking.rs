@@ -57,6 +57,10 @@ impl StoredShare for DcShareRecord {
     fn planned_helpers(&self) -> &[String] {
         &self.target_servers
     }
+
+    fn awaits_hand_off(&self) -> bool {
+        !self.handed_off()
+    }
 }
 
 /// The journal of `params.share`, a share of the DC in `dc_slot` of its
@@ -156,12 +160,8 @@ impl TrackedShare for DcShareJournal<'_> {
         )
     }
 
-    /// Records the hand-off, unless one is recorded (see
-    /// `journal::placed_at_reachable_target`).
-    fn record_placed(&self, share: &DcShareRecord) -> Result<(), VotingError> {
-        if share.handed_off() {
-            return Ok(());
-        }
+    /// Records the hand-off (see `journal::placed_at_reachable_target`).
+    fn record_placed(&self) -> Result<(), VotingError> {
         self.record_hand_off()
     }
 

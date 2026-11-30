@@ -708,9 +708,14 @@ async fn a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking() {
     assert_eq!(round.shares(dc_slot), vec![(0, 0, 3)]);
     assert!(dc_steps(&round.steps()).contains(&(false, dc_slot, 0)));
 
-    track(&round, round.host.now_seconds, true).await;
+    let report = track(&round, round.host.now_seconds, true).await;
 
     assert_eq!(round.shares(dc_slot), vec![(0, 2, 1)]);
+    assert!(report.confirmed.is_empty());
+    assert!(
+        report.handed_off.contains(&ShareKey::proxy(0, dc_slot, 0)),
+        "a host learns to reload its plan"
+    );
     assert_eq!(
         delegations(&round, &ballot_list(&[]), ProxyRoundPhase::Active)[0].2,
         ProxyDelegationStage::HandedOff
@@ -950,11 +955,18 @@ async fn tracking_hands_a_short_share_off_at_its_reachable_target() {
     assert_eq!(stage(), ProxyDelegationStage::Included);
 
     let now = round.host.now_seconds;
-    track_in(&round, &urls[1..2], now, true).await;
+    let left = track_in(&round, &urls[1..2], now, true).await;
     assert_eq!(stage(), ProxyDelegationStage::Included, "the holder left");
+    let short = ShareKey::proxy(0, dc_slot, 0);
+    assert!(!left.handed_off.contains(&short));
 
-    track_in(&round, &urls[..1], now, true).await;
+    let shrunk = track_in(&round, &urls[..1], now, true).await;
     assert_eq!(stage(), ProxyDelegationStage::HandedOff);
+    assert_eq!(
+        shrunk.handed_off,
+        vec![short],
+        "the other DC was handed off"
+    );
 }
 
 #[tokio::test]

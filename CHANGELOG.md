@@ -56,8 +56,9 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   without a plan, on the schedule the round's last-moment buffer sets
   (`ShareTrackingParams::last_moment_buffer_seconds`,
   `ShareTrackingDriver::with_last_moment_buffer_seconds`), tops shares up,
-  hands them off, confirms their reveals and resends them. `RoundPlan` gains
-  `proxy_batches`, `fully_delegated_bundles`, `nothing_left_to_vote`,
+  hands them off, confirms their reveals and resends them. A pass lists the
+  hand-offs it records in `ShareTrackingReport::handed_off`. `RoundPlan`
+  gains `proxy_batches`, `fully_delegated_bundles`, `nothing_left_to_vote`,
   `has_proxy_work`, `has_unlanded_proxy_batch`,
   `proxy_needs_registration_proof` and `immediate_dc_shares`; in a round the
   delegates took whole, `immediate_share_key` and

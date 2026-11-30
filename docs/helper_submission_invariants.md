@@ -2491,7 +2491,12 @@ cannot derive is left to its delivery step to report, as a resend's is
 `a_cancelled_pass_probes_nothing_to_plan_a_dc`,
 `a_pass_that_cannot_store_a_dc_s_plan_fails`). Three
 rules are the DC's own. A pass records a DC share's hand-off once its reachable
-target holds it, as delivery does. It tries a DC share's planned helpers
+target holds it, as delivery does, and lists it in
+`ShareTrackingReport::handed_off`: the last one can clear the plan's
+`has_proxy_work` with no reveal confirmed, so a host reloads its plan on
+it as on a confirmation
+(`a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking`,
+`tracking_hands_a_short_share_off_at_its_reachable_target`). It tries a DC share's planned helpers
 before the rest of the fleet, as delivery does, so a share it delivers
 keeps the plan's per-helper spread
 (`tracking_delivers_an_untouched_share_to_its_planned_helpers`). And a
