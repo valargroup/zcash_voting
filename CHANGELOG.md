@@ -65,9 +65,9 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   its rejections are classified on (codespace, code). A host's
   `ChainTransport` must forward the header. Delegations and votes are sent
   and read as before.
-- The chain client reads the height from `/shielded-vote/v1/height`, falling
-  back to the validator-set route, whose `block_height` names the next block,
-  so the client takes one less.
+- Proxy batch signing and its code 2 recovery read the chain height from
+  `/shielded-vote/v1/height`, falling back to the validator-set route, whose
+  `block_height` names the next block, so the client takes one less.
 - The round's immediate share now goes to the highest bundle that still
   votes, so a host no longer waits for a share that never exists.
 - Builds against voting-circuits and voting-crypto-deps from one git

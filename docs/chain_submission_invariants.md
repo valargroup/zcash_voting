@@ -954,9 +954,10 @@ different snapshot.
 **Required replica height.** A no-match that only authorizes a same-generation retry counts from any
 replica, since the chain refuses a duplicate. A no-match read as absence
 counts only from a replica whose snapshot reaches the pass's required height,
-read as Chain height below describes: for code 2, the highest latest height
-any endpoint reports as the pass starts, which holds whatever spent the
-nullifiers. A no-match below it is treated as unfinished and the next replica
+read as Chain height below describes: for a proxy batch's code 2, the highest
+latest height any endpoint reports as the pass starts, which holds whatever
+spent the nullifiers. A delegation's or vote's code 2 pass counts from any
+replica. A no-match below it is treated as unfinished and the next replica
 is scanned; a match or a split-off leaf counts from any replica. When no
 replica that completed reaches the height the pass ends lagging, preferred
 over any replica's failure: the row is left `Recovering` with a
@@ -965,7 +966,6 @@ pending, never terminal
 (`no_replica_at_the_required_height_ends_the_pass_lagging`,
 `a_match_counts_from_a_replica_below_the_required_height`,
 `the_highest_reported_height_is_read_from_every_endpoint_first`,
-`nullifier_spent_pass_on_a_lagging_replica_keeps_the_vote_recovering`,
 `a_spent_nullifier_pass_on_lagging_replicas_leaves_the_batch_pending`).
 
 A no-match authorization requires successful traversal of the entire selected

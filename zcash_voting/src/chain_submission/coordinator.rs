@@ -1230,16 +1230,18 @@ where
     /// Code 2 proves this generation's nullifiers are spent, so an earlier
     /// dispatch landed. Under exact-tree advancement one tree pass runs first:
     /// a match confirms the generation with its positions; a completed valid
-    /// no-match, on a replica at or above the highest height any endpoint
-    /// reports, discards its retry authorization, which must never dispatch
+    /// no-match discards its retry authorization, which must never dispatch
     /// again, and ends the generation as `SubmittedWithoutHash`. A scan that
-    /// cannot complete, or on which no replica reaches that height, leaves the
-    /// row `Recovering` with its dispatch evidence so a later pass converges.
-    /// Status-only advancement has no scan and ends the generation at once.
+    /// cannot complete leaves the row `Recovering` with its dispatch evidence
+    /// so a later pass converges. Status-only advancement has no scan and ends
+    /// the generation at once.
     ///
-    /// A 0x09 proxy batch settles here too, always under exact tree. Its
-    /// no-match leaves the row `Recovering` and pending, so a later step sends
-    /// the batch again, and its registration found alone splits it off.
+    /// A 0x09 proxy batch settles here too, always under exact tree. Only its
+    /// no-match must come from a replica at or above the highest height any
+    /// endpoint reports, and a scan on which no replica reaches it is
+    /// lagging. Its no-match leaves the row `Recovering` and pending, so a
+    /// later step sends the batch again, and its registration found alone
+    /// splits it off.
     #[allow(
         clippy::too_many_arguments,
         reason = "the code-2 settlement keeps each captured authority explicit"
@@ -1268,15 +1270,13 @@ where
         if recovery == ChainRecoveryMode::StatusOnly {
             return end_hashless();
         }
+        let required = if derived.is_proxy_batch() {
+            RequiredReplicaHeight::HighestReported
+        } else {
+            RequiredReplicaHeight::Any
+        };
         match self
-            .scan_tree(
-                derived,
-                None,
-                RequiredReplicaHeight::HighestReported,
-                operation,
-                lease,
-                control,
-            )
+            .scan_tree(derived, None, required, operation, lease, control)
             .await?
         {
             RecoveryScan::Match {
