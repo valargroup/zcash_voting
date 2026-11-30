@@ -269,23 +269,28 @@ pub(crate) fn project(
     work_summary.needs_delegation_signing =
         !work_summary.delegation_bundles_needing_signing.is_empty();
 
-    let has_unlanded_proxy_batch = obligations.obligations.iter().any(|obligation| {
-        matches!(
-            obligation,
-            Obligation::ProxyDelegate { .. } | Obligation::AdvanceProxyBatch { .. }
-        )
-    });
+    // Only a round with proxy batches owes proxy work, so a direct vote's
+    // plan walks its obligations for none of these flags.
+    let has_proxy_batches = !snapshot.proxy_batches.is_empty();
+    let has_unlanded_proxy_batch = has_proxy_batches
+        && obligations.obligations.iter().any(|obligation| {
+            matches!(
+                obligation,
+                Obligation::ProxyDelegate { .. } | Obligation::AdvanceProxyBatch { .. }
+            )
+        });
     // A `Proved` registration's saved proof is reused, so only these prove.
-    let proxy_needs_registration_proof = obligations.obligations.iter().any(|obligation| {
-        matches!(obligation, Obligation::ProxyDelegate { bundle_index }
-        if matches!(
-            delegation.get(bundle_index),
-            Some(DelegationPhase::Prepared | DelegationPhase::PcztBuilt)
-        ))
-    });
+    let proxy_needs_registration_proof = has_proxy_batches
+        && obligations.obligations.iter().any(|obligation| {
+            matches!(obligation, Obligation::ProxyDelegate { bundle_index }
+            if matches!(
+                delegation.get(bundle_index),
+                Some(DelegationPhase::Prepared | DelegationPhase::PcztBuilt)
+            ))
+        });
     // A bundle with a batch signs nothing of its own: the batch's
     // registration is its delegation.
-    let kept_bundles_signing_first_cast = if snapshot.proxy_batches.is_empty() {
+    let kept_bundles_signing_first_cast = if !has_proxy_batches {
         Vec::new()
     } else {
         delegation
