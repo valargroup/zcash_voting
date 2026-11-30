@@ -1,7 +1,7 @@
-//! DC shares: only a landed batch's DCs owe shares, each owes every share it
-//! has not handed off until the vote ends, and a handed-off share awaits its
-//! reveal as background work, as an accepted vote share does. No DC share is
-//! the round's immediate share.
+//! DC shares: only a landed batch's DCs owe shares, each owes delivery of
+//! every share no helper has reached, and every other unconfirmed share
+//! awaits its reveal as background work, as a cast vote's does. No DC share
+//! is the round's immediate share.
 
 use super::fixtures::*;
 use crate::phases::DelegationPhase;
@@ -103,10 +103,14 @@ fn dc_shares_are_owed_only_once_their_batch_landed() {
     }
 }
 
+/// As for a cast vote's shares, a share no helper has reached is owed
+/// delivery, and background tracking owns every other unconfirmed share,
+/// short or not, until its reveal is confirmed.
 #[test]
-fn only_shares_not_handed_off_are_owed() {
+fn only_shares_no_helper_reached_are_owed() {
     let mut shares: Vec<_> = (0..16).map(|index| share(index, 2, 500)).collect();
     shares[4] = share(4, 1, 500);
+    shares[6] = share(6, 0, 500);
     shares[9] = DcShareRecord {
         confirmed: true,
         ..share(9, 0, 500)
@@ -114,12 +118,6 @@ fn only_shares_not_handed_off_are_owed() {
     shares[11] = DcShareRecord {
         ambiguous_urls: vec!["https://helper-7.example".to_string()],
         ..share(11, 0, 500)
-    };
-    // Two acceptances no pass recorded as a hand-off: those helpers may have
-    // left the fleet since, so they hand nothing off.
-    shares[13] = DcShareRecord {
-        handed_off_to_reachable_target: false,
-        ..share(13, 2, 500)
     };
     let snapshot = snapshot()
         .bundle(0, DelegationPhase::Confirmed)
@@ -129,16 +127,16 @@ fn only_shares_not_handed_off_are_owed() {
 
     let plan = plan_from_snapshot(&snapshot, &[1]).unwrap();
 
-    let mut expected = vec![
-        ("submit", 0, 2, 4),
-        ("submit", 0, 2, 11),
-        ("submit", 0, 2, 13),
-    ];
-    expected.extend([0, 1, 2, 3, 5, 6, 7, 8, 10, 12, 14, 15].map(|share| ("confirm", 0, 2, share)));
+    let mut expected = vec![("submit", 0, 2, 6)];
+    expected.extend(
+        (0..16)
+            .filter(|share| ![6, 9].contains(share))
+            .map(|share| ("confirm", 0, 2, share)),
+    );
     assert_eq!(
         dc_steps(&plan.next_steps),
         expected,
-        "a confirmed share is handed off whatever its helpers say, and tracked no more"
+        "a confirmed share is tracked no more"
     );
     assert!(plan.blocking_recovery);
 }

@@ -339,8 +339,9 @@ impl<T: ChainTransport> RoundExecutor<T> {
                 // (an ambiguous attempt, or one still in flight) is polled:
                 // redelivery excludes those helpers, so only tracking can
                 // classify them and make progress. Delivery also waits while
-                // the vote's own chain work is pending. A DC's share is
-                // planned here only once handed off, so it is always polled.
+                // the vote's own chain work is pending. A DC share no helper
+                // has reached is owed `SubmitShares` instead, so one planned
+                // here is always polled.
                 if let CommitmentRef::Vote { proposal_id } = commitment {
                     let chain_pending = classified.obligations.obligations.iter().any(
                         |candidate| match candidate {

@@ -1,27 +1,31 @@
-//! One delivery pass over a landed DC's shares: derive them, plan them once,
-//! then fan every share that is not handed off out to its helpers.
+//! A landed DC's share plan and its initial delivery: derive the shares,
+//! plan them once, then fan every share no helper has reached out to its
+//! helpers. Background tracking owns the rest (module `tracking`).
 
 use futures_util::future::join_all;
 
 use super::{
-    journal::{load_dc_shares, record_dc_share_hand_offs, DcShareJournal},
-    payloads::{derive_dc_share_payloads, load_landed_dc, LandedDc},
+    journal::{landed_dc_shares_on, load_dc_shares, record_dc_share_hand_offs, DcShareJournal},
+    payloads::{derive_dc_share_payloads, load_landed_dc, DcSharePayloads, LandedDc},
     plan::{check_nullifiers, prepare_dc_share_plan, stored_plan},
-    DcDeliveryProgress, DcShareRecord, LandedDcShares,
+    DcShareRecord,
 };
 use crate::{
-    helper::{client::HelperClient, url::canonical_helper_url_list},
-    share::{ShareDeliveryAttemptOutcome, ShareOperationScope},
+    helper::{
+        client::{HelperClient, HelperFleetPreflight},
+        url::canonical_helper_url_list,
+    },
+    share::ShareOperationScope,
     share_policy::effective_share_submission_target_count,
     share_tracking::{
-        dispatch_share_to_canonical_helpers, lock_share_operation_or_cancel, ConfiguredHelperFleet,
-        ShareAttemptJournal, ShareFanOut,
+        dispatch_share_to_canonical_helpers, ConfiguredHelperFleet, DeliveryProgress, ShareFanOut,
+        ShareSubmissionReport,
     },
     storage::VotingDb,
     types::{SharePayload, VotingError},
 };
 
-/// What one delivery pass over a landed DC needs.
+/// What planning or delivering a landed DC needs.
 #[derive(Clone, Copy)]
 pub(crate) struct DcDeliveryRequest<'a> {
     pub(crate) round_id: &'a str,
@@ -43,25 +47,55 @@ pub(crate) struct DcDeliveryRequest<'a> {
 /// What one delivery pass left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DcDeliveryPass {
-    /// How far the DC's delivery has come.
-    pub(crate) progress: DcDeliveryProgress,
-    /// A short share has a configured helper whose acceptance a later pass
-    /// reconciles.
-    pub(crate) outcome_unknown: bool,
+    /// What the pass's POSTs placed, read as a vote's delivery is.
+    pub(crate) delivery: DeliveryProgress,
     /// The host's cancellation stopped the pass.
     pub(crate) cancelled: bool,
+}
+
+/// Plans every landed DC of `request.bundle_index` that has no plan yet
+/// ([`planned_dc`]), probing the fleet once for them all. Run as the batch
+/// lands, so background tracking owns the shares from then on;
+/// `request.dc_slot` is ignored.
+pub(crate) async fn plan_landed_dcs(
+    db: &VotingDb,
+    client: &HelperClient,
+    request: DcDeliveryRequest<'_>,
+    cancel: &(dyn Fn() -> bool + Send + Sync),
+) -> Result<(), VotingError> {
+    let scope = ShareOperationScope::capture(db);
+    let configured = ConfiguredHelperFleet::new(request.configured_server_urls)?;
+    let unplanned: Vec<u8> = db
+        .read_transaction("load landed proxy DCs", |tx| {
+            landed_dc_shares_on(tx, scope.wallet_id(), request.round_id)
+        })?
+        .into_values()
+        .filter(|dc| dc.bundle_index == request.bundle_index && dc.shares.is_none())
+        .map(|dc| dc.dc_slot)
+        .collect();
+    let mut fleet = None;
+    for dc_slot in unplanned {
+        let request = DcDeliveryRequest { dc_slot, ..request };
+        if planned_dc(db, &scope, client, request, &configured, &mut fleet, cancel)
+            .await?
+            .is_none()
+        {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Runs one delivery pass over the landed DC in `request.bundle_index`'s
 /// slot `request.dc_slot`.
 ///
-/// Derives the payloads from the hotkey, plans the DC on its first pass
-/// after probing the fleet, then delivers every share not handed off
-/// ([`deliver_share`]) and records the hand-offs ([`record_hand_offs`]).
-/// Shares are
-/// delivered concurrently, and the first error is returned once all have
-/// finished, so the others' effects are kept. Cancellation stops new POSTs;
-/// one in flight keeps its outcome.
+/// Plans the DC if it has no plan yet ([`planned_dc`]), then delivers every
+/// share no helper has reached ([`deliver_share`]) and records the
+/// hand-offs ([`record_hand_offs`]). A share with an acceptance or an
+/// unknown outcome is background tracking's, as an accepted vote share is.
+/// Shares are delivered concurrently, and the first error is returned once
+/// all have finished, so the others' effects are kept. Cancellation stops
+/// new POSTs; one in flight keeps its outcome.
 pub(crate) async fn deliver_dc_shares(
     db: &VotingDb,
     client: &HelperClient,
@@ -70,6 +104,56 @@ pub(crate) async fn deliver_dc_shares(
 ) -> Result<DcDeliveryPass, VotingError> {
     let scope = ShareOperationScope::capture(db);
     let configured = ConfiguredHelperFleet::new(request.configured_server_urls)?;
+    let Some((dc, stored, derived)) =
+        planned_dc(db, &scope, client, request, &configured, &mut None, cancel).await?
+    else {
+        return Ok(DcDeliveryPass {
+            delivery: DeliveryProgress::Incomplete,
+            cancelled: true,
+        });
+    };
+    let deliveries = stored
+        .iter()
+        .zip(&derived.payloads)
+        .filter(|(share, _)| !share.confirmed && !share.reached())
+        .map(|(share, payload)| {
+            deliver_share(
+                db,
+                &scope,
+                client,
+                request.round_id,
+                &dc,
+                share,
+                payload,
+                &configured,
+                request.now_seconds,
+                cancel,
+            )
+        });
+    let reports = join_all(deliveries)
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+    record_hand_offs(db, &scope, request, &dc, &configured)?;
+    Ok(DcDeliveryPass {
+        delivery: pass_delivery(&reports),
+        cancelled: cancel(),
+    })
+}
+
+/// The DC with its stored plan and its shares derived from the hotkey,
+/// planning it against a probe of the `configured` fleet when it has no
+/// plan yet. `fleet` keeps one probe across calls. `None` when the host
+/// cancelled during the probe, with nothing planned.
+async fn planned_dc(
+    db: &VotingDb,
+    scope: &ShareOperationScope,
+    client: &HelperClient,
+    request: DcDeliveryRequest<'_>,
+    configured: &ConfiguredHelperFleet,
+    fleet: &mut Option<HelperFleetPreflight>,
+    cancel: &(dyn Fn() -> bool + Send + Sync),
+) -> Result<Option<(LandedDc, Vec<DcShareRecord>, DcSharePayloads)>, VotingError> {
     let dc = db.read_transaction("load landed proxy DC", |tx| {
         load_landed_dc(
             tx,
@@ -86,19 +170,21 @@ pub(crate) async fn deliver_dc_shares(
     let stored = match stored {
         Some(stored) => stored,
         None => {
-            let fleet = client.preflight_fleet(configured.urls()).await?;
+            if fleet.is_none() {
+                *fleet = Some(client.preflight_fleet(configured.urls()).await?);
+            }
             // The probe may have waited on unreachable helpers; plan nothing
             // for a step the host has since left.
             if cancel() {
-                return current_pass(db, &scope, request, &dc, &configured, true);
+                return Ok(None);
             }
             prepare_dc_share_plan(
                 db,
-                &scope,
+                scope,
                 request.round_id,
                 &dc,
                 &derived.nullifiers,
-                &fleet,
+                fleet.as_ref().expect("the fleet was just probed"),
                 request.now_seconds,
                 request.vote_end_time_seconds.unwrap_or(request.now_seconds),
                 request.last_moment_buffer_seconds,
@@ -106,35 +192,28 @@ pub(crate) async fn deliver_dc_shares(
         }
     };
     check_nullifiers(&stored, &dc, &derived.nullifiers)?;
+    Ok(Some((dc, stored, derived)))
+}
 
-    let deliveries = stored
+/// What this pass's POSTs placed, by the rule a vote's delivery follows
+/// (`share_tracking::delivery_progress`): incomplete while a share reached
+/// no helper, awaiting ambiguous helpers while one only may have, otherwise
+/// complete.
+fn pass_delivery(reports: &[ShareSubmissionReport]) -> DeliveryProgress {
+    if reports
         .iter()
-        .zip(&derived.payloads)
-        .filter(|(share, _)| !share.handed_off())
-        .map(|(share, payload)| {
-            deliver_share(
-                db,
-                &scope,
-                client,
-                request.round_id,
-                &dc,
-                share,
-                payload,
-                &configured,
-                request.now_seconds,
-                cancel,
-            )
-        });
-    for delivered in join_all(deliveries).await {
-        delivered?;
+        .any(|report| report.accepted_urls.is_empty() && report.ambiguous_urls.is_empty())
+    {
+        DeliveryProgress::Incomplete
+    } else if reports.iter().any(|report| report.accepted_urls.is_empty()) {
+        DeliveryProgress::AwaitingAmbiguousHelpers
+    } else {
+        DeliveryProgress::Complete
     }
-    record_hand_offs(db, &scope, request, &dc, &configured)?;
-    current_pass(db, &scope, request, &dc, &configured, cancel())
 }
 
 /// Fans `share` of `dc`, with its `payload`, out to the `configured`
-/// helpers, its planned helpers first, then reconciles it when it still
-/// falls short.
+/// helpers, its planned helpers first.
 #[allow(clippy::too_many_arguments)]
 async fn deliver_share(
     db: &VotingDb,
@@ -147,7 +226,7 @@ async fn deliver_share(
     configured: &ConfiguredHelperFleet,
     now_seconds: u64,
     cancel: &(dyn Fn() -> bool + Send + Sync),
-) -> Result<(), VotingError> {
+) -> Result<ShareSubmissionReport, VotingError> {
     let share_wire_json = payload.to_wire_json(Some(dc.tree_position), share.submit_at)?;
     let planned: Vec<String> = canonical_helper_url_list(&share.target_servers)?
         .into_iter()
@@ -159,8 +238,6 @@ async fn deliver_share(
         .filter(|url| !planned.contains(url))
         .cloned()
         .collect();
-    let target_count =
-        effective_share_submission_target_count(share.target_count, configured.len());
     let journal = DcShareJournal {
         db,
         scope,
@@ -170,119 +247,33 @@ async fn deliver_share(
         share_index: share.share_index,
         nullifier: share.nullifier,
     };
-    let report = dispatch_share_to_canonical_helpers(
+    dispatch_share_to_canonical_helpers(
         &journal,
         scope,
         client,
         ShareFanOut {
             round_id,
             share_wire_json: &share_wire_json,
-            target_count,
+            target_count: effective_share_submission_target_count(
+                share.target_count,
+                configured.len(),
+            ),
             now_seconds,
             planned: &planned,
             fallback: &fallback,
         },
         cancel,
     )
-    .await?;
-    if report.accepted_urls.len() >= target_count || cancel() {
-        return Ok(());
-    }
-    reconcile_share(
-        &journal,
-        scope,
-        client,
-        round_id,
-        &share_wire_json,
-        target_count,
-        share,
-        configured,
-        now_seconds,
-        cancel,
-    )
     .await
-}
-
-/// Re-posts one share, duplicate-safe and once each, to the configured
-/// helpers whose attempt had an unknown outcome when the pass began
-/// (`earlier`, the share as the pass began), interrupted ones first, until
-/// `target_count`, the share's effective target under the configured fleet,
-/// configured helpers hold it.
-///
-/// An interrupted helper that does not accept becomes explicitly ambiguous.
-/// An ambiguous one is unchanged, since a failed re-post says nothing about
-/// the original. The share is read again before every POST, so a confirmed
-/// or replaced share is not posted again.
-#[allow(clippy::too_many_arguments)]
-async fn reconcile_share(
-    journal: &DcShareJournal<'_>,
-    scope: &ShareOperationScope,
-    client: &HelperClient,
-    round_id: &str,
-    share_wire_json: &str,
-    target_count: usize,
-    earlier: &DcShareRecord,
-    configured: &ConfiguredHelperFleet,
-    now_seconds: u64,
-    cancel: &(dyn Fn() -> bool + Send + Sync),
-) -> Result<(), VotingError> {
-    let interrupted = configured.filter(&earlier.attempting_urls);
-    let ambiguous = configured.filter(&earlier.ambiguous_urls);
-    if interrupted.is_empty() && ambiguous.is_empty() {
-        return Ok(());
-    }
-    let Some(_operation_guard) = lock_share_operation_or_cancel(
-        scope,
-        round_id,
-        journal.share(),
-        cancel,
-        &client.observation_scope(),
-    )
-    .await?
-    else {
-        return Ok(());
-    };
-    let stale = || VotingError::InvalidInput {
-        message: format!(
-            "a DC share changed while helper delivery was in flight for round={round_id}, \
-             bundle={}, dc_slot={}, share={}",
-            journal.bundle_index, journal.dc_slot, journal.share_index
-        ),
-    };
-    for server_url in interrupted.iter().chain(&ambiguous) {
-        if cancel() {
-            break;
-        }
-        let Some(current) = journal.record()? else {
-            return Err(stale());
-        };
-        if current.confirmed || configured.filter(&current.sent_to_urls).len() >= target_count {
-            break;
-        }
-        if current.sent_to_urls.contains(server_url) {
-            continue;
-        }
-        let outcome = match client
-            .resubmit_share(server_url, share_wire_json, now_seconds, cancel)
-            .await
-        {
-            Ok(_) => ShareDeliveryAttemptOutcome::Accepted,
-            Err(_) if interrupted.contains(server_url) => ShareDeliveryAttemptOutcome::Ambiguous,
-            Err(_) => continue,
-        };
-        if !journal.resolve_attempt(server_url, outcome, false)? {
-            return Err(stale());
-        }
-    }
-    Ok(())
 }
 
 /// Records each share of `dc` not yet handed off as handed off once its
 /// reachable target of configured helpers holds it:
 /// `effective_share_submission_target_count` of its stored target and the
-/// fleet's size. This is the only hand-off short of a confirmed reveal, so a
-/// share on its full target is recorded too, since round planning holds no
-/// fleet to judge it by. Helpers removed from the fleet do not count.
+/// fleet's size. Short of a confirmed reveal this and background tracking
+/// are the only hand-offs, so a share on its full target is recorded too,
+/// since round planning holds no fleet to judge it by. Helpers removed from
+/// the fleet do not count.
 fn record_hand_offs(
     db: &VotingDb,
     scope: &ShareOperationScope,
@@ -327,42 +318,4 @@ fn record_hand_offs(
         &hand_offs,
         request.now_seconds,
     )
-}
-
-/// The DC's delivery as durable state now describes it, plus whether the
-/// pass ended `cancelled`.
-fn current_pass(
-    db: &VotingDb,
-    scope: &ShareOperationScope,
-    request: DcDeliveryRequest<'_>,
-    dc: &LandedDc,
-    configured: &ConfiguredHelperFleet,
-    cancelled: bool,
-) -> Result<DcDeliveryPass, VotingError> {
-    let shares = db.read_transaction("load DC shares", |tx| {
-        load_dc_shares(
-            tx,
-            request.round_id,
-            scope.wallet_id(),
-            dc.bundle_index,
-            dc.dc_slot,
-        )
-    })?;
-    let outcome_unknown = shares
-        .iter()
-        .flatten()
-        .filter(|share| !share.handed_off())
-        .any(|share| share.outcome_unknown(configured));
-    let landed = LandedDcShares {
-        bundle_index: dc.bundle_index,
-        dc_slot: dc.dc_slot,
-        layout: dc.layout,
-        tree_position: dc.tree_position,
-        shares,
-    };
-    Ok(DcDeliveryPass {
-        progress: landed.progress(),
-        outcome_unknown,
-        cancelled,
-    })
 }

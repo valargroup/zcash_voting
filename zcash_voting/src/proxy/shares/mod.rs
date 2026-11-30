@@ -1,12 +1,14 @@
 //! Delivering a landed DC's shares to the helpers.
 //!
 //! A DC is a vote commitment for proposal 0, so its shares travel as vote
-//! shares with `proposal_id = 0` and `vote_decision = d`. Once its batch
-//! lands, a DC is planned once (`plan`), its shares are derived again from
-//! the round hotkey on every pass (`payloads`), fanned out and journaled as a
-//! vote share's are (`delivery`, `journal`). Once handed off, a share is
-//! tracked in the background as a vote share is (`tracking`), which
-//! confirms its reveal and resends it when no helper reveals it.
+//! shares with `proposal_id = 0` and `vote_decision = d`. A DC is planned
+//! once, as its batch lands (`plan`), its shares are derived again from the
+//! round hotkey on every pass (`payloads`), and the round's delivery step
+//! fans them out and journals them as a vote's own delivery does
+//! (`delivery`, `journal`). From landing on, background tracking owns the
+//! shares as it owns a cast vote's (`tracking`): it tops up a short share,
+//! records the hand-off, confirms the reveal and resends a share no helper
+//! reveals.
 //!
 //! The planning, secrets, delivery, hand-off and completion rules
 //! are specified in `docs/helper_submission_invariants.md`, "Delegation
@@ -20,9 +22,9 @@ mod tracking;
 
 use zcash_vote_delegate::DcShareLayout;
 
-use crate::{share_policy::VOTE_COMMITMENT_SHARE_COUNT, share_tracking::ConfiguredHelperFleet};
+use crate::share_policy::VOTE_COMMITMENT_SHARE_COUNT;
 
-pub(crate) use delivery::{deliver_dc_shares, DcDeliveryRequest};
+pub(crate) use delivery::{deliver_dc_shares, plan_landed_dcs, DcDeliveryRequest};
 pub(crate) use journal::landed_dc_shares_on;
 #[cfg(test)]
 pub(crate) use payloads::{derive_dc_share_payloads, load_landed_dc};
@@ -51,8 +53,8 @@ pub(crate) struct DcShareRecord {
     pub(crate) attempting_urls: Vec<String>,
     /// The configured helper quorum observed the share's reveal.
     pub(crate) confirmed: bool,
-    /// A delivery pass found the share held by its reachable target of
-    /// configured helpers (see `delivery::record_hand_offs`).
+    /// A delivery or tracking pass found the share held by its reachable
+    /// target of configured helpers (see `delivery::record_hand_offs`).
     pub(crate) handed_off_to_reachable_target: bool,
     /// When the share was planned.
     pub(crate) created_at: u64,
@@ -66,14 +68,13 @@ impl DcShareRecord {
         self.confirmed || self.handed_off_to_reachable_target
     }
 
-    /// Whether some helper of `configured` may hold the share without a
-    /// definite answer, so a later pass re-posts it. A helper that left the
-    /// fleet is never posted to again, so its unknown outcome doesn't count.
-    pub(crate) fn outcome_unknown(&self, configured: &ConfiguredHelperFleet) -> bool {
-        self.ambiguous_urls
-            .iter()
-            .chain(&self.attempting_urls)
-            .any(|url| configured.contains(url))
+    /// Whether some helper accepted the share or may hold it, as stored. A
+    /// share none has reached is owed initial delivery, as a vote share is,
+    /// and background tracking owns any other until its reveal is confirmed.
+    pub(crate) fn reached(&self) -> bool {
+        !self.sent_to_urls.is_empty()
+            || !self.ambiguous_urls.is_empty()
+            || !self.attempting_urls.is_empty()
     }
 }
 
@@ -129,12 +130,13 @@ impl LandedDcShares {
         }
     }
 
-    /// The shares background tracking owns: handed off, not yet confirmed.
+    /// The shares background tracking owns: every planned share not yet
+    /// confirmed.
     pub(crate) fn tracked_shares(&self) -> impl Iterator<Item = &DcShareRecord> {
         self.shares
             .iter()
             .flatten()
-            .filter(|share| share.handed_off() && !share.confirmed)
+            .filter(|share| !share.confirmed)
     }
 }
 

@@ -550,29 +550,27 @@ exactly as before
   `a_dispatched_vote_is_reconciled_before_its_ballot_is_terminal`).
 - **DC shares.** Only a `Landed` batch's DCs owe shares, whatever the ballot
   says; a DC of a batch that is planned, proved or on the wire owes none
-  (`dc_shares_are_owed_only_once_their_batch_landed`). A landed DC owes `Deliver`,
-  with `CommitmentRef::Proxy { dc_slot }` and its own tree position, for every
-  share its layout delivers until it is planned, and then for every planned
-  share not yet handed off (`a_landed_dc_owes_every_share_its_layout_delivers`,
-  `only_shares_not_handed_off_are_owed`). The step is refused with
-  `VoteEnded` once the host clock reaches the authenticated vote end, as
-  `Cast` is (`a_dc_delivery_step_at_the_vote_end_is_refused`). Every handed-off,
-  unconfirmed share owes `Confirm` with an acceptance, as an accepted vote
-  share does, so background tracking owns it
-  (`a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking`). The
-  executor delivers the whole DC for any of its `SubmitShares` steps, with the
-  shares derived from the bound hotkey: it advances once every share is
-  handed off, at its reachable target; a helper's refusal only sends the
-  share to the other helpers. It is `Pending` while a short share has a
-  configured helper whose acceptance a later pass reconciles (a lost answer
-  or a 5xx such as `leaf_not_found`); a helper that left the fleet is never
-  posted to again, so it doesn't count. It otherwise fails
-  `HelperDeliveryIncomplete`
-  (`a_refusing_helper_is_replaced_and_the_share_handed_off`,
-  `a_share_short_of_its_target_is_owed_again_until_handed_off`,
-  `a_refused_re_post_keeps_the_earlier_unknown_outcome`,
-  `a_dc_not_yet_in_the_helpers_trees_is_retried_later`,
-  `an_unknown_outcome_at_a_removed_helper_does_not_hide_a_short_share`).
+  (`dc_shares_are_owed_only_once_their_batch_landed`). A landed DC owes
+  `Deliver`, with `CommitmentRef::Proxy { dc_slot }` and its own tree
+  position, for every share its layout delivers until it is planned, and
+  then, as a cast vote's shares do, for every share no helper has reached
+  (`a_landed_dc_owes_every_share_its_layout_delivers`,
+  `only_shares_no_helper_reached_are_owed`). Every other unconfirmed share
+  owes `Confirm`, accepted or with an unknown outcome as its helper lists
+  say, so background tracking owns it from the batch's landing on
+  (`a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking`).
+  The step is refused with `VoteEnded` once the host clock reaches the
+  authenticated vote end, as `Cast` is
+  (`a_dc_delivery_step_at_the_vote_end_is_refused`). The executor delivers
+  the DC's unreached shares for any of its `SubmitShares` steps, with the
+  shares derived from the bound hotkey, and reads the pass as a vote's
+  delivery: it advances once each share it posted has a definite
+  acceptance, is `Pending` while one only may have reached a helper (a lost
+  answer or a 5xx such as `leaf_not_found`), and otherwise fails
+  `HelperDeliveryIncomplete`; a helper's refusal only sends the share to the
+  other helpers (`a_refusing_helper_is_replaced_and_the_share_handed_off`,
+  `a_share_no_helper_took_is_owed_again`,
+  `a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking`).
   `docs/helper_submission_invariants.md` ("Delegation commitment shares") owns
   the planner, payload and hand-off rules.
 

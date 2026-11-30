@@ -4,7 +4,10 @@
 
 use super::{
     delivered_share_indexes,
-    journal::{landed_dc_shares_on, load_dc_share, mark_dc_share_confirmed, DcShareJournal},
+    journal::{
+        landed_dc_shares_on, load_dc_share, mark_dc_share_confirmed, record_dc_share_hand_offs,
+        DcShareJournal,
+    },
     payloads::{derive_dc_share_payloads, load_landed_dc},
     DcShareRecord,
 };
@@ -97,9 +100,9 @@ pub(crate) fn stored_dc_share<'a>(
     })
 }
 
-/// The handed-off, unconfirmed shares of `round_id`'s landed DCs, each with
-/// its journal: the DC shares background tracking owns. A share not yet
-/// handed off is owed to foreground delivery instead.
+/// The unconfirmed shares of `round_id`'s planned, landed DCs, each with its
+/// journal: the DC shares background tracking owns, as it owns a cast
+/// vote's.
 pub(crate) fn tracked_dc_shares<'a>(
     db: &'a VotingDb,
     scope: &'a ShareOperationScope,
@@ -143,6 +146,31 @@ impl TrackedShare for DcShareJournal<'_> {
             self.dc_slot,
             &self.nullifier,
         )
+    }
+
+    /// Records the hand-off a delivery pass would (see
+    /// `delivery::record_hand_offs`), unless one is recorded.
+    fn record_placed(&self, share: &DcShareRecord, now_seconds: u64) -> Result<(), VotingError> {
+        if share.handed_off() {
+            return Ok(());
+        }
+        record_dc_share_hand_offs(
+            self.db,
+            self.scope,
+            self.round_id,
+            self.bundle_index,
+            self.dc_slot,
+            &[(self.share_index, self.nullifier)],
+            now_seconds,
+        )
+    }
+
+    /// A DC is delivered as its batch lands, when helpers' trees may lag
+    /// behind it (a 503 `leaf_not_found`), and its weight counts only once
+    /// helpers hold its shares, so a short one is re-posted to its
+    /// unknown-outcome helpers on every pass.
+    fn retries_unknown_outcomes_early(&self) -> bool {
+        true
     }
 
     /// Derives the share again from the round hotkey, as delivery does

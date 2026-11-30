@@ -2346,7 +2346,11 @@ ballot intent and recovery JSON, and a DC has neither
 `share_key_views_name_the_commitment`).
 
 **Planning.** A DC is planned once its batch landed, and only then, which a
-trigger enforces against the batch's confirmed lifecycle row. Its plan
+trigger enforces against the batch's confirmed lifecycle row. The
+`AdvanceProxyBatch` step that sees the batch land plans every DC of it
+with the round hotkey, probing the fleet once, so background tracking owns
+the shares from then on; without the hotkey, or if that fails, the DC's
+delivery step plans it. Its plan
 is made by the proxy share planner, keyed by `(round, wallet, bundle,
 dc_slot)`, never by the votes table's planner. The planner passes
 `single_share = (layout == 1)` from the layout the DC's slot committed and
@@ -2360,9 +2364,9 @@ vote share. No DC share is ever the round's immediate share: DC planning never c
 share's row (nullifier, target, `submit_at` and planned helpers) is written
 in one immediate transaction before the DC's first POST, and rows another
 writer stored first win
-(`a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal`,
+(`a_dc_is_planned_as_its_batch_lands_and_delivered_into_its_delegate_s_pool`,
+`a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal`,
 `a_standard_dc_planned_inside_the_window_submits_every_share_at_once`,
-`a_dc_is_planned_before_its_first_post_and_delivered_into_its_delegate_s_pool`,
 `no_dc_share_is_the_round_s_immediate_share`).
 
 **Secrets.** A DC's share secrets are never stored. Every delivery derives
@@ -2378,20 +2382,17 @@ passes `ShareTrackingParams::round_hotkey_seed`
 `another_hotkey_does_not_derive_the_landed_dc`,
 `a_pool_share_names_a_delegate_with_no_option_bound`).
 
-**Delivery.** Each share not handed off runs the same fan-out executor as a
-vote share (`dispatch_share_to_canonical_helpers`), journaling into
-`proxy_dc_shares` through its own `ShareAttemptJournal`: planned helpers
-first, then the rest of the configured fleet, each reserved in
-`attempting_urls` before its POST and resolved accepted, outcome-unknown or
-cleared after it, under the same deadline, POST ceiling, stale-generation and
-cancellation rules. A share the untried helpers leave short is reconciled in
-the same pass: one duplicate-safe re-POST to each configured helper whose
-attempt in an earlier pass has an unknown outcome, interrupted ones first. A
-`duplicate` or `queued` answer is a definite acceptance; an interrupted
-helper that does not accept becomes explicitly ambiguous; an ambiguous one
-is unchanged. A helper whose answer was lost in this pass waits for the next
-(`a_share_short_of_its_target_is_owed_again_until_handed_off`,
-`a_refused_re_post_keeps_the_earlier_unknown_outcome`).
+**Delivery.** A DC's delivery step is its initial delivery, as a cast's own
+delivery is a vote's: each share no helper has reached runs the same fan-out
+executor as a vote share (`dispatch_share_to_canonical_helpers`),
+journaling into `proxy_dc_shares` through its own `ShareAttemptJournal`:
+planned helpers first, then the rest of the configured fleet, each reserved
+in `attempting_urls` before its POST and resolved accepted, outcome-unknown
+or cleared after it, under the same deadline, POST ceiling,
+stale-generation and cancellation rules. A share some helper accepted, or
+may hold, is background tracking's, which tops it up and re-posts its
+unknown outcomes (see Tracking)
+(`a_share_no_helper_took_is_owed_again`).
 
 **The helper's answers to a pool share** (contracts-v1 §11.8) are read as a
 vote share's are, with no code of their own. A 422 (`delegate_not_found`,
@@ -2403,45 +2404,42 @@ helper is reconciled by a later pass's duplicate-safe re-post.
 
 Nothing about a refusal is stored, and one helper's refusal never decides a
 DC, so a lagging or lying helper cannot drop a delegation the chain
-accepted. A pass that leaves a share short with an unknown outcome at a
-configured helper is `Pending`; one that leaves it short otherwise, with
-definite failures or unknown outcomes only at helpers that left the fleet, is
-`HelperDeliveryIncomplete`, and a later pass asks every helper again on the
-host's schedule. A delivery step is refused with `VoteEnded` once the host
+accepted. The step reads its pass as a vote's delivery is read
+(`delivery_progress`): it advances once every share it posted has a
+definite acceptance, is `Pending` while one only may have reached a helper,
+and is `HelperDeliveryIncomplete` while one reached none, which a later pass
+delivers again. A delivery step is refused with `VoteEnded` once the host
 clock reaches the authenticated vote end, as a cast is, and helpers refuse
 a share after it (`a_dc_delivery_step_at_the_vote_end_is_refused`).
 A DC whose share no helper took by then is never handed off, so once the
 round closes the status view shows it not counted (see Status)
 (`a_refusing_helper_is_replaced_and_the_share_handed_off`,
-`a_share_short_of_its_target_is_owed_again_until_handed_off`,
+`a_share_no_helper_took_is_owed_again`,
 `once_the_round_closes_only_a_handed_off_dc_is_counted`,
-`a_refused_re_post_keeps_the_earlier_unknown_outcome`,
-`a_dc_not_yet_in_the_helpers_trees_is_retried_later`).
+`a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking`).
 
 **Hand-off and completion** (LIV-2). A DC share is handed off once its reveal
-is confirmed, or once a delivery pass recorded that its reachable target
-holds it; a DC is handed off once every planned share is. The pass judges the
-share by its reachable target: the effective target a vote share's placement
-keeps (see Configuration and migration),
+is confirmed, or once a delivery or tracking pass recorded that its
+reachable target holds it; a DC is handed off once every planned share is.
+The pass judges the share by its reachable target: the effective target a
+vote share's placement keeps (see Configuration and migration),
 `effective_share_submission_target_count` of the stored target and the
-current fleet's size, and at least one. It counts only configured helpers toward it, as a vote share's
-placement does, and records `proxy_dc_shares.handed_off_at` once that many
-hold the share, including a share placed on its full target, since round
-planning, which owes the share, has no fleet to judge it by. A raw count of
-`sent_to_urls` never hands a share off: helpers removed from the fleet may
-fill it, so a share whose verdict was never recorded goes to the configured
-fleet (`only_shares_not_handed_off_are_owed`,
-`a_removed_helper_does_not_count_toward_a_shrunk_fleet_s_target`). The record
-is written once, so the hand-off stands if the fleet grows back
-(`a_fleet_that_shrinks_below_the_plan_s_target_hands_the_share_off`,
-`a_removed_helper_does_not_count_toward_a_shrunk_fleet_s_target`). Delivery
-completes at hand-off, whatever the schedule. A handed-off share then awaits
-its reveal as an accepted vote share does: round planning lists it as a
-`ConfirmShare` that `RoundQuiescence::BackgroundShareWorkOnly` hands to
-background tracking, and sets `has_unconfirmed_shares`, so the host starts
-tracking (see Tracking). Share 0 of a DC planned with `submit_at = 0` is no
-exception
-(`a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal`,
+current fleet's size, and at least one. It counts only configured helpers
+toward it, as a vote share's placement does, and records
+`proxy_dc_shares.handed_off_at` once that many hold the share, including a
+share placed on its full target, since round planning has no fleet to judge
+it by. A raw count of `sent_to_urls` never hands a share off: helpers removed
+from the fleet may fill it. The record is written once, so the hand-off
+stands if the fleet grows back
+(`tracking_hands_a_short_share_off_at_its_reachable_target`). Round planning
+owes `Deliver` only for a share no helper has reached; it lists every other
+unconfirmed share as a `ConfirmShare`, accepted or with an unknown outcome as
+its helper lists say, which `RoundQuiescence::BackgroundShareWorkOnly` hands
+to background tracking, and sets `has_unconfirmed_shares`, so the host
+starts tracking (see Tracking). Share 0 of a DC planned with `submit_at = 0`
+is no exception
+(`only_shares_no_helper_reached_are_owed`,
+`a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal`,
 `a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking`).
 
 **Status.** The delegator's status view (`proxy::status`, `proxy::progress`)
@@ -2455,21 +2453,30 @@ background tracking confirmed every such reveal
 `the_status_view_follows_each_delegation_from_preparing_to_handed_off`,
 `a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal`).
 
-**Tracking.** Background tracking (`track_pending_shares`) owns a handed-off
-DC share as it owns a vote share some helper accepted. Each pass walks the
-round's unconfirmed vote shares, then every handed-off, unconfirmed share of
-its landed DCs, through the same routine: the same status-check and overdue
-timing, configured-helper quorum, resubmission order, journaling, cutoff and
-cancellation ("Recovery invariants"). A resend derives the share again from
-the hotkey, as delivery does. A landed DC that cannot be read or that the
-hotkey does not derive makes the share unrecoverable, as missing recovery
-material does, and a mismatched nullifier is handled as a vote share's is. A DC share keeps its planned
+**Tracking.** Background tracking (`track_pending_shares`) owns a planned
+DC share from the moment its batch lands, as it owns a cast vote's share,
+across job errors, hardware waits and restarts. Each pass walks the round's
+unconfirmed vote shares, then every unconfirmed share of its planned, landed
+DCs, through the same routine: the same status-check and overdue timing,
+configured-helper quorum, top-up of a short share, resubmission order,
+journaling, cutoff and cancellation ("Recovery invariants"). Two rules are
+the DC's own. A pass records a DC share's hand-off once its reachable target
+holds it, as delivery does. And a short DC share is re-posted to its
+configured helpers with an unknown outcome on every pass, keeping its
+`submit_at`, where a vote share waits until it is overdue: a DC is
+delivered as its batch lands, when helpers' trees may still lag behind it
+(`leaf_not_found`), and its weight counts only once helpers hold its
+shares. A resend derives the share again from the hotkey, as delivery does.
+A landed DC that cannot be read or that the hotkey does not derive makes the
+share unrecoverable, as missing recovery material does, and a mismatched
+nullifier is handled as a vote share's is. A DC share keeps its planned
 `submit_at` after an overdue resend, which changes no timing, since an
 overdue share stays overdue. Without the hotkey a pass still polls and
-confirms DC shares but never resends one. The next-pass delay counts
-handed-off DC shares, and `pending_rounds_for_accounts` lists a round that
+confirms DC shares but never posts one. The next-pass delay counts every
+unconfirmed DC share, and `pending_rounds_for_accounts` lists a round that
 holds one
 (`an_overdue_handed_off_dc_share_is_resent_at_once_and_confirmed_later`,
+`a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking`,
 `a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal`).
 A host that
 confirms a DC share itself calls `confirm_pending_share` with its `ShareKey`.

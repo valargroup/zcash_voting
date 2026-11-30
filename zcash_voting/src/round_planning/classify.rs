@@ -19,7 +19,6 @@ use super::lifecycle::{
 };
 use super::snapshot::RoundSnapshot;
 use super::vote_units::{VoteUnit, VoteUnitId};
-use crate::proxy::shares::DcDeliveryProgress;
 use crate::session::ProxyBatchStage;
 
 /// One proposal's draft in a fresh cast.
@@ -688,33 +687,30 @@ pub(crate) fn classify(
             share_indexes,
             prerequisite: None,
         };
-        match dc.progress() {
-            DcDeliveryProgress::Unplanned => {
-                obligations.push(deliver(dc.delivered_share_indexes()));
-            }
-            DcDeliveryProgress::Delivering => {
-                let owed = dc
-                    .shares
-                    .iter()
-                    .flatten()
-                    .filter(|share| !share.handed_off())
-                    .map(|share| share.share_index)
-                    .collect();
-                obligations.push(deliver(owed));
-            }
-            DcDeliveryProgress::Complete => {}
+        if dc.shares.is_none() {
+            obligations.push(deliver(dc.delivered_share_indexes()));
+            continue;
         }
-        // A handed-off share awaits its reveal as an accepted vote share
-        // does: background tracking owns it.
+        // As a cast vote's: a share no helper has reached is owed delivery,
+        // and background tracking owns every other until its reveal.
+        let mut owed = Vec::new();
         for share in dc.tracked_shares() {
+            if !share.reached() {
+                owed.push(share.share_index);
+                continue;
+            }
             obligations.push(Obligation::Confirm {
                 bundle_index,
                 commitment,
                 share_index: share.share_index,
-                accepted: true,
-                outcome_unknown: false,
+                accepted: share.handed_off() || !share.sent_to_urls.is_empty(),
+                outcome_unknown: !share.ambiguous_urls.is_empty()
+                    || !share.attempting_urls.is_empty(),
                 prerequisite: None,
             });
+        }
+        if !owed.is_empty() {
+            obligations.push(deliver(owed));
         }
     }
 

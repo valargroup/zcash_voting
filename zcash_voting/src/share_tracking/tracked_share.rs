@@ -52,6 +52,20 @@ pub(crate) trait TrackedShare: ShareAttemptJournal {
     /// Durably confirms the share; `false` once it was replaced or deleted.
     fn mark_confirmed(&self) -> Result<bool, VotingError>;
 
+    /// Records that the share's reachable target of configured helpers
+    /// holds it, for a share that tracks its hand-off. `share` is the row as
+    /// the pass loaded it. A vote share records nothing.
+    fn record_placed(&self, _share: &Self::Record, _now_seconds: u64) -> Result<(), VotingError> {
+        Ok(())
+    }
+
+    /// Whether a pass re-posts a short share to helpers with an unknown
+    /// outcome before the share is overdue, keeping its `submit_at`. A vote
+    /// share waits until it is overdue.
+    fn retries_unknown_outcomes_early(&self) -> bool {
+        false
+    }
+
     /// The share's helper request rebuilt for a resend with `submit_at`.
     /// `round_hotkey_seed` is the pass's round hotkey, which only a DC
     /// share is derived from.

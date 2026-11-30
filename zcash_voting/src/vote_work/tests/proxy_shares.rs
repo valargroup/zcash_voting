@@ -1,10 +1,10 @@
-//! DC share delivery through `SubmitShares`: a landed batch's DCs are
-//! planned once, before their first POST, and delivered with shares derived
-//! from the round hotkey; a share is handed off once its target helpers
-//! definitely hold it, a short one is retried and reconciled, and a helper's
-//! refusal is an ordinary failure retried on a later pass.
-//! Background tracking then confirms each handed-off share and resends one
-//! no helper reveals, and the status view follows each delegation through
+//! DC shares: a landed batch's DCs are planned once, as it lands, and
+//! `SubmitShares` delivers each share no helper has reached, with shares
+//! derived from the round hotkey, as a vote's own delivery does. A helper's
+//! refusal is an ordinary failure. From landing on, background tracking
+//! owns the shares: it re-posts an unknown outcome, tops up a short share and
+//! hands it off at its reachable target, confirms each reveal and resends a
+//! share no helper reveals. The status view follows each delegation through
 //! those steps.
 
 use std::{
@@ -22,7 +22,7 @@ use serde_json::json;
 use super::fixtures::{host, RecordingProgress};
 use crate::{
     chain_submission::tests::scripted_chain::{accepted, chain_height, landed, ScriptedChain},
-    helper::transport::{HelperFuture, HelperResponse, HelperTransport, HelperTransportError},
+    helper::transport::{HelperFuture, HelperResponse, HelperTransport},
     proxy::{
         progress, status,
         tests::submission_fixtures::{
@@ -57,11 +57,8 @@ const FINAL_VAN: u64 = 9;
 #[derive(Clone, Copy, Debug)]
 enum Answer {
     Queued,
-    Duplicate,
     /// A definite refusal.
     Refused,
-    /// No answer before the deadline: the outcome is unknown.
-    Lost,
     /// 422 `delegate_not_found` (contract §11.8), a definite refusal.
     DelegateNotFound,
     /// 503 `leaf_not_found` (contract §11.8): like any 5xx, the outcome is
@@ -167,15 +164,10 @@ impl HelperTransport for Helpers {
                     200,
                     br#"{"status":"queued"}"#.to_vec(),
                 )),
-                Answer::Duplicate => Ok(HelperResponse::json(
-                    200,
-                    br#"{"status":"duplicate"}"#.to_vec(),
-                )),
                 Answer::Refused => Ok(HelperResponse::json(
                     400,
                     br#"{"status":"error","error":"invalid round choice"}"#.to_vec(),
                 )),
-                Answer::Lost => Err(HelperTransportError::Timeout),
                 Answer::DelegateNotFound => Ok(HelperResponse::json(
                     422,
                     br#"{"status":"error","error":"delegate_not_found"}"#.to_vec(),
@@ -208,21 +200,6 @@ impl LandedRound {
 
     async fn run(&self, step: NextStep) -> crate::RoundStepOutcome {
         self.run_in(step, &self.host).await.unwrap()
-    }
-
-    /// Runs `step` with `fleet` as the host's configured helpers.
-    async fn run_with_fleet(&self, step: NextStep, fleet: &[String]) -> crate::RoundStepOutcome {
-        self.run_in(step, &self.host_with_fleet(fleet))
-            .await
-            .unwrap()
-    }
-
-    /// The host context with `fleet` as its configured helpers.
-    fn host_with_fleet(&self, fleet: &[String]) -> RoundHostContext {
-        RoundHostContext {
-            configured_helper_urls: fleet.to_vec(),
-            ..self.host.clone()
-        }
     }
 
     /// The host context with its clock at `now_seconds`.
@@ -421,11 +398,27 @@ fn job(round: &LandedRound) -> ProxyDelegationProgress {
 /// One background tracking pass over the round's shares with the host
 /// clock at `now_seconds`, holding the round hotkey when `with_hotkey`.
 async fn track(round: &LandedRound, now_seconds: u64, with_hotkey: bool) -> ShareTrackingReport {
+    track_in(
+        round,
+        &round.host.configured_helper_urls,
+        now_seconds,
+        with_hotkey,
+    )
+    .await
+}
+
+/// [`track`] with `fleet` as the configured helpers.
+async fn track_in(
+    round: &LandedRound,
+    fleet: &[String],
+    now_seconds: u64,
+    with_hotkey: bool,
+) -> ShareTrackingReport {
     track_pending_shares(
         round.db(),
         &ShareTrackingParams {
             round_id: ROUND_ID,
-            configured_server_urls: &round.host.configured_helper_urls,
+            configured_server_urls: fleet,
             now_seconds,
             vote_end_time_seconds: round.host.vote_end_time_seconds,
             policy: ShareTimingPolicy::default(),
@@ -451,9 +444,13 @@ fn slot_of(round: &LandedRound, delegate_index: u32) -> u8 {
         .dc_slot
 }
 
+/// Every DC of the batch is planned as it lands, before its first POST,
+/// and delivered into its delegate's pool on the standard schedule.
 #[tokio::test]
-async fn a_dc_is_planned_before_its_first_post_and_delivered_into_its_delegate_s_pool() {
+async fn a_dc_is_planned_as_its_batch_lands_and_delivered_into_its_delegate_s_pool() {
     let round = landed_round(DcShareLayout::Standard).await;
+    assert_eq!(round.shares(0).len(), 16);
+    assert_eq!(round.shares(1).len(), 16);
     {
         let db = Arc::clone(&round.fixture.db);
         *round.helpers.before_post.lock().unwrap() = Some(Box::new(move || {
@@ -505,17 +502,24 @@ async fn a_dc_is_planned_before_its_first_post_and_delivered_into_its_delegate_s
 
 /// A DC planned at once sends share 0 alone with `submit_at = 0` and is
 /// handed off before its reveal, which still counts once the round closes.
-/// The round leaves each reveal to background tracking, which keeps the
-/// round pending and asks for another pass while one is unconfirmed. Without
-/// the hotkey a pass resends nothing, but it confirms the reveals, which
+/// Background tracking owns each share from landing, keeps the round
+/// pending and asks for another pass while one is unconfirmed. Without the
+/// hotkey a pass resends nothing, but it confirms the reveals, which
 /// completes the job.
 #[tokio::test]
 async fn a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal() {
     let round = landed_round(DcShareLayout::SingleShare).await;
     let pending = || pending_rounds_for_accounts(round.db(), &[WALLET_ID]).unwrap();
     assert_eq!(dc_steps(&round.steps()), vec![(true, 0, 0), (true, 1, 0)]);
-    assert!(pending().is_empty(), "nothing is handed off yet");
-    assert!(!job(&round).planned_immediate, "nothing is planned yet");
+    assert_eq!(
+        pending()[0].round_id,
+        ROUND_ID,
+        "tracking owns them already"
+    );
+    assert!(
+        job(&round).planned_immediate,
+        "both are planned as they land"
+    );
 
     assert_eq!(
         round.run(submit(1, 0)).await.disposition,
@@ -527,9 +531,8 @@ async fn a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_re
     assert!(posts.iter().all(|(_, body)| body["submit_at"] == 0
         && body["share_index"] == 0
         && body["tree_position"] == FINAL_VAN + 2));
-    assert_eq!(pending()[0].round_id, ROUND_ID);
-    let waiting = track(&round, round.host.now_seconds, true).await;
-    assert_eq!(waiting.unconfirmed_at_entry, Some(1));
+    let waiting = track(&round, round.host.now_seconds, false).await;
+    assert_eq!(waiting.unconfirmed_at_entry, Some(2));
     assert!(waiting.next_delay_seconds.is_some());
 
     let host = round.host.clone();
@@ -579,8 +582,10 @@ async fn a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_re
     assert!(dc_steps(&round.steps()).is_empty());
 }
 
+/// A share every helper refused reached no helper, so the step fails and
+/// the share is owed again; a later pass places it.
 #[tokio::test]
-async fn a_share_short_of_its_target_is_owed_again_until_handed_off() {
+async fn a_share_no_helper_took_is_owed_again() {
     let round = landed_round(DcShareLayout::SingleShare).await;
     let urls = Helpers::urls();
     round.helpers.script(&urls[0], &[Answer::Refused]);
@@ -650,52 +655,13 @@ async fn a_dc_delivery_step_at_the_vote_end_is_refused() {
     assert!(round.helpers.posts().is_empty());
 }
 
-/// A helper that refuses a reconciling re-post keeps its earlier unknown
-/// outcome, and the next pass re-posts to it again.
-#[tokio::test]
-async fn a_refused_re_post_keeps_the_earlier_unknown_outcome() {
-    let round = landed_round(DcShareLayout::SingleShare).await;
-    let urls = Helpers::urls();
-    round.helpers.script(
-        &urls[0],
-        &[Answer::Lost, Answer::DelegateNotFound, Answer::Duplicate],
-    );
-    round
-        .helpers
-        .script(&urls[1], &[Answer::Lost, Answer::Refused, Answer::Refused]);
-    round
-        .helpers
-        .script(&urls[2], &[Answer::Lost, Answer::Duplicate]);
-    let dc_slot = slot_of(&round, 17);
-    assert_eq!(
-        round.run(submit(dc_slot, 0)).await.disposition,
-        RoundStepDisposition::Pending
-    );
-    assert_eq!(round.shares(dc_slot), vec![(0, 0, 3)]);
-
-    // Every lost helper is re-posted once: one refuses, one fails and one
-    // answers duplicate.
-    assert_eq!(
-        round.run(submit(dc_slot, 0)).await.disposition,
-        RoundStepDisposition::Pending
-    );
-    assert_eq!(round.shares(dc_slot), vec![(0, 1, 2)]);
-
-    let posts = round.helpers.posts().len();
-    assert_eq!(
-        round.run(submit(dc_slot, 0)).await.disposition,
-        RoundStepDisposition::Advanced
-    );
-    assert!(round.helpers.posted_to()[posts..].contains(&urls[0]));
-    assert_eq!(round.shares(dc_slot), vec![(0, 2, 1)]);
-}
-
 /// `leaf_not_found` (503) means the DC is not yet in that helper's tree. It
-/// is read as any 5xx is: the outcome is unknown, so the step is pending
-/// rather than failed, and once the helpers catch up a later pass's re-post
-/// hands the share off.
+/// is read as any 5xx is: the outcome is unknown, so the step is pending and
+/// background tracking owns the share. Tracking re-posts a DC share's
+/// unknown outcomes on its next pass, before the share is overdue, so once
+/// the helpers catch up the share is handed off.
 #[tokio::test]
-async fn a_dc_not_yet_in_the_helpers_trees_is_retried_later() {
+async fn a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking() {
     let round = landed_round(DcShareLayout::SingleShare).await;
     for url in Helpers::urls() {
         round.helpers.script(&url, &[Answer::LeafNotFound]);
@@ -708,64 +674,23 @@ async fn a_dc_not_yet_in_the_helpers_trees_is_retried_later() {
     );
     assert_eq!(round.helpers.posts().len(), 3, "every helper is tried");
     assert_eq!(round.shares(dc_slot), vec![(0, 0, 3)]);
-    assert!(dc_steps(&round.steps()).contains(&(true, dc_slot, 0)));
+    assert!(dc_steps(&round.steps()).contains(&(false, dc_slot, 0)));
 
-    assert_eq!(
-        round.run(submit(dc_slot, 0)).await.disposition,
-        RoundStepDisposition::Advanced
-    );
+    track(&round, round.host.now_seconds, true).await;
+
     assert_eq!(round.shares(dc_slot), vec![(0, 2, 1)]);
-}
-
-/// A configured fleet that shrinks below a plan's target is handled as a
-/// vote share's placement is: the pass aims for the target capped by the
-/// fleet's size, counts only configured helpers, and records the share
-/// handed off once that many hold it, so the DC is not owed shares forever.
-/// The record survives the fleet growing back.
-#[tokio::test]
-async fn a_fleet_that_shrinks_below_the_plan_s_target_hands_the_share_off() {
-    let round = landed_round(DcShareLayout::SingleShare).await;
-    let urls = Helpers::urls();
-    round.helpers.script(&urls[1], &[Answer::Refused]);
-    round.helpers.script(&urls[2], &[Answer::Refused]);
-    let dc_slot = slot_of(&round, 17);
-    let failure = round.fail(submit(dc_slot, 0)).await;
-    assert_eq!(failure.kind, RoundStepFailureKind::HelperDeliveryIncomplete);
-    assert_eq!(round.shares(dc_slot), vec![(0, 1, 0)], "one of two placed");
-    let posts = round.helpers.posts().len();
-
-    let shrunk = [urls[0].clone()];
-    assert_eq!(
-        round
-            .run_with_fleet(submit(dc_slot, 0), &shrunk)
-            .await
-            .disposition,
-        RoundStepDisposition::Advanced
-    );
-    assert_eq!(round.helpers.posts().len(), posts, "nothing more to post");
-    let handed_off = |steps: &[NextStep]| {
-        let steps = dc_steps(steps);
-        !steps.contains(&(true, dc_slot, 0)) && steps.contains(&(false, dc_slot, 0))
-    };
-    assert!(handed_off(&round.steps()), "only share 0's reveal is owed");
     assert_eq!(
         delegations(&round, &ballot_list(&[]), ProxyRoundPhase::Active)[0].2,
         ProxyDelegationStage::HandedOff
     );
-
-    // Once recorded, the hand-off stands when the fleet grows back.
-    assert_eq!(
-        round.run(submit(dc_slot, 0)).await.disposition,
-        RoundStepDisposition::NoWork
-    );
-    assert!(handed_off(&round.steps()));
 }
 
-/// A helper removed from the fleet never counts toward the effective
-/// target: shrunk to a helper that does not hold the share, the pass posts
-/// to it and the share stays owed until a configured helper holds it.
+/// Tracking hands a short share off once its reachable target of configured
+/// helpers holds it, the plan's target capped by the fleet's size, as a vote
+/// share's placement is judged: a holder that left the fleet counts for
+/// nothing, and a fleet shrunk to the holder is its whole target.
 #[tokio::test]
-async fn a_removed_helper_does_not_count_toward_a_shrunk_fleet_s_target() {
+async fn tracking_hands_a_short_share_off_at_its_reachable_target() {
     let round = landed_round(DcShareLayout::SingleShare).await;
     let urls = Helpers::urls();
     round
@@ -773,53 +698,21 @@ async fn a_removed_helper_does_not_count_toward_a_shrunk_fleet_s_target() {
         .script(&urls[1], &[Answer::Refused, Answer::Refused]);
     round.helpers.script(&urls[2], &[Answer::Refused]);
     let dc_slot = slot_of(&round, 17);
-    round.fail(submit(dc_slot, 0)).await;
-    assert_eq!(round.shares(dc_slot), vec![(0, 1, 0)]);
-
-    let shrunk = [urls[1].clone()];
-    let failure = round
-        .run_in(submit(dc_slot, 0), &round.host_with_fleet(&shrunk))
-        .await
-        .unwrap_err();
-    assert_eq!(failure.kind, RoundStepFailureKind::HelperDeliveryIncomplete);
-    assert!(dc_steps(&round.steps()).contains(&(true, dc_slot, 0)));
-
-    assert_eq!(
-        round
-            .run_with_fleet(submit(dc_slot, 0), &shrunk)
-            .await
-            .disposition,
-        RoundStepDisposition::Advanced,
-        "the remaining helper accepts on a later pass"
-    );
-}
-
-/// An unknown outcome at a helper that left the fleet is never reconciled,
-/// since no pass posts there again, so it doesn't hold the step pending:
-/// once every configured helper refuses, the share is short and the step
-/// fails.
-#[tokio::test]
-async fn an_unknown_outcome_at_a_removed_helper_does_not_hide_a_short_share() {
-    let round = landed_round(DcShareLayout::SingleShare).await;
-    let urls = Helpers::urls();
-    round.helpers.script(&urls[0], &[Answer::Lost]);
-    for url in &urls[1..] {
-        round
-            .helpers
-            .script(url, &[Answer::Refused, Answer::Refused]);
-    }
-    let dc_slot = slot_of(&round, 17);
     assert_eq!(
         round.run(submit(dc_slot, 0)).await.disposition,
-        RoundStepDisposition::Pending
+        RoundStepDisposition::Advanced,
+        "one helper holds the share"
     );
-    assert_eq!(round.shares(dc_slot), vec![(0, 0, 1)]);
+    assert_eq!(round.shares(dc_slot), vec![(0, 1, 0)]);
+    let stage = || delegations(&round, &ballot_list(&[]), ProxyRoundPhase::Active)[0].2;
+    assert_eq!(stage(), ProxyDelegationStage::Included);
 
-    let failure = round
-        .run_in(submit(dc_slot, 0), &round.host_with_fleet(&urls[1..]))
-        .await
-        .unwrap_err();
-    assert_eq!(failure.kind, RoundStepFailureKind::HelperDeliveryIncomplete);
+    let now = round.host.now_seconds;
+    track_in(&round, &urls[1..2], now, true).await;
+    assert_eq!(stage(), ProxyDelegationStage::Included, "the holder left");
+
+    track_in(&round, &urls[..1], now, true).await;
+    assert_eq!(stage(), ProxyDelegationStage::HandedOff);
 }
 
 #[tokio::test]
@@ -914,32 +807,32 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
 #[tokio::test]
 async fn an_overdue_handed_off_dc_share_is_resent_at_once_and_confirmed_later() {
     let round = landed_round(DcShareLayout::Standard).await;
-    let dc_slot = slot_of(&round, 17);
-    assert_eq!(
-        round.run(submit(dc_slot, 0)).await.disposition,
-        RoundStepDisposition::Advanced
-    );
+    for dc_slot in [0, 1] {
+        assert_eq!(
+            round.run(submit(dc_slot, 0)).await.disposition,
+            RoundStepDisposition::Advanced
+        );
+    }
     let delivered = round.helpers.posts();
     let overdue = round.vote_end() - 20;
 
     let resent = track(&round, overdue, true).await;
 
-    let keys: Vec<ShareKey> = (0..16)
-        .map(|share| ShareKey::proxy(0, dc_slot, share))
+    let keys: Vec<ShareKey> = [0, 1]
+        .into_iter()
+        .flat_map(|dc_slot| (0..16).map(move |share| ShareKey::proxy(0, dc_slot, share)))
         .collect();
     let resent_keys: Vec<ShareKey> = resent.resubmitted.iter().map(|sent| sent.share).collect();
     assert_eq!(resent_keys, keys, "one resend per share");
     let resends = &round.helpers.posts()[delivered.len()..];
-    assert_eq!(resends.len(), 16);
+    assert_eq!(resends.len(), 32);
     for (helper, body) in resends {
         assert_eq!(body["submit_at"], 0);
         assert_eq!(body["proposal_id"], POOL_PROPOSAL_ID);
-        assert_eq!(body["vote_decision"], 17);
         assert!(
-            !delivered
-                .iter()
-                .any(|(holder, first)| holder == helper
-                    && first["share_index"] == body["share_index"]),
+            !delivered.iter().any(|(holder, first)| holder == helper
+                && first["vote_decision"] == body["vote_decision"]
+                && first["share_index"] == body["share_index"]),
             "a share goes to a helper that does not hold it yet"
         );
     }
@@ -949,5 +842,5 @@ async fn an_overdue_handed_off_dc_share_is_resent_at_once_and_confirmed_later() 
     let confirmed = track(&round, overdue, true).await;
     assert_eq!(confirmed.confirmed, keys);
     assert_eq!(confirmed.next_delay_seconds, None);
-    assert_eq!(round.helpers.posts().len(), delivered.len() + 16);
+    assert_eq!(round.helpers.posts().len(), delivered.len() + 32);
 }

@@ -97,9 +97,11 @@ impl ResubmissionSchedule {
 ///
 /// Untried helpers come first. An interrupted attempt follows them even during
 /// early recovery so a crash marker cannot strand a share when vote-end timing
-/// is unavailable. Completed ambiguous attempts and accepted fallbacks remain
-/// overdue-only. Helper-side duplicate detection makes every replay converge
-/// instead of double-counting.
+/// is unavailable. Completed ambiguous attempts remain overdue-only unless
+/// the share retries them early
+/// ([`TrackedShare::retries_unknown_outcomes_early`]), and accepted
+/// fallbacks remain overdue-only. Helper-side duplicate detection makes
+/// every replay converge instead of double-counting.
 ///
 /// Randomization is preserved within the untried and previously attempted
 /// groups; interrupted and ambiguous retry groups are deterministic last
@@ -179,8 +181,9 @@ pub(super) async fn resubmit_to_next_helper<S: TrackedShare>(
             .health()
             .candidate_servers(&interrupted_retry_urls, ordering_time),
     );
-    if request.schedule.reset_submit_at()
-        && request.candidates == ResubmissionCandidates::FullRecoveryOrder
+    let full_order = request.candidates == ResubmissionCandidates::FullRecoveryOrder;
+    if full_order
+        && (request.schedule.reset_submit_at() || tracked.retries_unknown_outcomes_early())
     {
         let ambiguous_retry_urls: Vec<String> = request
             .ambiguous_urls
@@ -194,6 +197,8 @@ pub(super) async fn resubmit_to_next_helper<S: TrackedShare>(
                 .health()
                 .candidate_servers(&ambiguous_retry_urls, ordering_time),
         );
+    }
+    if full_order && request.schedule.reset_submit_at() {
         order.extend(
             client
                 .health()

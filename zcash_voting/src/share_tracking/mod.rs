@@ -1211,6 +1211,9 @@ async fn track_share<S: TrackedShare>(
     let target_count =
         effective_share_submission_target_count(share.target_count(), configured_fleet.len());
     let mut current_time = params.now_seconds.saturating_add(elapsed_seconds());
+    if delivery_state.accepted_urls().len() >= target_count {
+        tracked.record_placed(&share, current_time)?;
+    }
     let mut flags = share_tracking_flags(
         &share,
         current_time,
@@ -1365,6 +1368,9 @@ async fn track_share<S: TrackedShare>(
                 break;
             }
         }
+    }
+    if delivery_state.accepted_urls().len() >= target_count {
+        tracked.record_placed(&share, params.now_seconds.saturating_add(elapsed_seconds()))?;
     }
     Ok(!report.cancelled)
 }

@@ -750,7 +750,7 @@ pub fn get_unconfirmed_delegations(
 }
 
 /// Load each round with at least one unconfirmed helper share background
-/// tracking owns once: a vote share, or a handed-off share of a landed DC
+/// tracking owns once: a vote share, or a planned share of a landed DC
 /// (`proxy::shares::tracked_dc_shares`).
 pub fn pending_share_rounds(
     conn: &Connection,
@@ -772,7 +772,6 @@ pub fn pending_share_rounds(
                    FROM proxy_dc_shares share
                    WHERE share.round_id = rounds.round_id
                      AND share.wallet_id = rounds.wallet_id
-                     AND share.handed_off_at IS NOT NULL
                      AND share.confirmed = 0
                ))
              ORDER BY rounds.created_at DESC, rounds.round_id",
