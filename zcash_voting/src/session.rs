@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::chain_submission::ChainSubmissionDiagnostic;
 use crate::phases::DelegationPhase;
 use crate::share_policy::ImmediateShareKey;
-use crate::share_tracking::CommitmentRef;
+use crate::share_tracking::{CommitmentRef, ShareKey};
 use crate::storage::{queries, VotingDb};
 use crate::types::{
     validate_proposal_id, validate_vote_decision, validate_vote_options, VotingError,
@@ -778,10 +778,18 @@ pub struct RoundPlan {
     ///
     /// Reports the round's durable designation whenever one exists, since
     /// that is what delivery executes; only while none exists is it derived
-    /// from the current ballot choices.
+    /// from the current ballot choices. A round the delegates took whole
+    /// (`nothing_left_to_vote`) has no vote share, so it names the pool
+    /// (proposal 0) of its first DC share sent at once, if any, still
+    /// awaiting its reveal; `immediate_dc_shares` holds their exact keys.
     pub immediate_share_key: Option<ImmediateShareKey>,
-    /// True when the designated immediate share has durable helper-quorum confirmation.
+    /// True when the designated immediate share has durable helper-quorum
+    /// confirmation; in a round the delegates took whole, when every DC share
+    /// sent at once has.
     pub immediate_share_confirmed: bool,
+    /// The landed DCs' shares sent at once (share 0 planned with
+    /// `submit_at = 0`) whose reveal is not confirmed yet.
+    pub immediate_dc_shares: Vec<ShareKey>,
     /// Informational: every proposal is either a confirmed Choice or Skipped.
     pub all_decided: bool,
     /// Durable delegation status for every eligible bundle in the round.

@@ -585,6 +585,9 @@ pub struct RoundPlanView {
     /// The round's single immediate helper-share submission, if designated.
     pub immediate_share_key: Option<ImmediateShareKey>,
     pub immediate_share_confirmed: bool,
+    /// The landed DCs' shares sent at once whose reveal is not confirmed.
+    #[serde(default)]
+    pub immediate_dc_shares: Vec<ShareKeyView>,
     pub all_decided: bool,
 }
 

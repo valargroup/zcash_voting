@@ -7,9 +7,11 @@ use super::fixtures::*;
 use crate::phases::DelegationPhase;
 use crate::proxy::shares::DcShareRecord;
 use crate::proxy::DcShareLayout;
+use crate::proxy::POOL_PROPOSAL_ID;
 use crate::round_planning::{classify_round, plan_from_snapshot, resolve_step, Obligation};
 use crate::session::{NextStep, ProxyBatchStage, RoundPlanAction};
-use crate::share_tracking::CommitmentRef;
+use crate::share_policy::ImmediateShareKey;
+use crate::share_tracking::{CommitmentRef, ShareKey};
 
 /// A planned DC share that `accepted` configured helpers definitely hold,
 /// out of a target of 2, revealed `at` (0 for at once); once both hold it, a
@@ -195,18 +197,52 @@ fn a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking() {
     }
 }
 
+/// No DC share is the round's immediate share, but the plan lists the DC
+/// shares sent at once still awaiting their reveals. A round the delegates
+/// took whole has no vote share, so its immediate share is the pool of the
+/// first one, confirmed once every one is.
 #[test]
 fn no_dc_share_is_the_round_s_immediate_share() {
-    let snapshot = snapshot()
+    let at_once = |confirmed: bool| {
+        Some(vec![DcShareRecord {
+            confirmed,
+            ..share(0, 2, 0)
+        }])
+    };
+    let partly = snapshot()
         .bundle(0, DelegationPhase::Confirmed)
         .proxy_batch(0, ProxyBatchStage::Landed)
-        .landed_dc(0, 0, DcShareLayout::SingleShare, Some(vec![share(0, 2, 0)]))
+        .landed_dc(0, 0, DcShareLayout::SingleShare, at_once(false))
         .build();
 
-    let plan = plan_from_snapshot(&snapshot, &[1]).unwrap();
+    let plan = plan_from_snapshot(&partly, &[1]).unwrap();
 
     assert_eq!(plan.immediate_share_key, None);
     assert!(!plan.immediate_share_confirmed);
+    assert_eq!(plan.immediate_dc_shares, vec![ShareKey::proxy(0, 0, 0)]);
+
+    for confirmed in [false, true] {
+        let whole = snapshot()
+            .bundle(0, DelegationPhase::Confirmed)
+            .fully_delegated(0)
+            .proxy_batch(0, ProxyBatchStage::Landed)
+            .landed_dc(0, 0, DcShareLayout::SingleShare, at_once(confirmed))
+            .landed_dc(0, 1, DcShareLayout::Standard, Some(vec![share(0, 2, 500)]))
+            .build();
+
+        let plan = plan_from_snapshot(&whole, &[1]).unwrap();
+
+        assert_eq!(
+            plan.immediate_share_key,
+            Some(ImmediateShareKey {
+                bundle_index: 0,
+                proposal_id: POOL_PROPOSAL_ID,
+                share_index: 0,
+            })
+        );
+        assert_eq!(plan.immediate_share_confirmed, confirmed);
+        assert_eq!(plan.immediate_dc_shares.is_empty(), confirmed);
+    }
 }
 
 #[test]

@@ -952,6 +952,11 @@ impl TryFrom<session::RoundPlan> for RoundPlanView {
             unrostered_intents: plan.unrostered_intents,
             immediate_share_key: plan.immediate_share_key,
             immediate_share_confirmed: plan.immediate_share_confirmed,
+            immediate_dc_shares: plan
+                .immediate_dc_shares
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             all_decided: plan.all_decided,
         })
     }
@@ -3005,6 +3010,7 @@ mod tests {
                 share_index: 0,
             }),
             immediate_share_confirmed: false,
+            immediate_dc_shares: vec![crate::share_tracking::ShareKey::proxy(11, 2, 0)],
             all_decided: false,
             proxy_batches: vec![session::ProxyBatchPlanStatus {
                 bundle_index: 11,
@@ -3083,6 +3089,7 @@ mod tests {
         assert!(view.has_proxy_allocation && view.nothing_left_to_vote);
         assert!(view.has_proxy_work && view.has_unlanded_proxy_batch);
         assert!(!view.proxy_needs_registration_proof);
+        assert_eq!(view.immediate_dc_shares[0].dc_slot, Some(2));
         assert_eq!(view.next_steps[0].bundle_index, 1);
         assert_eq!(view.next_steps[2].proposal_id, 11);
         assert_eq!(view.next_steps[2].choice, 1);

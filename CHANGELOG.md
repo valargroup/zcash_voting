@@ -56,11 +56,14 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   them off, confirms their reveals and resends them. `RoundPlan` gains
   `proxy_batches`, `fully_delegated_bundles`, `nothing_left_to_vote`,
   `has_proxy_work`, `has_unlanded_proxy_batch`,
-  `proxy_needs_registration_proof`. `RoundPlanView` reports the first two as
-  `has_proxy_allocation`, and `has_refused_proxy_batch` while a batch the
-  chain refused waits to be sent again. A bundle whose batch carries its
-  registration is in `delegation_bundles_needing_signing` from the start, so
-  a wallet signs it with the round's other delegations before any proving.
+  `proxy_needs_registration_proof` and `immediate_dc_shares`; in a round the
+  delegates took whole, `immediate_share_key` and
+  `immediate_share_confirmed` follow the DC shares sent at once.
+  `RoundPlanView` reports the first two as `has_proxy_allocation`, and
+  `has_refused_proxy_batch` while a batch the chain refused waits to be sent
+  again. A bundle whose batch carries its registration is in
+  `delegation_bundles_needing_signing` from the start, so a wallet signs it
+  with the round's other delegations before any proving.
 - `WalletCapabilities::proxy_delegation`, which offers `"v1"`.
 
 ### Changed

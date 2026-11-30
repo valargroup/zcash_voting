@@ -2437,8 +2437,13 @@ unconfirmed share as a `ConfirmShare`, accepted or with an unknown outcome as
 its helper lists say, which `RoundQuiescence::BackgroundShareWorkOnly` hands
 to background tracking, and sets `has_unconfirmed_shares`, so the host
 starts tracking (see Tracking). Share 0 of a DC planned with `submit_at = 0`
-is no exception
-(`only_shares_no_helper_reached_are_owed`,
+is no exception, but the plan lists every such share still awaiting its
+reveal in `immediate_dc_shares`. A round the delegates took whole has no
+vote share, so there `immediate_share_key` names the pool (proposal 0) of
+the first one and `immediate_share_confirmed` waits on every one, and a host
+completes such a round from the plan as it completes a vote
+(`no_dc_share_is_the_round_s_immediate_share`,
+`only_shares_no_helper_reached_are_owed`,
 `a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal`,
 `a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking`).
 
