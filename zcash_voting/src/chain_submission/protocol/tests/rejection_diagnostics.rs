@@ -151,6 +151,29 @@ async fn nullifier_spent_is_classified_only_by_numeric_code() {
     ));
 }
 
+/// A direct submission never asks for a `codespace`, so an answer carrying
+/// one is read as the deployed decoder read any unknown field: the dispatch
+/// stays unknown rather than an SDK code 2 counting as a spent nullifier.
+#[tokio::test]
+async fn an_unasked_for_codespace_leaves_a_direct_dispatch_unknown() {
+    let transport = Arc::new(ScriptedTransport::default());
+    transport.queue(Ok(json(
+        422,
+        r#"{"codespace":"sdk","code":2,"log":"tx parse error"}"#,
+    )));
+    let client = protocol_client(transport, Network::Testnet, &["https://vote.example"]);
+
+    let PostAttemptOutcome::PossiblyDispatched(diagnostic) =
+        client.submit_delegation(0, &delegation()).await
+    else {
+        panic!("an unexpected field is not a rejection");
+    };
+    assert_eq!(
+        diagnostic.message(),
+        "vote-chain transaction response is malformed JSON"
+    );
+}
+
 #[tokio::test]
 async fn an_html_200_from_a_proxy_preserves_dispatch_ambiguity() {
     let transport = Arc::new(ScriptedTransport::default());

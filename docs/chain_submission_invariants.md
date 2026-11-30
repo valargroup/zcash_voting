@@ -625,10 +625,12 @@ classified as possibly dispatched without accepting the response hash.
 
 Only a 0x09 proxy batch's submission and `/tx/{hash}` lookups send
 `X-Svote-Codespace: 1` (see Proxy delegation batches); a delegation or vote
-request omits it, so its answer carries no `codespace`, and the legacy
-response type accepts the field as known and refuses every other unknown one
+request omits it, so its answer carries no `codespace`. Such an answer that
+carries one anyway is possibly dispatched, as the response type's refusal of
+every unknown field always made it
 (`constructs_exact_mounted_url_headers_timeout_and_json`,
-`only_a_proxy_batch_lookup_asks_for_the_codespace`).
+`only_a_proxy_batch_lookup_asks_for_the_codespace`,
+`an_unasked_for_codespace_leaves_a_direct_dispatch_unknown`).
 
 A rejection with numeric module code 2 transitions to `SubmittedWithoutHash`
 only when dispatch ambiguity actually preceded it; classification never

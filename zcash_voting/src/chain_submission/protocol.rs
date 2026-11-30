@@ -77,7 +77,7 @@ pub(super) fn proxy_batch_rejection_kind(codespace: &str, code: u32) -> ChainRej
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ResponseShape {
     /// The deployed `BroadcastResult`, with or without a batch digest and
-    /// with an optional `codespace` (contracts-v1 §0).
+    /// without a `codespace`, which these requests never ask for.
     Legacy {
         expected_batch_digest: Option<[u8; 32]>,
     },
@@ -796,6 +796,13 @@ fn parse_post_response(
             ))
         }
         (None, BatchDigestJson::Absent) => {}
+    }
+    // A direct answer is read exactly as before the field existed, when
+    // decoding refused it, so an unasked-for codespace stays inconclusive.
+    if parsed.codespace.is_some() {
+        return PostAttemptOutcome::PossiblyDispatched(invalid_protocol(
+            "vote-chain transaction response is malformed JSON",
+        ));
     }
 
     classify_broadcast_result(
