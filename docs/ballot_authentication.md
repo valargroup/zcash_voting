@@ -82,10 +82,21 @@ A wallet that understands the field:
 1. verifies the v2 `signatures` as before;
 2. if `ballot_attestation` is present, requires it to decode, its
    `ballot_digest` to be 64 lowercase hex characters, and at least one
-   signature over the v3 payload to verify under a trusted key, and skips the
-   round otherwise. A malformed attestation skips only its own round;
-3. records the attested digest on the authenticated round
+   signature over the v3 payload to verify under a trusted key;
+3. records a valid attested digest on the authenticated round
    (`AuthenticatedRound::ballot_digest`).
+
+An attestation that is present but fails step 2 is listed in
+`ResolvedVotingConfig::invalid_attestation_round_ids` and otherwise treated as
+absent: the round still authenticates from its v2 signatures, with
+`ballot_digest: None`, so `authenticate_ballot` returns `BallotNotAttested`.
+Skipping the round would add nothing, because whoever can corrupt an
+attestation can also delete it, and it would hide every attested round whenever
+attestations go stale. They go stale when the dynamic config's `pir_layout`
+changes, since v3 binds the layout, or when the key that signed them leaves
+`trusted_keys`. Re-attest every listed round (`voting-config sign
+--round-file`) before changing either. Under `require_ballot_attestation`
+below, an invalid attestation instead skips its own round, and only that round.
 
 ## Requiring attestations
 
@@ -104,7 +115,8 @@ config:
 ```
 
 When it is `true`, a wallet skips every round without a valid ballot
-attestation, so `BallotNotAttested` cannot occur. It defaults to `false`, and
+attestation, so `BallotNotAttested` cannot occur. A stale attestation then makes
+its round unavailable, so re-attest before a layout change or key rotation. It defaults to `false`, and
 wallets that predate the field ignore it. Set it once signers publish an
 attestation for every round the wallet should show.
 

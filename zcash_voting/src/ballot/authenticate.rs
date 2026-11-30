@@ -2,6 +2,7 @@
 
 use super::{Ballot, BallotAuthenticationError, BallotDigest};
 use crate::config::ResolvedVotingConfig;
+use crate::types::validate_vote_round_id_hex;
 
 /// A ballot whose content matches its round's ballot attestation.
 ///
@@ -54,6 +55,8 @@ impl ResolvedVotingConfig {
     ///
     /// # Errors
     ///
+    /// - [`BallotAuthenticationError::InvalidRoundId`] if `round_id` is not 64
+    ///   lowercase hex characters;
     /// - [`BallotAuthenticationError::RoundNotAuthenticated`] if the round has
     ///   no authenticated config entry;
     /// - [`BallotAuthenticationError::BallotNotAttested`] if the entry carries
@@ -65,6 +68,12 @@ impl ResolvedVotingConfig {
         round_id: &str,
         ballot: Ballot,
     ) -> Result<AuthenticatedBallot, BallotAuthenticationError> {
+        validate_vote_round_id_hex(round_id).map_err(|error| {
+            BallotAuthenticationError::InvalidRoundId {
+                round_id: round_id.to_string(),
+                message: error.to_string(),
+            }
+        })?;
         let round = self
             .authenticated_rounds
             .iter()

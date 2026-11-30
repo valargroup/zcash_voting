@@ -108,6 +108,10 @@ impl BallotDigest {
 /// Why a served ballot was not authenticated.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum BallotAuthenticationError {
+    /// The round id is not 64 lowercase hex characters, the form resolved
+    /// config uses. Callers holding uppercase hex should lowercase it first.
+    #[error("round id {round_id} is not valid: {message}")]
+    InvalidRoundId { round_id: String, message: String },
     /// The resolved config has no authenticated entry for this round.
     #[error("round {round_id} is not authenticated in resolved voting config")]
     RoundNotAuthenticated { round_id: String },

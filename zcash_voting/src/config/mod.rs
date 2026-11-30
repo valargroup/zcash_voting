@@ -235,6 +235,17 @@ pub struct ResolvedVotingConfig {
     pub supported_versions: SupportedVersions,
     pub authenticated_rounds: Vec<AuthenticatedRound>,
     pub skipped_round_ids: Vec<String>,
+    /// Rounds whose `ballot_attestation` is present but malformed or not
+    /// signed by a trusted key over the current `pir_layout`.
+    ///
+    /// Without [`ResolvedStaticVotingConfig::require_ballot_attestation`] such
+    /// a round stays authenticated with `ballot_digest: None`, since whoever
+    /// can corrupt an attestation can also delete it. With the requirement the
+    /// round is also listed in `skipped_round_ids`. Either way a non-empty list
+    /// usually means an attestation went stale after a layout change or key
+    /// rotation and must be re-signed.
+    #[serde(default)]
+    pub invalid_attestation_round_ids: Vec<String>,
     pub conditions: Vec<ConfigCondition>,
 }
 
@@ -505,6 +516,7 @@ pub fn resolve_dynamic_voting_config(
         supported_versions: dynamic_config.supported_versions,
         authenticated_rounds: authenticated_rounds.authenticated_rounds,
         skipped_round_ids: authenticated_rounds.skipped_round_ids.clone(),
+        invalid_attestation_round_ids: authenticated_rounds.invalid_attestation_round_ids,
         conditions: vec![
             ConfigCondition {
                 kind: ConfigConditionKind::StaticHashPinVerified,
@@ -1100,6 +1112,7 @@ pub(crate) fn validate_and_convert_pir_layout(
 struct AuthenticatedRounds {
     authenticated_rounds: Vec<AuthenticatedRound>,
     skipped_round_ids: Vec<String>,
+    invalid_attestation_round_ids: Vec<String>,
 }
 
 fn authenticate_dynamic_rounds(
@@ -1110,32 +1123,64 @@ fn authenticate_dynamic_rounds(
 ) -> AuthenticatedRounds {
     let mut authenticated_rounds = Vec::new();
     let mut skipped_round_ids = Vec::new();
+    let mut invalid_attestation_round_ids = Vec::new();
     for (round_id, entry) in rounds {
-        match verify_round_entry(round_id, entry, trusted_keys, pir_layout) {
-            Some(round) if require_ballot_attestation && round.ballot_digest.is_none() => {
-                skipped_round_ids.push(round_id.clone())
+        let Some(round_auth) = verify_round_entry(round_id, entry, trusted_keys, pir_layout) else {
+            skipped_round_ids.push(round_id.clone());
+            continue;
+        };
+        let ballot_digest = match round_auth.ballot {
+            BallotAttestationStatus::Attested(digest) => Some(digest),
+            BallotAttestationStatus::Absent => None,
+            BallotAttestationStatus::Invalid => {
+                invalid_attestation_round_ids.push(round_id.clone());
+                None
             }
-            Some(round) => authenticated_rounds.push(round),
-            None => skipped_round_ids.push(round_id.clone()),
+        };
+        if require_ballot_attestation && ballot_digest.is_none() {
+            skipped_round_ids.push(round_id.clone());
+            continue;
         }
+        authenticated_rounds.push(AuthenticatedRound {
+            round_id: round_id.clone(),
+            ea_pk: round_auth.ea_pk,
+            ballot_digest,
+        });
     }
     AuthenticatedRounds {
         authenticated_rounds,
         skipped_round_ids,
+        invalid_attestation_round_ids,
     }
 }
 
-/// Authenticates one round entry, or returns `None` to skip it.
-///
-/// The v2 signatures must verify. A `ballot_attestation`, when present, must
-/// also verify; an entry whose attestation is malformed or untrusted is
-/// skipped rather than accepted without its ballot binding.
+/// A round entry whose v2 signatures verified.
+struct VerifiedRoundEntry {
+    ea_pk: Vec<u8>,
+    ballot: BallotAttestationStatus,
+}
+
+/// What a verified round entry's `ballot_attestation` establishes.
+enum BallotAttestationStatus {
+    /// No attestation in the entry.
+    Absent,
+    /// A trusted key signed this lowercase-hex ballot digest.
+    Attested(String),
+    /// An attestation is present but malformed, or no trusted key signed it
+    /// over this round's v3 payload (for example after a `pir_layout` change
+    /// or key rotation).
+    Invalid,
+}
+
+/// Verifies one round entry's v2 signatures, returning `None` to skip the
+/// round, and classifies its ballot attestation independently: an invalid
+/// attestation never rejects the v2 entry itself.
 fn verify_round_entry(
     round_id: &str,
     entry: &RoundEntry,
     trusted_keys: &[TrustedKey],
     pir_layout: PirLayout,
-) -> Option<AuthenticatedRound> {
+) -> Option<VerifiedRoundEntry> {
     if entry.auth_version != ROUND_AUTH_VERSION_V2 {
         return None;
     }
@@ -1149,27 +1194,38 @@ fn verify_round_entry(
         return None;
     }
 
-    let ballot_digest = match &entry.ballot_attestation {
-        None => None,
+    let ballot = match &entry.ballot_attestation {
+        None => BallotAttestationStatus::Absent,
         Some(raw) => {
-            let attestation: BallotAttestation = serde_json::from_value(raw.clone()).ok()?;
-            validate_lowercase_hex_32(&attestation.ballot_digest, "ballot_digest").ok()?;
-            let digest =
-                <[u8; 32]>::try_from(hex::decode(&attestation.ballot_digest).ok()?).ok()?;
-            let ballot_payload =
-                RoundAuthPayloadV3::new(round_id_bytes, ea_pk, pir_layout, digest).to_bytes();
-            if !any_trusted_signature(&ballot_payload, &attestation.signatures, trusted_keys) {
-                return None;
-            }
-            Some(attestation.ballot_digest.clone())
+            verify_ballot_attestation(raw, round_id_bytes, ea_pk, pir_layout, trusted_keys).map_or(
+                BallotAttestationStatus::Invalid,
+                BallotAttestationStatus::Attested,
+            )
         }
     };
 
-    Some(AuthenticatedRound {
-        round_id: round_id.to_string(),
+    Some(VerifiedRoundEntry {
         ea_pk: entry.ea_pk.clone(),
-        ballot_digest,
+        ballot,
     })
+}
+
+/// Decodes a raw `ballot_attestation` and returns its digest if a trusted key
+/// signed it over the round's v3 payload.
+fn verify_ballot_attestation(
+    raw: &serde_json::Value,
+    round_id_bytes: [u8; 32],
+    ea_pk: [u8; 32],
+    pir_layout: PirLayout,
+    trusted_keys: &[TrustedKey],
+) -> Option<String> {
+    let attestation: BallotAttestation = serde_json::from_value(raw.clone()).ok()?;
+    validate_lowercase_hex_32(&attestation.ballot_digest, "ballot_digest").ok()?;
+    let digest = <[u8; 32]>::try_from(hex::decode(&attestation.ballot_digest).ok()?).ok()?;
+    let ballot_payload =
+        RoundAuthPayloadV3::new(round_id_bytes, ea_pk, pir_layout, digest).to_bytes();
+    any_trusted_signature(&ballot_payload, &attestation.signatures, trusted_keys)
+        .then_some(attestation.ballot_digest)
 }
 
 /// True when at least one signature verifies `payload` under a trusted key.
@@ -1975,6 +2031,7 @@ mod tests {
                 ballot_digest: None,
             }],
             skipped_round_ids: vec![ROUND_ID_2.to_string()],
+            invalid_attestation_round_ids: vec![],
             conditions: vec![],
         };
         let mut with_different_skips = base.clone();
@@ -2013,6 +2070,7 @@ mod tests {
                 ballot_digest: None,
             }],
             skipped_round_ids: vec![],
+            invalid_attestation_round_ids: vec![],
             conditions: vec![],
         }
     }

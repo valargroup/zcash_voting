@@ -28,11 +28,16 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
     summaries persisted by earlier versions.
   - The field is additive. Earlier versions ignore it and authenticate the
     round from its v2 signatures as before. A round whose attestation is
-    present but malformed or not signed by a trusted key is skipped; other
-    rounds in the same config are unaffected.
+    present but malformed or not signed by a trusted key over the current
+    `pir_layout` is listed in the new public field
+    `ResolvedVotingConfig::invalid_attestation_round_ids` and treated as
+    unattested (`ballot_digest: None`); other rounds are unaffected.
+  - `authenticate_ballot` rejects a round id that is not 64 lowercase hex
+    characters with the new `BallotAuthenticationError::InvalidRoundId`.
   - The static config may set `require_ballot_attestation: true`. Because the
     static config is hash-pinned, the dynamic-config host cannot clear it;
-    when set, rounds without a valid attestation are skipped.
+    when set, rounds without a valid attestation, including those with an
+    invalid one, are skipped.
     `ResolvedStaticVotingConfig::require_ballot_attestation` is a new public
     field and defaults to `false` when absent.
 
