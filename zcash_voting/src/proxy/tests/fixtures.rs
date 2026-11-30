@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use proptest::prelude::*;
 use rand::{rngs::StdRng, SeedableRng};
 
@@ -19,7 +17,6 @@ use crate::{
     wire::{
         ProxyAllocationPreview, ProxyDelegateChoice, ProxyDelegationError, ProxyDelegationErrorKind,
     },
-    ChainAdvancePolicy, RoundHostContext,
 };
 
 /// A canonical 32-byte round id, so the round can own lifecycle identities.
@@ -311,26 +308,4 @@ pub(super) fn commit_confirmed(
         &HOTKEY_SECRET,
         &mut seeded_rng(seed),
     )
-}
-
-/// A host context at `now_seconds` for a round from `ceremony_start` to
-/// `vote_end`, either of which may be unauthenticated.
-pub(super) fn host_at(
-    now_seconds: u64,
-    ceremony_start_seconds: Option<u64>,
-    vote_end_time_seconds: Option<u64>,
-) -> RoundHostContext {
-    RoundHostContext {
-        configured_helper_urls: Vec::new(),
-        now_seconds,
-        ceremony_start_seconds,
-        vote_end_time_seconds,
-        vote_tree_node_urls: Vec::new(),
-        delegation: None,
-        chain_policy: ChainAdvancePolicy {
-            pending_repoll: Duration::from_millis(1),
-            ..ChainAdvancePolicy::default()
-        },
-        max_proof_concurrency: 1,
-    }
 }

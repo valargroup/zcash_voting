@@ -29,10 +29,11 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
     earlier version is sent without a fingerprint.
 - Proxy delegation (contracts v1), dormant while
   `proxy::PROXY_DELEGATION_ENABLED` is false. `zcash_voting::proxy` adds the
-  delegator calls (`availability`, `preview`, `commit`) and the registry
-  client (`proxy::registry`: registry cache, X handle search, active
-  delegates, paste and scan by `sv1…` delegate address, the pre-proving check of
-  each chosen delegate's proven entry). A commit takes the round hotkey,
+  delegator calls (`availability`, `preview`, `commit`, which read only the
+  round timing of `RoundHostContext::timing_only`) and the registry client
+  (`proxy::registry`: registry cache, X handle search, active delegates,
+  paste and scan by `sv1…` delegate address, the pre-proving check of each
+  chosen delegate's proven entry). A commit takes the round hotkey,
   which every DC derives from, and either delegates the whole weight or
   takes the kept share's ballot answers, which it records with the
   allocation in one transaction. A wallet first runs

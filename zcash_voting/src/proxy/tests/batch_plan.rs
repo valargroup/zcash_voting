@@ -6,7 +6,7 @@ use voting_circuits::proxy_delegation::{dc_slot_nullifier_hash, ProxyDelegationB
 use voting_crypto_deps::CircuitValue as _;
 
 use super::fixtures::{
-    answered_db_with_bundle_weights, commit, db_with_bundle_weights, host_at, hotkey_van, request,
+    answered_db_with_bundle_weights, commit, db_with_bundle_weights, hotkey_van, request,
     seeded_rng, van_comm_rand, FIXTURE_ROSTER, HOTKEY_SECRET, NETWORK, ROUND_ID, WALLET_ID,
 };
 use crate::wire::ProxyDelegateChoice;
@@ -21,6 +21,7 @@ use crate::{
         batch_layout, commit_allocation, load_allocation, preview_allocation, DcShareLayout,
     },
     storage::VotingDb,
+    vote_work::RoundHostContext,
     wire::ProxyAllocationPreview,
 };
 
@@ -180,8 +181,8 @@ fn rebuilding_the_same_slots_yields_byte_identical_dcs() {
 fn the_committed_layout_survives_a_rebuild_in_the_last_moment_window() {
     let db = db_with_bundle_weights(&[100]);
     // A 1,000-second round: committed before its window, rebuilt inside it.
-    let early = host_at(1_100, Some(1_000), Some(2_000));
-    let late = host_at(1_900, Some(1_000), Some(2_000));
+    let early = RoundHostContext::timing_only(1_100, Some(1_000), Some(2_000));
+    let late = RoundHostContext::timing_only(1_900, Some(1_000), Some(2_000));
     assert_eq!(batch_layout(&early), DcShareLayout::Standard);
     assert_eq!(batch_layout(&late), DcShareLayout::SingleShare);
     commit(&db, &three_delegates(), batch_layout(&early));

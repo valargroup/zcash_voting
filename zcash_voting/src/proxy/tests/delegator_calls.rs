@@ -4,8 +4,8 @@
 //! chosen delegate's registry check is `Ok` and the vote has not ended.
 
 use super::fixtures::{
-    answered_db_with_bundle_weights, choice, db_with_bundle_weights, host_at, FIXTURE_ROSTER,
-    HOTKEY_SECRET, ROUND_ID,
+    answered_db_with_bundle_weights, choice, db_with_bundle_weights, FIXTURE_ROSTER, HOTKEY_SECRET,
+    ROUND_ID,
 };
 use crate::{
     proxy::{batch_layout, commit, load_allocation, preview, preview_allocation},
@@ -23,7 +23,7 @@ const VOTE_END: u64 = 100_000;
 
 /// A host well before the round's last-moment window.
 fn early() -> RoundHostContext {
-    host_at(10, Some(0), Some(VOTE_END))
+    RoundHostContext::timing_only(10, Some(0), Some(VOTE_END))
 }
 
 /// Delegates 3 and 4 with half and a quarter of the weight, keeping the rest.
@@ -52,7 +52,10 @@ fn committed(db: &VotingDb) -> bool {
 #[test]
 fn a_preview_is_the_planner_s_split_and_records_nothing() {
     let db = answered_db_with_bundle_weights(&[100, 50]);
-    for host in [early(), host_at(90_000, Some(0), Some(VOTE_END))] {
+    for host in [
+        early(),
+        RoundHostContext::timing_only(90_000, Some(0), Some(VOTE_END)),
+    ] {
         let previewed = preview(&db, &request(), &host).unwrap();
 
         let plan =
@@ -291,22 +294,22 @@ fn a_commit_needs_the_round_s_timing_before_its_vote_end() {
     for (case, host, expected) in [
         (
             "no ceremony start",
-            host_at(10, None, Some(VOTE_END)),
+            RoundHostContext::timing_only(10, None, Some(VOTE_END)),
             ProxyDelegationErrorKind::Other,
         ),
         (
             "no vote end",
-            host_at(10, Some(0), None),
+            RoundHostContext::timing_only(10, Some(0), None),
             ProxyDelegationErrorKind::Other,
         ),
         (
             "an ended vote",
-            host_at(VOTE_END, Some(0), Some(VOTE_END)),
+            RoundHostContext::timing_only(VOTE_END, Some(0), Some(VOTE_END)),
             ProxyDelegationErrorKind::VoteEnded,
         ),
         (
             "the last-moment window opened",
-            host_at(VOTE_END - 1, Some(0), Some(VOTE_END)),
+            RoundHostContext::timing_only(VOTE_END - 1, Some(0), Some(VOTE_END)),
             ProxyDelegationErrorKind::PlanChanged,
         ),
     ] {

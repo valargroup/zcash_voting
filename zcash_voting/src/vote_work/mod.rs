@@ -117,6 +117,26 @@ pub struct RoundHostContext {
 }
 
 impl RoundHostContext {
+    /// A context carrying only the round's timing, for the calls that read
+    /// nothing else: the proxy `availability`, `preview` and `commit`. It
+    /// configures no helper, vote-tree node or delegation input.
+    pub fn timing_only(
+        now_seconds: u64,
+        ceremony_start_seconds: Option<u64>,
+        vote_end_time_seconds: Option<u64>,
+    ) -> Self {
+        Self {
+            configured_helper_urls: Vec::new(),
+            now_seconds,
+            ceremony_start_seconds,
+            vote_end_time_seconds,
+            vote_tree_node_urls: Vec::new(),
+            delegation: None,
+            chain_policy: ChainAdvancePolicy::default(),
+            max_proof_concurrency: 1,
+        }
+    }
+
     /// Last-moment buffer derived by the SDK timing policy, or `None` without
     /// authenticated timing.
     pub fn last_moment_buffer_seconds(&self) -> Option<u64> {

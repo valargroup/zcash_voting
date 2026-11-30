@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::fixtures::{
     already_voted, answered_db_with_bundle_weights, commit_confirmed, db_with_bundle_weights,
-    host_at, request, ROUND_ID, WALLET_ID,
+    request, ROUND_ID, WALLET_ID,
 };
 use crate::{
     config::WalletCapabilities,
@@ -76,7 +76,7 @@ fn available() -> Scenario {
         } }),
         params: Some(json!({ "params": { "max_delegates": 100 }, "next_delegate_index": 4 })),
         gov_nullifiers: GovNullifierProof::Unspent,
-        host: host_at(10, Some(0), Some(VOTE_END)),
+        host: RoundHostContext::timing_only(10, Some(0), Some(VOTE_END)),
     }
 }
 
@@ -127,7 +127,7 @@ fn every_result_applies_in_the_contract_s_order() {
         capabilities: json!({ "proxy_delegation_version": 0 }),
         params: Some(json!({ "params": { "proxy_dc_paused": true } })),
         gov_nullifiers: GovNullifierProof::Spent,
-        host: host_at(VOTE_END, None, None),
+        host: RoundHostContext::timing_only(VOTE_END, None, None),
         ..available()
     };
     let mut seen = Vec::new();
@@ -140,7 +140,7 @@ fn every_result_applies_in_the_contract_s_order() {
     seen.push(scenario.result(&db));
     scenario.gov_nullifiers = GovNullifierProof::Unspent;
     seen.push(scenario.result(&db));
-    scenario.host = host_at(VOTE_END, Some(0), Some(VOTE_END));
+    scenario.host = RoundHostContext::timing_only(VOTE_END, Some(0), Some(VOTE_END));
     seen.push(scenario.result(&db));
     scenario.host = available().host;
     seen.push(scenario.result(&db));
