@@ -867,6 +867,23 @@ pub struct RoundPlan {
     /// `fully_delegated_bundles`. Then `open_proposals` and
     /// `unrostered_intents` are empty and ballot intents are kept but ignored.
     pub nothing_left_to_vote: bool,
+    /// True while the plan owes proxy delegation work: a `ProxyDelegate` or
+    /// `AdvanceProxyBatch` step.
+    pub has_proxy_work: bool,
+    /// True while a proxy batch the plan proves or submits has not landed,
+    /// refused or not. Its bundle casts nothing until it lands, and sending
+    /// it can need the account's signer.
+    pub has_unlanded_proxy_batch: bool,
+    /// True when a `ProxyDelegate` step's bundle has no confirmed delegation,
+    /// so its batch proves the registration (ZKP1) from the round's PIR
+    /// snapshot.
+    pub proxy_needs_registration_proof: bool,
+    /// Bundles, ascending, whose first cast signs the bundle's delegation
+    /// once the round's proxy batches land: bundles with no proxy batch whose
+    /// delegation is neither confirmed nor on the chain lifecycle. A hardware
+    /// wallet signs them with the batches' registrations. Empty without a
+    /// proxy allocation.
+    pub kept_bundles_signing_first_cast: Vec<u32>,
 }
 
 /// Where one bundle's proxy delegation batch stands.

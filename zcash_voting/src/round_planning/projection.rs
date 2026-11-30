@@ -269,6 +269,35 @@ pub(crate) fn project(
     work_summary.needs_delegation_signing =
         !work_summary.delegation_bundles_needing_signing.is_empty();
 
+    let has_unlanded_proxy_batch = obligations.obligations.iter().any(|obligation| {
+        matches!(
+            obligation,
+            Obligation::ProxyDelegate { .. } | Obligation::AdvanceProxyBatch { .. }
+        )
+    });
+    let proxy_needs_registration_proof = obligations.obligations.iter().any(|obligation| {
+        matches!(obligation, Obligation::ProxyDelegate { bundle_index }
+                if delegation.get(bundle_index) != Some(&DelegationPhase::Confirmed))
+    });
+    // A bundle with a batch signs nothing of its own: the batch's
+    // registration is its delegation.
+    let kept_bundles_signing_first_cast = if snapshot.proxy_batches.is_empty() {
+        Vec::new()
+    } else {
+        delegation
+            .iter()
+            .filter(|(bundle_index, phase)| {
+                matches!(
+                    phase,
+                    DelegationPhase::Prepared
+                        | DelegationPhase::PcztBuilt
+                        | DelegationPhase::Proved
+                ) && !snapshot.proxy_batches.contains_key(bundle_index)
+            })
+            .map(|(&bundle_index, _)| bundle_index)
+            .collect()
+    };
+
     let has_unconfirmed_shares = snapshot.shares.iter().any(|share| !share.confirmed);
 
     // Once a persisted plan carries the designation it is what will be
@@ -335,6 +364,10 @@ pub(crate) fn project(
             .copied()
             .collect(),
         nothing_left_to_vote: obligations.nothing_left_to_vote,
+        has_proxy_work: has_unlanded_proxy_batch,
+        has_unlanded_proxy_batch,
+        proxy_needs_registration_proof,
+        kept_bundles_signing_first_cast,
     })
 }
 

@@ -328,7 +328,14 @@ them.
   `a_delegation_in_flight_holds_the_batch_until_it_resolves`). Until the
   batch lands, its step keeps `blocking_recovery` true, so a host shows an
   interrupted delegation as unfinished and resumes it like any other round
-  work (`a_proxy_only_round_plans_its_batch_without_a_ballot`).
+  work (`a_proxy_only_round_plans_its_batch_without_a_ballot`). The plan
+  derives the host's proxy flags from these obligations, so a host reads no
+  step kinds: `has_unlanded_proxy_batch` while a `ProxyDelegate` or
+  `AdvanceProxyBatch` is owed, `proxy_needs_registration_proof` when a
+  `ProxyDelegate` bundle's delegation is not confirmed, and
+  `kept_bundles_signing_first_cast`, the bundles without a batch whose
+  delegation is `Prepared`, `PcztBuilt` or `Proved`
+  (`the_plan_names_the_kept_bundles_that_sign_with_their_first_cast`).
 - **The two-way hold.** A pending batch spends its bundle's VAN at full
   authority, so it holds the bundle from every fresh cast and from dispatching
   an undispatched unit: neither `Cast`, `Delegate` nor `ReconcileChain` of a

@@ -909,6 +909,10 @@ impl TryFrom<session::RoundPlan> for RoundPlanView {
             proxy_batches: plan.proxy_batches.into_iter().map(Into::into).collect(),
             fully_delegated_bundles: plan.fully_delegated_bundles,
             nothing_left_to_vote: plan.nothing_left_to_vote,
+            has_proxy_work: plan.has_proxy_work,
+            has_unlanded_proxy_batch: plan.has_unlanded_proxy_batch,
+            proxy_needs_registration_proof: plan.proxy_needs_registration_proof,
+            kept_bundles_signing_first_cast: plan.kept_bundles_signing_first_cast,
             round_id: plan.round_id,
             pending_recovery: plan.pending_recovery,
             blocking_recovery: plan.blocking_recovery,
@@ -3012,6 +3016,10 @@ mod tests {
             }],
             fully_delegated_bundles: vec![3, 4],
             nothing_left_to_vote: true,
+            has_proxy_work: true,
+            has_unlanded_proxy_batch: true,
+            proxy_needs_registration_proof: false,
+            kept_bundles_signing_first_cast: vec![5],
         };
 
         let view = RoundPlanView::try_from(plan).unwrap();
@@ -3090,6 +3098,9 @@ mod tests {
         );
         assert_eq!(view.fully_delegated_bundles, vec![3, 4]);
         assert!(view.nothing_left_to_vote);
+        assert!(view.has_proxy_work && view.has_unlanded_proxy_batch);
+        assert!(!view.proxy_needs_registration_proof);
+        assert_eq!(view.kept_bundles_signing_first_cast, vec![5]);
         assert_eq!(view.next_steps[0].bundle_index, 1);
         assert_eq!(view.next_steps[2].proposal_id, 11);
         assert_eq!(view.next_steps[2].choice, 1);

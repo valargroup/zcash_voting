@@ -530,6 +530,19 @@ pub struct RoundPlanView {
     /// Every bundle is fully delegated, so no ballot is owed.
     #[serde(default)]
     pub nothing_left_to_vote: bool,
+    /// The plan owes proxy delegation work.
+    #[serde(default)]
+    pub has_proxy_work: bool,
+    /// A proxy batch the plan proves or submits has not landed.
+    #[serde(default)]
+    pub has_unlanded_proxy_batch: bool,
+    /// A proxy batch still proves its bundle's registration (ZKP1).
+    #[serde(default)]
+    pub proxy_needs_registration_proof: bool,
+    /// Bundles, ascending, whose first cast signs the bundle's delegation
+    /// once the round's proxy batches land.
+    #[serde(default)]
+    pub kept_bundles_signing_first_cast: Vec<u32>,
     pub round_id: String,
     pub pending_recovery: bool,
     pub blocking_recovery: bool,

@@ -55,6 +55,8 @@ fn a_proxy_only_round_plans_its_batch_without_a_ballot() {
         plan.delegation_bundles_needing_signing.is_empty(),
         "proving a batch asks the voter for no signature"
     );
+    assert!(plan.has_proxy_work && plan.has_unlanded_proxy_batch);
+    assert!(plan.proxy_needs_registration_proof);
     for stage in [
         ProxyBatchStage::Planned,
         ProxyBatchStage::Proved,
@@ -63,6 +65,26 @@ fn a_proxy_only_round_plans_its_batch_without_a_ballot() {
     ] {
         assert!(plan_at(stage).blocking_recovery, "{stage:?}");
     }
+}
+
+/// A batch on a bundle whose delegation is confirmed proves no
+/// registration, and a bundle without a batch whose delegation is still to
+/// sign is named as signing with its first cast; one on the chain lifecycle
+/// is not.
+#[test]
+fn the_plan_names_the_kept_bundles_that_sign_with_their_first_cast() {
+    let snapshot = snapshot()
+        .bundle(0, DelegationPhase::Confirmed)
+        .bundle(1, DelegationPhase::PcztBuilt)
+        .bundle(2, DelegationPhase::Submitted)
+        .proxy_batch(0, ProxyBatchStage::Planned)
+        .build();
+
+    let plan = plan_from_snapshot(&snapshot, &[1]).unwrap();
+
+    assert!(plan.has_unlanded_proxy_batch);
+    assert!(!plan.proxy_needs_registration_proof);
+    assert_eq!(plan.kept_bundles_signing_first_cast, vec![1]);
 }
 
 /// An undispatched vote on a bundle whose batch is pending is not dispatched:

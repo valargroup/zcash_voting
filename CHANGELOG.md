@@ -47,7 +47,9 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   holds the shared formats.
 - New round steps `NextStep::ProxyDelegate` and `NextStep::AdvanceProxyBatch`
   and the `proxy_delegation_batch` chain-submission kind. `RoundPlan` gains
-  `proxy_batches`, `fully_delegated_bundles` and `nothing_left_to_vote`.
+  `proxy_batches`, `fully_delegated_bundles`, `nothing_left_to_vote`,
+  `has_proxy_work`, `has_unlanded_proxy_batch`,
+  `proxy_needs_registration_proof` and `kept_bundles_signing_first_cast`.
 - `WalletCapabilities::proxy_delegation`, which offers `"v1"` only once the
   gate is open.
 - The `unstable-proxy-delegation` cargo feature opens the gate for tests and
