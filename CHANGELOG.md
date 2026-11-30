@@ -30,23 +30,23 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 - Proxy delegation (contracts v1), for rounds created with the proxy flag.
   `zcash_voting::proxy` adds the delegator calls (`availability`, `preview`,
   `commit`, which read only the round timing of
-  `RoundHostContext::timing_only`, then `status` and `progress`) and the
-  registry client (`proxy::registry`: registry cache, X handle search,
-  active delegates, paste and scan by `sv1…` delegate address, the
-  pre-proving check of each chosen delegate's proven entry). A commit runs
-  that check itself on the proven entries the host passes. It takes the
-  round hotkey, which every DC derives from, and either delegates the whole
-  weight or takes the kept share's ballot answers, which it records with the
-  allocation in one transaction. A wallet first runs
-  `DelegationPipeline::ensure_delegation_setups`, which builds each bundle's
-  delegation setup, without PIR or proving, for preview and commit to read.
-  Once a vote of the round has a saved share plan, preview and commit refuse
-  with `AlreadyVoted` and `availability` reports it. `offered` makes the
-  round and wallet checks without a fetch, so a host fetches the chain's
-  answers for `availability` only once it holds. A committed delegation is
-  final: a batch the chain refuses is sent again until it lands or voting
-  ends. Host types live in `zcash_voting::wire`, and `zcash_vote_delegate`
-  holds the shared formats.
+  `RoundHostContext::timing_only`, then `status`, whose `outcome` gives the
+  delegation job's state) and the registry client (`proxy::registry`:
+  registry cache, X handle search, active delegates, paste and scan by
+  `sv1…` delegate address, the pre-proving check of each chosen delegate's
+  proven entry). A commit runs that check itself on the proven entries the
+  host passes. It takes the round hotkey, which every DC derives from, and
+  either delegates the whole weight or takes the kept share's ballot
+  answers, which it records with the allocation in one transaction. A
+  wallet first runs `DelegationPipeline::ensure_delegation_setups`, which
+  builds each bundle's delegation setup, without PIR or proving, for preview
+  and commit to read. Once a vote of the round has a saved share plan,
+  preview and commit refuse with `AlreadyVoted` and `availability` reports
+  it. `offered` makes the round and wallet checks without a fetch, so a host
+  fetches the chain's answers for `availability` only once it holds. A
+  committed delegation is final: a batch the chain refuses is sent again
+  until it lands or voting ends. Host types live in `zcash_voting::wire`,
+  and `zcash_vote_delegate` holds the shared formats.
 - New round steps `NextStep::ProxyDelegate` and
   `NextStep::AdvanceProxyBatch`, the `proxy_delegation_batch`
   chain-submission kind, and DC share delivery through `SubmitShares`. From

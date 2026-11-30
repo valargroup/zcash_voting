@@ -28,8 +28,8 @@
 //!
 //! [`registry`] reads the delegate lists and checks each chosen delegate's
 //! proven entry before step 1 commits. The client
-//! API calls [`availability`], [`preview`], [`commit`], [`progress`] and
-//! [`status`] take and return the [`crate::wire`] types.
+//! API calls [`availability`], [`preview`], [`commit`] and [`status`] take
+//! and return the [`crate::wire`] types.
 //!
 //! Preview and commit read every bundle's delegation setup, which only
 //! delegation work writes. So a wallet first runs
@@ -115,9 +115,8 @@ pub(in crate::proxy) fn blob_array<const N: usize, E>(
 }
 
 pub use delegator::{
-    availability, commit, offered, preview, progress, status, DelegateBallotList,
-    ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS, PROXY_DELEGATION_CHAIN_VERSION,
-    PROXY_DELEGATION_WALLET_VERSION,
+    availability, commit, offered, preview, status, DelegateBallotList, ProxyAvailabilityInputs,
+    CIRCUIT_FINGERPRINTS, PROXY_DELEGATION_CHAIN_VERSION, PROXY_DELEGATION_WALLET_VERSION,
 };
 #[cfg(test)]
 pub(crate) use planner::{

@@ -24,7 +24,7 @@ use crate::{
     chain_submission::tests::scripted_chain::{accepted, chain_height, landed, ScriptedChain},
     helper::transport::{HelperFuture, HelperResponse, HelperTransport},
     proxy::{
-        progress, status,
+        status,
         tests::submission_fixtures::{
             batch_digest, bound_executor, proved_batch_for, scripted_chain_config, two_delegates,
             FixtureAnchor, ProvedBatchFixture, HOTKEY_SECRET, ROUND_ID, WALLET_ID,
@@ -43,8 +43,8 @@ use crate::{
         ShareTrackingReport,
     },
     wire::{
-        DelegateBallotKind, DelegateBallotView, ProxyDelegateChoice, ProxyDelegationProgress,
-        ProxyDelegationStage, ProxyRoundPhase,
+        DelegateBallotKind, DelegateBallotView, ProxyAllocationOutcome, ProxyAllocationStatus,
+        ProxyDelegateChoice, ProxyDelegationStage, ProxyRoundPhase,
     },
     ChainSubmissionControl, HelperClient, HelperHealth, RoundExecutor, RoundHostContext,
     RoundStepDisposition, RoundStepFailureKind,
@@ -374,25 +374,29 @@ fn delegations(
     ballots: &DelegateBallotList,
     phase: ProxyRoundPhase,
 ) -> Vec<(u32, u64, ProxyDelegationStage, DelegateBallotView)> {
-    status(round.db(), ROUND_ID, ballots, phase)
+    status(round.db(), ROUND_ID, Some(ballots), phase)
         .unwrap()
         .expect("the fixture round has an allocation")
         .delegations
         .into_iter()
-        .map(|view| (view.delegate_index, view.ballots, view.stage, view.ballot))
+        .map(|view| {
+            let ballot = view.ballot.expect("a ballot list was given");
+            (view.delegate_index, view.ballots, view.stage, ballot)
+        })
         .collect()
 }
 
-/// The delegation job's progress in the active round.
-fn job(round: &LandedRound) -> ProxyDelegationProgress {
-    progress(
-        round.db(),
-        ROUND_ID,
-        &ballot_list(&[]),
-        ProxyRoundPhase::Active,
-    )
-    .unwrap()
-    .unwrap()
+/// The status the delegation job reads in the active round, without the
+/// ballot list.
+fn job(round: &LandedRound) -> ProxyAllocationStatus {
+    status(round.db(), ROUND_ID, None, ProxyRoundPhase::Active)
+        .unwrap()
+        .unwrap()
+}
+
+/// The job's outcome in the active round, at the host's clock.
+fn outcome(round: &LandedRound) -> ProxyAllocationOutcome {
+    job(round).outcome(round.host.now_seconds, round.vote_end())
 }
 
 /// One background tracking pass over the round's shares with the host
@@ -517,8 +521,8 @@ async fn a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_re
         "tracking owns them already"
     );
     assert!(
-        job(&round).planned_immediate,
-        "both are planned as they land"
+        !job(&round).immediate_reveals_confirmed,
+        "both are planned at once as they land"
     );
 
     assert_eq!(
@@ -552,8 +556,8 @@ async fn a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_re
         "the run delivers DC 0 and polls neither reveal"
     );
     let handed_off = job(&round);
-    assert!(handed_off.planned_immediate);
-    assert!(!handed_off.immediate_reveal_confirmed && !handed_off.is_complete());
+    assert!(!handed_off.immediate_reveals_confirmed);
+    assert_eq!(outcome(&round), ProxyAllocationOutcome::HandingOff);
     assert!(handed_off
         .delegations
         .iter()
@@ -576,8 +580,7 @@ async fn a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_re
     assert_eq!(confirmed.confirmed, share_zeros);
     assert_eq!(confirmed.next_delay_seconds, None);
     assert_eq!(round.helpers.posts().len(), delivered);
-    let revealed = job(&round);
-    assert!(revealed.immediate_reveal_confirmed && revealed.is_complete());
+    assert_eq!(outcome(&round), ProxyAllocationOutcome::Complete);
     assert!(pending().is_empty());
     assert!(dc_steps(&round.steps()).is_empty());
 }
@@ -728,10 +731,8 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
     let active = ProxyRoundPhase::Active;
 
     // Committed and proved, nothing sent: 23% and 17% of 100 ballots.
-    let committed = status(round.db(), ROUND_ID, &none, active)
-        .unwrap()
-        .unwrap();
-    assert_eq!(committed.kept_ballots, 60);
+    assert_eq!(job(&round).kept_ballots, 60);
+    assert_eq!(outcome(&round), ProxyAllocationOutcome::Preparing);
     assert_eq!(
         delegations(&round, &none, active),
         [
@@ -749,15 +750,20 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
         ]
     );
     let landed = job(&round);
-    assert!(!landed.planned_immediate && !landed.refused_by_chain);
+    assert!(landed.immediate_reveals_confirmed && !landed.refused_by_chain);
 
     assert_eq!(
         round.run(submit(slot_of(&round, 17), 0)).await.disposition,
         RoundStepDisposition::Advanced
     );
-    assert!(
-        !job(&round).is_complete(),
+    assert_eq!(
+        outcome(&round),
+        ProxyAllocationOutcome::HandingOff,
         "one delegation is not handed off"
+    );
+    assert_eq!(
+        job(&round).outcome(round.vote_end(), round.vote_end()),
+        ProxyAllocationOutcome::Expired
     );
     let published = ballot_list(&[(5, &[1]), (17, &[0])]);
     assert_eq!(
@@ -788,6 +794,13 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
         ballot(NotCounted, &[]),
         "delegate 5 published no ballot before the tally"
     );
+    assert_eq!(
+        status(round.db(), ROUND_ID, None, closed)
+            .unwrap()
+            .unwrap()
+            .outcome(round.vote_end(), round.vote_end()),
+        ProxyAllocationOutcome::NotCounted
+    );
 
     // With both handed off the job is complete: a standard DC plans no
     // share at once, so no reveal holds it back.
@@ -795,9 +808,7 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
         round.run(submit(slot_of(&round, 5), 0)).await.disposition,
         RoundStepDisposition::Advanced
     );
-    let done = job(&round);
-    assert!(!done.planned_immediate);
-    assert!(done.is_complete());
+    assert_eq!(outcome(&round), ProxyAllocationOutcome::Complete);
 }
 
 /// A delayed share every helper holding it drops is not lost: once it is

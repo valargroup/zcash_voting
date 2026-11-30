@@ -74,11 +74,6 @@ fn kind<T: std::fmt::Debug>(result: Result<T, ProxyDelegationError>) -> ProxyDel
     result.expect_err("the call is refused").kind
 }
 
-/// The fixture round's complete ballot list, with no ballot in it.
-fn no_ballots() -> DelegateBallotList {
-    DelegateBallotList::from_response(ROUND_ID, b"{}").unwrap()
-}
-
 /// Whether the round has an allocation.
 fn committed(db: &VotingDb) -> bool {
     load_allocation(db, ROUND_ID).unwrap().is_some()
@@ -286,14 +281,14 @@ fn a_commit_records_the_previewed_plan() {
             .sum()
     };
     assert_eq!((delegated(3), delegated(4)), (75, 38));
-    let view = status(&db, ROUND_ID, &no_ballots(), ProxyRoundPhase::Active)
+    let view = status(&db, ROUND_ID, None, ProxyRoundPhase::Active)
         .unwrap()
         .unwrap();
     assert_eq!(view.kept_ballots, previewed.kept_ballots);
     assert!(view
         .delegations
         .iter()
-        .all(|view| view.stage == ProxyDelegationStage::Preparing));
+        .all(|view| view.stage == ProxyDelegationStage::Preparing && view.ballot.is_none()));
 }
 
 /// A commit checks every choice against the proven records itself and
@@ -441,15 +436,20 @@ fn a_request_the_wallet_cannot_fund_or_read_is_refused() {
 }
 
 #[test]
-fn the_status_view_needs_the_round_s_ballot_list() {
+fn the_status_view_refuses_another_round_s_ballot_list() {
     let db = answered_db_with_bundle_weights(&[100, 50]);
     let other_round = DelegateBallotList::from_response(&"02".repeat(32), b"{}").unwrap();
     assert_eq!(
-        kind(status(&db, ROUND_ID, &other_round, ProxyRoundPhase::Active)),
+        kind(status(
+            &db,
+            ROUND_ID,
+            Some(&other_round),
+            ProxyRoundPhase::Active
+        )),
         ProxyDelegationErrorKind::Other
     );
     assert_eq!(
-        status(&db, ROUND_ID, &no_ballots(), ProxyRoundPhase::Active).unwrap(),
+        status(&db, ROUND_ID, None, ProxyRoundPhase::Active).unwrap(),
         None,
         "no allocation yet"
     );

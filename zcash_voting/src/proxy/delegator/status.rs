@@ -1,5 +1,6 @@
 //! The status view (plan §4.4 Status view, §4.5 Job), a plain view model
-//! with no proofs and no reveal counter (decisions 35 and 42).
+//! with no proofs and no reveal counter (decisions 35 and 42), and the job's
+//! outcome read from it.
 //!
 //! The stages and ballot kinds are contracts-v1 §15.1's. While the round is
 //! active a DC is `Preparing` before submission, `Submitting` while on the
@@ -22,70 +23,71 @@ use crate::{
     storage::{queries, VotingDb},
     types::VotingError,
     wire::{
-        DelegateBallotKind, DelegateBallotView, ProxyAllocationStatus, ProxyDelegationError,
-        ProxyDelegationProgress, ProxyDelegationStage, ProxyDelegationView, ProxyRoundPhase,
+        DelegateBallotKind, DelegateBallotView, ProxyAllocationOutcome, ProxyAllocationStatus,
+        ProxyDelegationError, ProxyDelegationStage, ProxyDelegationView, ProxyRoundPhase,
     },
 };
 
 /// The delegator's view of the wallet's allocation for `round_id`, or `None`
-/// before one is committed. `ballots` is the round's ballot list.
-/// Reads in one transaction and writes nothing.
+/// before one is committed, with the job's flags, from one read transaction
+/// that writes nothing. `ballots` is the round's ballot list; without one,
+/// as the job's own read needs none, each delegation's `ballot` is `None`.
 pub fn status(
     db: &VotingDb,
     round_id: &str,
-    ballots: &DelegateBallotList,
+    ballots: Option<&DelegateBallotList>,
     phase: ProxyRoundPhase,
 ) -> Result<Option<ProxyAllocationStatus>, ProxyDelegationError> {
-    let Some(round) = RoundDelegations::load(db, round_id, ballots)? else {
+    if ballots.is_some_and(|ballots| !ballots.is_for_round(round_id)) {
+        return Err(ProxyDelegationError::other(format!(
+            "the delegate ballot list is not round {round_id}'s"
+        )));
+    }
+    let Some(round) = RoundDelegations::load(db, round_id)? else {
         return Ok(None);
     };
     Ok(Some(ProxyAllocationStatus {
         delegations: round.views(ballots, phase),
         kept_ballots: round.kept_ballots()?,
-    }))
-}
-
-/// The delegation job's view, with [`status`]'s delegations from the same
-/// inputs. The job completes once every delegation is handed off and, if
-/// `planned_immediate`, `immediate_reveal_confirmed` (plan §4.5 Job).
-pub fn progress(
-    db: &VotingDb,
-    round_id: &str,
-    ballots: &DelegateBallotList,
-    phase: ProxyRoundPhase,
-) -> Result<Option<ProxyDelegationProgress>, ProxyDelegationError> {
-    let Some(round) = RoundDelegations::load(db, round_id, ballots)? else {
-        return Ok(None);
-    };
-    let reveals: Vec<bool> = round
-        .landed
-        .values()
-        .filter_map(LandedDcShares::immediate_share)
-        .map(|share| share.confirmed)
-        .collect();
-    Ok(Some(ProxyDelegationProgress {
-        delegations: round.views(ballots, phase),
-        planned_immediate: !reveals.is_empty(),
-        immediate_reveal_confirmed: !reveals.is_empty()
-            && reveals.iter().all(|confirmed| *confirmed),
         refused_by_chain: round
             .batches
             .values()
             .any(|status| status.progress == ProxyBatchStage::Refused),
+        immediate_reveals_confirmed: round
+            .landed
+            .values()
+            .filter_map(LandedDcShares::immediate_share)
+            .all(|share| share.confirmed),
     }))
 }
 
-impl ProxyDelegationProgress {
-    /// Whether the allocation's job is done: there is a delegation, every
-    /// one is `HandedOff`, and, if `planned_immediate`,
-    /// `immediate_reveal_confirmed`.
-    pub fn is_complete(&self) -> bool {
-        !self.delegations.is_empty()
-            && self
-                .delegations
-                .iter()
-                .all(|view| view.stage == ProxyDelegationStage::HandedOff)
-            && (!self.planned_immediate || self.immediate_reveal_confirmed)
+impl ProxyAllocationStatus {
+    /// What the status means for the delegation job at `now_seconds`, the
+    /// first that applies: `Complete` once every delegation is handed off and
+    /// every share sent at once is revealed (plan §4.5 Job), `NotCounted`
+    /// once one is not counted, `Expired` from `vote_end_seconds`,
+    /// `Refused` while the chain refuses a batch, and otherwise the least
+    /// advanced delegation's step.
+    pub fn outcome(&self, now_seconds: u64, vote_end_seconds: u64) -> ProxyAllocationOutcome {
+        let stages = || self.delegations.iter().map(|view| view.stage);
+        if !self.delegations.is_empty()
+            && stages().all(|stage| stage == ProxyDelegationStage::HandedOff)
+            && self.immediate_reveals_confirmed
+        {
+            ProxyAllocationOutcome::Complete
+        } else if stages().any(|stage| stage == ProxyDelegationStage::NotCounted) {
+            ProxyAllocationOutcome::NotCounted
+        } else if now_seconds >= vote_end_seconds {
+            ProxyAllocationOutcome::Expired
+        } else if self.refused_by_chain {
+            ProxyAllocationOutcome::Refused
+        } else if stages().any(|stage| stage == ProxyDelegationStage::Preparing) {
+            ProxyAllocationOutcome::Preparing
+        } else if stages().any(|stage| stage == ProxyDelegationStage::Submitting) {
+            ProxyAllocationOutcome::Submitting
+        } else {
+            ProxyAllocationOutcome::HandingOff
+        }
     }
 }
 
@@ -101,17 +103,8 @@ struct RoundDelegations {
 
 impl RoundDelegations {
     /// Reads everything in one read transaction. `None` without an
-    /// allocation. `ballots` is the round's ballot list.
-    fn load(
-        db: &VotingDb,
-        round_id: &str,
-        ballots: &DelegateBallotList,
-    ) -> Result<Option<Self>, ProxyDelegationError> {
-        if !ballots.is_for_round(round_id) {
-            return Err(ProxyDelegationError::other(format!(
-                "the delegate ballot list is not round {round_id}'s"
-            )));
-        }
+    /// allocation.
+    fn load(db: &VotingDb, round_id: &str) -> Result<Option<Self>, ProxyDelegationError> {
         let wallet_id = db.wallet_id();
         db.read_transaction("load proxy delegation status", |tx| {
             let Some(allocation) = load_allocation_on(tx, round_id, &wallet_id)? else {
@@ -138,10 +131,11 @@ impl RoundDelegations {
         })
     }
 
-    /// One view per chosen delegate, in request order.
+    /// One view per chosen delegate, in request order, each with its ballot
+    /// from `ballots` when given.
     fn views(
         &self,
-        ballots: &DelegateBallotList,
+        ballots: Option<&DelegateBallotList>,
         phase: ProxyRoundPhase,
     ) -> Vec<ProxyDelegationView> {
         self.allocation
@@ -169,7 +163,8 @@ impl RoundDelegations {
                             .map(LandedDcShares::progress);
                         dc_stage(batch, delivery, phase)
                     })),
-                    ballot: ballot_view(ballots.options(choice.delegate_index), phase),
+                    ballot: ballots
+                        .map(|ballots| ballot_view(ballots.options(choice.delegate_index), phase)),
                 }
             })
             .collect()

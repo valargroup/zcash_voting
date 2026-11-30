@@ -2447,12 +2447,13 @@ completes such a round from the plan as it completes a vote
 `a_single_share_dc_sends_share_zero_at_once_and_tracking_confirms_its_reveal`,
 `a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking`).
 
-**Status.** The delegator's status view (`proxy::status`, `proxy::progress`)
-reads hand-off and completion from these rows and writes nothing. Its stages
+**Status.** The delegator's status view (`proxy::status`) reads hand-off and
+completion from these rows in one transaction and writes nothing; a host
+that passes no ballot list, as the job does, gets no ballots. Its stages
 are contracts-v1 §15.1's, and the `proxy::delegator::status` module maps a
 DC's batch and rows to them. A reveal only decides the job's completion: the
-job's progress reports a share 0 planned with `submit_at = 0` and whether
-background tracking confirmed every such reveal
+status reports whether background tracking confirmed every share 0 planned
+with `submit_at = 0`, and its `outcome` is `Complete` only then
 (`a_dc_s_stage_follows_its_batch_then_its_shares`,
 `once_the_round_closes_only_a_handed_off_dc_is_counted`,
 `the_status_view_follows_each_delegation_from_preparing_to_handed_off`,

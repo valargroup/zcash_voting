@@ -24,17 +24,19 @@ use crate::{
     phases::DelegationPhase,
     pir::PirFleet,
     proxy::{
-        progress, status,
+        status,
         tests::submission_fixtures::{
             batch_digest, bound_executor, proved_batch, scripted_chain_config, FixtureAnchor,
             ProvedBatchFixture, HOTKEY_SECRET, NETWORK, ROUND_ID, WALLET_ID,
         },
-        DelegateBallotList,
     },
     round::VotingDb,
     session::{Decision, NextStep, ProxyBatchStage},
     types::DelegationProgressReporter,
-    wire::{ProxyDelegationProgress, ProxyDelegationStage, ProxyRoundPhase, RoundPlanView},
+    wire::{
+        ProxyAllocationOutcome, ProxyAllocationStatus, ProxyDelegationStage, ProxyRoundPhase,
+        RoundPlanView,
+    },
     BallotIntent, ChainSubmissionControl, DelegationStepInputs, HelperClient, HelperHealth,
     HyperTransport, RoundExecutor, RoundHostContext, RoundStepDisposition, RoundStepFailureKind,
     RoundStepProgress, VotingError, VotingHotkey,
@@ -304,15 +306,10 @@ fn vote_recovery_stored(db: &VotingDb) -> bool {
 }
 
 /// The delegation job's progress, with no ballot published.
-fn job(round: &Round) -> ProxyDelegationProgress {
-    progress(round.db(), ROUND_ID, &no_ballots(), ProxyRoundPhase::Active)
+fn job(round: &Round) -> ProxyAllocationStatus {
+    status(round.db(), ROUND_ID, None, ProxyRoundPhase::Active)
         .unwrap()
         .unwrap()
-}
-
-/// The round's complete ballot list, with no ballot in it.
-fn no_ballots() -> DelegateBallotList {
-    DelegateBallotList::from_response(ROUND_ID, b"{}").unwrap()
 }
 
 /// Each delegation's `(delegate, ballots, stage)` in the status view.
@@ -320,7 +317,7 @@ fn delegation_stages(
     round: &Round,
     phase: ProxyRoundPhase,
 ) -> Vec<(u32, u64, ProxyDelegationStage)> {
-    status(round.db(), ROUND_ID, &no_ballots(), phase)
+    status(round.db(), ROUND_ID, None, phase)
         .unwrap()
         .unwrap()
         .delegations
@@ -529,7 +526,11 @@ async fn a_refused_batch_stays_pending_and_is_sent_again() {
         let outcomes = chain_outcomes(&progress);
         assert_eq!(diagnostic_kind(outcomes.last().unwrap()), kind, "{code}");
 
-        assert!(job(&round).refused_by_chain, "{code}");
+        assert_eq!(
+            job(&round).outcome(round.host.now_seconds, u64::MAX),
+            ProxyAllocationOutcome::Refused,
+            "{code}"
+        );
         assert_eq!(round.stage(), ProxyBatchStage::Refused);
         assert!(round.refused_in_view(), "{code}");
         assert!(round.executor.plan().unwrap().next_steps.contains(&STEP));

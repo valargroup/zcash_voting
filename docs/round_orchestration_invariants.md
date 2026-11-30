@@ -394,13 +394,16 @@ them.
 - **A refused batch.** A pause or any other refusal leaves the batch
   `Refused` and the step `Pending`, so the next step sends it again until it
   lands or voting ends (`a_refused_batch_stays_pending_and_is_sent_again`).
-- **Status view.** `proxy::status` and `proxy::progress` read the batch
-  progress round planning reads, plus each landed DC's delivery, in one read
-  transaction, and plan nothing; `proxy::delegator::status` maps them to
-  contracts-v1 §15.1's stages. A refused batch shows as submitting, and the job's progress
-  flags it. Once the round closes a batch that never landed is not counted
+- **Status view.** `proxy::status` reads the batch progress round planning
+  reads, plus each landed DC's delivery, in one read transaction, and plans
+  nothing; `proxy::delegator::status` maps them to contracts-v1 §15.1's
+  stages. A refused batch shows as submitting, and the status flags it. Once
+  the round closes a batch that never landed is not counted. The status's
+  `outcome` reads the job's state from it: complete, not counted, expired,
+  refused, then the least advanced step
   (`a_refused_batch_stays_pending_and_is_sent_again`,
-  `a_delegation_is_as_far_as_its_least_advanced_dc`).
+  `a_delegation_is_as_far_as_its_least_advanced_dc`,
+  `the_job_outcome_takes_the_first_that_applies`).
 - **The persisted batch layout.** The share layout is chosen once, from the
   last-moment window, when the allocation is committed: single share if and
   only if `RoundHostContext::is_last_moment()`, the call casts use, and the

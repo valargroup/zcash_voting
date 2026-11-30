@@ -165,32 +165,48 @@ pub struct ProxyDelegationView {
     pub ballots: u64,
     /// Where the delegation stands.
     pub stage: ProxyDelegationStage,
-    /// The delegate's ballot as published.
-    pub ballot: DelegateBallotView,
+    /// The delegate's ballot as published, or `None` when the status was
+    /// read without the round's ballot list.
+    pub ballot: Option<DelegateBallotView>,
 }
 
-/// The round's committed allocation.
+/// The round's committed allocation, from one snapshot.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ProxyAllocationStatus {
     /// One view per chosen delegate, in request order.
     pub delegations: Vec<ProxyDelegationView>,
     /// The ballots the wallet votes itself.
     pub kept_ballots: u64,
-}
-
-/// The delegation job's view of a committed allocation.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct ProxyDelegationProgress {
-    /// One view per chosen delegate, in request order.
-    pub delegations: Vec<ProxyDelegationView>,
-    /// Some landed DC's share 0 was planned with `submit_at = 0`, so the
-    /// job completes only on its confirmed reveal.
-    pub planned_immediate: bool,
-    /// `planned_immediate`, and every such share 0's reveal is confirmed.
-    pub immediate_reveal_confirmed: bool,
     /// The chain refused a sent batch's last attempt. The job keeps sending
     /// it until it lands or voting ends.
     pub refused_by_chain: bool,
+    /// Every landed DC's share sent at once (share 0 planned with
+    /// `submit_at = 0`) has its reveal confirmed; true when none was sent at
+    /// once.
+    pub immediate_reveals_confirmed: bool,
+}
+
+/// What a committed allocation's status means for its delegation job, the
+/// first that applies in this order (see `ProxyAllocationStatus::outcome`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProxyAllocationOutcome {
+    /// Every delegation is handed off and every share sent at once is
+    /// revealed.
+    Complete,
+    /// The round closed with a delegation not handed off.
+    NotCounted,
+    /// The vote end passed first.
+    Expired,
+    /// The chain refused a sent batch; the job sends it again until it lands
+    /// or voting ends.
+    Refused,
+    /// The least advanced delegation is still being proved.
+    Preparing,
+    /// The least advanced delegation's batch is on the wire.
+    Submitting,
+    /// Every batch landed and shares are being handed off or revealed.
+    HandingOff,
 }
 
 /// The failures the delegator's screens tell apart.

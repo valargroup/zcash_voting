@@ -3,8 +3,8 @@
 //!
 //! In round order: [`availability`] (before [`preview`] and again just before
 //! [`commit`], once [`offered`] says the chain's answers are worth fetching),
-//! [`preview`], [`commit`], then [`progress`] and [`status`]
-//! while the delegation runs.
+//! [`preview`], [`commit`], then [`status`] while the
+//! delegation runs.
 //! Every call fails with a [`ProxyDelegationError`](crate::wire::ProxyDelegationError).
 
 mod availability;
@@ -17,7 +17,7 @@ pub use availability::{
     PROXY_DELEGATION_CHAIN_VERSION, PROXY_DELEGATION_WALLET_VERSION,
 };
 pub use ballots::DelegateBallotList;
-pub use status::{progress, status};
+pub use status::status;
 
 #[cfg(test)]
 pub(crate) use status::{dc_stage, delegation_stage};
