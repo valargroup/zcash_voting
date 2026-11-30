@@ -756,6 +756,12 @@ pub(crate) trait StoredShare: ShareSchedule {
     fn ambiguous_urls(&self) -> &[String];
     /// Helpers reserved before a POST whose outcome is not yet recorded.
     fn attempting_urls(&self) -> &[String];
+    /// The helpers a pass tries before the rest of the fleet, as the
+    /// share's initial delivery does: a DC share's planned helpers, which
+    /// keep the plan's per-helper spread. A vote share names none.
+    fn planned_helpers(&self) -> &[String] {
+        &[]
+    }
 }
 
 impl StoredShare for ShareDelegationRecord {
@@ -1222,6 +1228,7 @@ async fn track_share<S: TrackedShare>(
     let mut attempted_urls_this_pass = Vec::new();
     let target_count =
         effective_share_submission_target_count(share.target_count(), configured_fleet.len());
+    let planned_urls = configured_fleet.filter(share.planned_helpers());
     let mut current_time = params.now_seconds.saturating_add(elapsed_seconds());
     // An acceptance records its own hand-off; this one is for a share the
     // fleet's change placed.
@@ -1322,6 +1329,7 @@ async fn track_share<S: TrackedShare>(
                 definite_acceptance_urls: delivery_state.accepted_urls(),
                 ambiguous_urls: &configured_outcome_unknown_urls,
                 interrupted_attempt_urls: &configured_interrupted_attempt_urls,
+                planned_urls: &planned_urls,
                 target_count,
                 schedule,
                 candidates: if reconcile_interrupted_only {

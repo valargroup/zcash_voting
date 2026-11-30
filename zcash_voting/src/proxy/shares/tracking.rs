@@ -53,6 +53,10 @@ impl StoredShare for DcShareRecord {
     fn attempting_urls(&self) -> &[String] {
         &self.attempting_urls
     }
+
+    fn planned_helpers(&self) -> &[String] {
+        &self.target_servers
+    }
 }
 
 /// The journal of `params.share`, a share of the DC in `dc_slot` of its

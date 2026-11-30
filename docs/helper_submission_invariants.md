@@ -2469,9 +2469,13 @@ across job errors, hardware waits and restarts. Each pass walks the round's
 unconfirmed vote shares, then every unconfirmed share of its planned, landed
 DCs, through the same routine: the same status-check and overdue timing,
 configured-helper quorum, top-up of a short share, resubmission order,
-journaling, cutoff and cancellation ("Recovery invariants"). Two rules are
-the DC's own. A pass records a DC share's hand-off once its reachable target
-holds it, as delivery does. And a short DC share is re-posted to its
+journaling, cutoff and cancellation ("Recovery invariants"). Three rules
+are the DC's own. A pass records a DC share's hand-off once its reachable
+target holds it, as delivery does. It tries a DC share's planned helpers
+before the rest of the fleet, as delivery does, so a share it delivers
+keeps the plan's per-helper spread
+(`tracking_delivers_an_untouched_share_to_its_planned_helpers`). And a
+short DC share is re-posted to its
 configured helpers with an unknown outcome on every pass, keeping its
 `submit_at`, where a vote share waits until it is overdue: a DC is
 delivered as its batch lands, when helpers' trees may still lag behind it

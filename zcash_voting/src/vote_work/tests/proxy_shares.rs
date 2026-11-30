@@ -692,6 +692,35 @@ async fn a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking() {
     );
 }
 
+/// Tracking that delivers a share no helper has reached yet sends it to its
+/// planned helpers first, as delivery does, so no helper takes more of a
+/// DC's shares than the plan gave it.
+#[tokio::test]
+async fn tracking_delivers_an_untouched_share_to_its_planned_helpers() {
+    let round = landed_round(DcShareLayout::Standard).await;
+
+    track(&round, round.host.now_seconds, true).await;
+
+    let conn = round.db().conn();
+    let mut statement = conn
+        .prepare("SELECT target_servers, sent_to_urls FROM proxy_dc_shares")
+        .unwrap();
+    let placements: Vec<(String, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(placements.len(), 32);
+    for (planned, sent) in placements {
+        let sorted = |json: &str| {
+            let mut urls: Vec<String> = serde_json::from_str(json).unwrap();
+            urls.sort();
+            urls
+        };
+        assert_eq!(sorted(&sent), sorted(&planned));
+    }
+}
+
 /// The acceptance that places a share at its reachable target records the
 /// hand-off in the same transaction, so a pass stopped right after it still
 /// leaves the DC counted once the round closes.
