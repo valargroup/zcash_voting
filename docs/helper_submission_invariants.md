@@ -2347,10 +2347,16 @@ ballot intent and recovery JSON, and a DC has neither
 
 **Planning.** A DC is planned once its batch landed, and only then, which a
 trigger enforces against the batch's confirmed lifecycle row. The
-`AdvanceProxyBatch` step that sees the batch land plans every DC of it
-with the round hotkey, probing the fleet once, so background tracking owns
-the shares from then on; without the hotkey, or if that fails, the DC's
-delivery step plans it. Its plan
+`AdvanceProxyBatch` step that sees the batch land plans every unplanned
+landed DC of the round with the round hotkey, probing the fleet once, so
+background tracking owns the shares from then on. Landing and planning are
+two writes, so a landed DC without a plan, as a wallet that stopped during
+the probe leaves, keeps its round listed for tracking
+(`pending_share_rounds`), and a tracking pass that holds the hotkey plans
+it the same way, on the round's schedule when the host passes its
+last-moment buffer (`ShareTrackingParams::last_moment_buffer_seconds`);
+the DC's delivery step plans it too
+(`tracking_plans_a_dc_its_landing_left_unplanned`). Its plan
 is made by the proxy share planner, keyed by `(round, wallet, bundle,
 dc_slot)`, never by the votes table's planner. The planner passes
 `single_share = (layout == 1)` from the layout the DC's slot committed and

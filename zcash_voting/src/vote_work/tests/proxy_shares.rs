@@ -431,6 +431,7 @@ async fn track_in(
             vote_end_time_seconds: round.host.vote_end_time_seconds,
             policy: ShareTimingPolicy::default(),
             round_hotkey_seed: with_hotkey.then_some(HOTKEY_SECRET.as_slice()),
+            last_moment_buffer_seconds: round.host.last_moment_buffer_seconds(),
             random_bytes: &os_random_bytes,
         },
         &HelperClient::new(round.helpers.clone(), HelperHealth::default()),
@@ -689,6 +690,40 @@ async fn a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking() {
     assert_eq!(
         delegations(&round, &ballot_list(&[]), ProxyRoundPhase::Active)[0].2,
         ProxyDelegationStage::HandedOff
+    );
+}
+
+/// A wallet that stopped while its batch's step probed the fleet leaves the
+/// landed DCs without a plan. The round is still listed for tracking, and a
+/// pass holding the hotkey plans them on the round's schedule and delivers
+/// them.
+#[tokio::test]
+async fn tracking_plans_a_dc_its_landing_left_unplanned() {
+    let round = landed_round(DcShareLayout::Standard).await;
+    round
+        .db()
+        .conn()
+        .execute("DELETE FROM proxy_dc_shares", [])
+        .unwrap();
+    let pending = pending_rounds_for_accounts(round.db(), &[WALLET_ID]).unwrap();
+    assert_eq!(pending[0].round_id, ROUND_ID);
+
+    track(&round, round.host.now_seconds, false).await;
+    assert!(round.shares(0).is_empty(), "the hotkey plans a DC");
+
+    track(&round, round.host.now_seconds, true).await;
+    for dc_slot in [0, 1] {
+        let shares = round.shares(dc_slot);
+        assert_eq!(shares.len(), 16);
+        assert!(shares.iter().all(|&(_, accepted, _)| accepted == 2));
+    }
+    assert!(
+        round
+            .helpers
+            .posts()
+            .iter()
+            .any(|(_, body)| body["submit_at"] != 0),
+        "the round's last-moment buffer schedules them"
     );
 }
 

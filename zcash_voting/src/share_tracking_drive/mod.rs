@@ -156,6 +156,8 @@ pub struct ShareTrackingDriver<'a> {
     policy: ShareTrackingDrivePolicy,
     /// See [`ShareTrackingParams::round_hotkey_seed`]. Zeroized on drop.
     round_hotkey_seed: Option<Zeroizing<Vec<u8>>>,
+    /// See [`ShareTrackingParams::last_moment_buffer_seconds`].
+    last_moment_buffer_seconds: Option<u64>,
 }
 
 impl<'a> ShareTrackingDriver<'a> {
@@ -167,6 +169,7 @@ impl<'a> ShareTrackingDriver<'a> {
             round_id,
             policy: ShareTrackingDrivePolicy::default(),
             round_hotkey_seed: None,
+            last_moment_buffer_seconds: None,
         }
     }
 
@@ -175,12 +178,20 @@ impl<'a> ShareTrackingDriver<'a> {
         self
     }
 
-    /// Lets each pass resend handed-off DC shares, derived again from the
-    /// round voting hotkey's stored secret `seed`. Without one, DC shares
-    /// are polled and confirmed but never resent
+    /// Lets each pass plan, deliver and resend DC shares, derived again
+    /// from the round voting hotkey's stored secret `seed`. Without one, DC
+    /// shares are polled and confirmed but never sent
     /// ([`ShareTrackingParams::round_hotkey_seed`]).
     pub fn with_round_hotkey_seed(mut self, seed: Option<Zeroizing<Vec<u8>>>) -> Self {
         self.round_hotkey_seed = seed;
+        self
+    }
+
+    /// Schedules the shares of a landed DC a pass plans by the round's
+    /// last-moment buffer `seconds`
+    /// ([`ShareTrackingParams::last_moment_buffer_seconds`]).
+    pub fn with_last_moment_buffer_seconds(mut self, seconds: Option<u64>) -> Self {
+        self.last_moment_buffer_seconds = seconds;
         self
     }
 
@@ -234,6 +245,7 @@ impl<'a> ShareTrackingDriver<'a> {
             round_id: self.round_id,
             policy: self.policy.clone(),
             round_hotkey_seed: self.round_hotkey_seed.clone(),
+            last_moment_buffer_seconds: self.last_moment_buffer_seconds,
         };
         let started_at = Instant::now();
         let result = driver
@@ -486,6 +498,7 @@ impl<'a> ShareTrackingDriver<'a> {
             vote_end_time_seconds: host_context.vote_end_time_seconds,
             policy: self.policy.timing,
             round_hotkey_seed: self.round_hotkey_seed.as_deref().map(Vec::as_slice),
+            last_moment_buffer_seconds: self.last_moment_buffer_seconds,
             #[cfg(test)]
             random_bytes: &crate::share_tracking::os_random_bytes,
         };

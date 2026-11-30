@@ -268,6 +268,7 @@ async fn downstream_fixture_replacement_clears_stale_share_tracking() {
             vote_end_time_seconds: None,
             policy: share::ShareTimingPolicy::default(),
             round_hotkey_seed: None,
+            last_moment_buffer_seconds: None,
         },
         &HelperClient::new(Arc::new(ConfirmedHelperTransport), HelperHealth::default()),
         &|| false,

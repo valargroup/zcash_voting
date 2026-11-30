@@ -24,10 +24,10 @@ use zcash_vote_delegate::DcShareLayout;
 
 use crate::share_policy::VOTE_COMMITMENT_SHARE_COUNT;
 
-pub(crate) use delivery::{deliver_dc_shares, plan_landed_dcs, DcDeliveryRequest};
-pub(crate) use journal::landed_dc_shares_on;
+pub(crate) use delivery::{deliver_dc_shares, plan_landed_dcs, DcPlanning};
 #[cfg(test)]
 pub(crate) use journal::DcShareJournal;
+pub(crate) use journal::{landed_dc_shares_on, landed_dcs_from};
 #[cfg(test)]
 pub(crate) use payloads::{derive_dc_share_payloads, load_landed_dc};
 #[cfg(test)]

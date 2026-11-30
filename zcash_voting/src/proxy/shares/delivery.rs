@@ -25,12 +25,10 @@ use crate::{
     types::{SharePayload, VotingError},
 };
 
-/// What planning or delivering a landed DC needs.
+/// What planning a round's landed DCs needs.
 #[derive(Clone, Copy)]
-pub(crate) struct DcDeliveryRequest<'a> {
+pub(crate) struct DcPlanning<'a> {
     pub(crate) round_id: &'a str,
-    pub(crate) bundle_index: u32,
-    pub(crate) dc_slot: u8,
     /// The round hotkey's stored secret, which derives the shares.
     pub(crate) hotkey_seed: &'a [u8],
     /// The complete helper fleet from authenticated configuration.
@@ -44,6 +42,25 @@ pub(crate) struct DcDeliveryRequest<'a> {
     pub(crate) last_moment_buffer_seconds: Option<u64>,
 }
 
+impl<'a> DcPlanning<'a> {
+    /// The request for the DC in `bundle_index`'s slot `dc_slot`.
+    pub(crate) fn dc(self, bundle_index: u32, dc_slot: u8) -> DcDeliveryRequest<'a> {
+        DcDeliveryRequest {
+            planning: self,
+            bundle_index,
+            dc_slot,
+        }
+    }
+}
+
+/// What planning or delivering one landed DC needs.
+#[derive(Clone, Copy)]
+pub(crate) struct DcDeliveryRequest<'a> {
+    pub(crate) planning: DcPlanning<'a>,
+    pub(crate) bundle_index: u32,
+    pub(crate) dc_slot: u8,
+}
+
 /// What one delivery pass left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DcDeliveryPass {
@@ -53,30 +70,33 @@ pub(crate) struct DcDeliveryPass {
     pub(crate) cancelled: bool,
 }
 
-/// Plans every landed DC of `request.bundle_index` that has no plan yet
-/// ([`planned_dc`]), probing the fleet once for them all. Run as the batch
-/// lands, so background tracking owns the shares from then on;
-/// `request.dc_slot` is ignored.
+/// Plans every landed DC of the round that has no plan yet ([`planned_dc`]),
+/// probing the fleet once for them all, so background tracking owns their
+/// shares. Run as a batch lands, and by a tracking pass for a DC that
+/// landing left unplanned.
 pub(crate) async fn plan_landed_dcs(
     db: &VotingDb,
+    scope: &ShareOperationScope,
     client: &HelperClient,
-    request: DcDeliveryRequest<'_>,
+    planning: DcPlanning<'_>,
     cancel: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<(), VotingError> {
-    let scope = ShareOperationScope::capture(db);
-    let configured = ConfiguredHelperFleet::new(request.configured_server_urls)?;
-    let unplanned: Vec<u8> = db
+    let unplanned: Vec<(u32, u8)> = db
         .read_transaction("load landed proxy DCs", |tx| {
-            landed_dc_shares_on(tx, scope.wallet_id(), request.round_id)
+            landed_dc_shares_on(tx, scope.wallet_id(), planning.round_id)
         })?
         .into_values()
-        .filter(|dc| dc.bundle_index == request.bundle_index && dc.shares.is_none())
-        .map(|dc| dc.dc_slot)
+        .filter(|dc| dc.shares.is_none())
+        .map(|dc| (dc.bundle_index, dc.dc_slot))
         .collect();
+    if unplanned.is_empty() {
+        return Ok(());
+    }
+    let configured = ConfiguredHelperFleet::new(planning.configured_server_urls)?;
     let mut fleet = None;
-    for dc_slot in unplanned {
-        let request = DcDeliveryRequest { dc_slot, ..request };
-        if planned_dc(db, &scope, client, request, &configured, &mut fleet, cancel)
+    for (bundle_index, dc_slot) in unplanned {
+        let request = planning.dc(bundle_index, dc_slot);
+        if planned_dc(db, scope, client, request, &configured, &mut fleet, cancel)
             .await?
             .is_none()
         {
@@ -103,7 +123,7 @@ pub(crate) async fn deliver_dc_shares(
     cancel: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<DcDeliveryPass, VotingError> {
     let scope = ShareOperationScope::capture(db);
-    let configured = ConfiguredHelperFleet::new(request.configured_server_urls)?;
+    let configured = ConfiguredHelperFleet::new(request.planning.configured_server_urls)?;
     let Some((dc, stored, derived)) =
         planned_dc(db, &scope, client, request, &configured, &mut None, cancel).await?
     else {
@@ -121,12 +141,12 @@ pub(crate) async fn deliver_dc_shares(
                 db,
                 &scope,
                 client,
-                request.round_id,
+                request.planning.round_id,
                 &dc,
                 share,
                 payload,
                 &configured,
-                request.now_seconds,
+                request.planning.now_seconds,
                 cancel,
             )
         });
@@ -153,18 +173,19 @@ async fn planned_dc(
     fleet: &mut Option<HelperFleetPreflight>,
     cancel: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<Option<(LandedDc, Vec<DcShareRecord>, DcSharePayloads)>, VotingError> {
+    let planning = request.planning;
     let dc = db.read_transaction("load landed proxy DC", |tx| {
         load_landed_dc(
             tx,
-            request.round_id,
+            planning.round_id,
             scope.wallet_id(),
             request.bundle_index,
             request.dc_slot,
         )
     })?;
-    let derived = derive_dc_share_payloads(&dc, request.hotkey_seed)?;
+    let derived = derive_dc_share_payloads(&dc, planning.hotkey_seed)?;
     let stored = db.read_transaction("load DC share plan", |tx| {
-        stored_plan(tx, request.round_id, scope.wallet_id(), &dc)
+        stored_plan(tx, planning.round_id, scope.wallet_id(), &dc)
     })?;
     let stored = match stored {
         Some(stored) => stored,
@@ -180,13 +201,15 @@ async fn planned_dc(
             prepare_dc_share_plan(
                 db,
                 scope,
-                request.round_id,
+                planning.round_id,
                 &dc,
                 &derived.nullifiers,
                 fleet.as_ref().expect("the fleet was just probed"),
-                request.now_seconds,
-                request.vote_end_time_seconds.unwrap_or(request.now_seconds),
-                request.last_moment_buffer_seconds,
+                planning.now_seconds,
+                planning
+                    .vote_end_time_seconds
+                    .unwrap_or(planning.now_seconds),
+                planning.last_moment_buffer_seconds,
             )?
         }
     };

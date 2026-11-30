@@ -523,13 +523,19 @@ pub struct ShareTrackingParams<'a> {
     pub vote_end_time_seconds: Option<u64>,
     /// Timing thresholds used for polling, retry, and cutoff decisions.
     pub policy: ShareTimingPolicy,
-    /// The round voting hotkey's stored secret, which a handed-off DC
-    /// share is derived from again to be resent.
+    /// The round voting hotkey's stored secret, which a DC share is derived
+    /// from again to be planned, delivered or resent.
     ///
     /// Without it the pass still polls and confirms DC shares but never
-    /// resends one. Vote shares are rebuilt from their stored recovery
-    /// material and need no secret.
+    /// plans or sends one. Vote shares are rebuilt from their stored
+    /// recovery material and need no secret.
     pub round_hotkey_seed: Option<&'a [u8]>,
+    /// The round's last-moment buffer when its timing is authenticated
+    /// ([`last_moment_buffer_seconds`](crate::share::policy::last_moment_buffer_seconds)).
+    /// With the hotkey, a pass plans a landed DC that has no plan yet, as
+    /// its batch's step would have, and this schedules its shares; without
+    /// it they are all sent at once.
+    pub last_moment_buffer_seconds: Option<u64>,
     #[cfg(test)]
     pub(crate) random_bytes: &'a (dyn Fn(usize) -> Vec<u8> + Send + Sync),
 }
@@ -1098,6 +1104,27 @@ async fn walk_pending_shares(
         elapsed_seconds,
     };
 
+    // A wallet that stopped while a landing step probed the fleet leaves the
+    // landed DC without rows, which only a pass holding the hotkey can plan.
+    // Best effort, as at landing: a DC this cannot plan is no reason to stop
+    // tracking the rest, and the next pass tries again.
+    if let Some(hotkey_seed) = params.round_hotkey_seed {
+        let _ = crate::proxy::shares::plan_landed_dcs(
+            db,
+            scope,
+            &observed_client,
+            crate::proxy::shares::DcPlanning {
+                round_id: params.round_id,
+                hotkey_seed,
+                configured_server_urls: params.configured_server_urls,
+                now_seconds: params.now_seconds.saturating_add(elapsed_seconds()),
+                vote_end_time_seconds: params.vote_end_time_seconds,
+                last_moment_buffer_seconds: params.last_moment_buffer_seconds,
+            },
+            cancel,
+        )
+        .await;
+    }
     let pending_shares = share::unconfirmed_for_scope(db, scope, params.round_id)?;
     let pending_dc_shares = crate::proxy::shares::tracked_dc_shares(
         db,

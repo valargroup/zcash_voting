@@ -52,8 +52,11 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   chain-submission kind, and DC share delivery through `SubmitShares`. From
   the batch's landing, background tracking owns DC shares as it owns a cast
   vote's, given the round hotkey (`ShareTrackingParams::round_hotkey_seed`,
-  `ShareTrackingDriver::with_round_hotkey_seed`): it tops them up, hands
-  them off, confirms their reveals and resends them. `RoundPlan` gains
+  `ShareTrackingDriver::with_round_hotkey_seed`): it plans a landed DC left
+  without a plan, on the schedule the round's last-moment buffer sets
+  (`ShareTrackingParams::last_moment_buffer_seconds`,
+  `ShareTrackingDriver::with_last_moment_buffer_seconds`), tops shares up,
+  hands them off, confirms their reveals and resends them. `RoundPlan` gains
   `proxy_batches`, `fully_delegated_bundles`, `nothing_left_to_vote`,
   `has_proxy_work`, `has_unlanded_proxy_batch`,
   `proxy_needs_registration_proof` and `immediate_dc_shares`; in a round the

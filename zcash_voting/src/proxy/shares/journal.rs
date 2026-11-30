@@ -31,7 +31,7 @@ use crate::{
 /// batch has a confirmed lifecycle row `cs`, with its slot `slot`. A landed
 /// DC's leaf is `cs.final_van_position + 1 + dc.dc_slot`, since a batch's
 /// DCs follow its final VAN in slot order and its slots are `0..k`.
-pub(super) fn landed_dcs_from() -> String {
+pub(crate) fn landed_dcs_from() -> String {
     format!(
         "proxy_batch_dcs dc
          JOIN chain_submissions cs

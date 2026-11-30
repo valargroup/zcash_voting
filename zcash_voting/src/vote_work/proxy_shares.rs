@@ -2,7 +2,8 @@
 //! again from the round hotkey, and the plan made as the DC's batch lands.
 
 use crate::{
-    proxy::shares::{deliver_dc_shares, plan_landed_dcs, DcDeliveryRequest},
+    proxy::shares::{deliver_dc_shares, plan_landed_dcs, DcPlanning},
+    share::ShareOperationScope,
     share_tracking::DeliveryProgress,
     ChainTransport,
 };
@@ -46,7 +47,7 @@ impl<T: ChainTransport> RoundExecutor<T> {
         let pass = deliver_dc_shares(
             &self.database,
             &helper_client,
-            dc_request(scope, bundle_index, dc_slot, &hotkey_secret),
+            dc_planning(scope, &hotkey_secret).dc(bundle_index, dc_slot),
             &|| scope.interrupted(),
         )
         .await
@@ -70,36 +71,29 @@ impl<T: ChainTransport> RoundExecutor<T> {
         self.outcome(scope, disposition, ledger)
     }
 
-    /// Plans the shares of `bundle_index`'s landed DCs ([`plan_landed_dcs`])
-    /// as its batch lands, so background tracking owns them even if no
-    /// delivery step runs. Without the round hotkey, or when planning fails,
-    /// the DC's delivery step plans it and reports any failure.
-    pub(super) async fn plan_landed_dc_shares(&self, scope: &StepScope<'_>, bundle_index: u32) {
+    /// Plans the shares of the round's landed DCs ([`plan_landed_dcs`]) as
+    /// a batch lands, so background tracking owns them even if no delivery
+    /// step runs. Without the round hotkey, or when planning fails, the
+    /// DC's delivery step or a tracking pass plans it.
+    pub(super) async fn plan_landed_dc_shares(&self, scope: &StepScope<'_>) {
         let Some(hotkey_secret) = scope.hotkey_secret.clone() else {
             return;
         };
         let _ = plan_landed_dcs(
             &self.database,
+            &ShareOperationScope::capture(&self.database),
             &self.helper_client.observing(&scope.observations),
-            dc_request(scope, bundle_index, 0, &hotkey_secret),
+            dc_planning(scope, &hotkey_secret),
             &|| scope.interrupted(),
         )
         .await;
     }
 }
 
-/// The request for the DC in `bundle_index`'s slot `dc_slot` under the
-/// step's host context.
-fn dc_request<'a>(
-    scope: &'a StepScope<'_>,
-    bundle_index: u32,
-    dc_slot: u8,
-    hotkey_secret: &'a [u8],
-) -> DcDeliveryRequest<'a> {
-    DcDeliveryRequest {
+/// What planning the round's DCs needs under the step's host context.
+fn dc_planning<'a>(scope: &'a StepScope<'_>, hotkey_secret: &'a [u8]) -> DcPlanning<'a> {
+    DcPlanning {
         round_id: &scope.round_id,
-        bundle_index,
-        dc_slot,
         hotkey_seed: hotkey_secret,
         configured_server_urls: &scope.host.configured_helper_urls,
         now_seconds: scope.host.now_seconds,
