@@ -954,7 +954,6 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
             (5, 17, Preparing, ballot(NoBallotYet, &[]))
         ]
     );
-    assert!(!job(&round).broadcast_started);
 
     land(&round, &chain).await;
     assert_eq!(
@@ -965,14 +964,16 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
         ]
     );
     let landed = job(&round);
-    assert!(landed.broadcast_started);
     assert!(!landed.planned_immediate && !landed.refused_by_chain);
 
     assert_eq!(
         round.run(submit(slot_of(&round, 17), 0)).await.disposition,
         RoundStepDisposition::Advanced
     );
-    assert!(job(&round).owes_work(), "one delegation is not handed off");
+    assert!(
+        !job(&round).is_complete(),
+        "one delegation is not handed off"
+    );
     let published = ballot_list(&[(5, &[1]), (17, &[0])]);
     assert_eq!(
         delegations(&round, &published, active),
@@ -1011,7 +1012,7 @@ async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() 
     );
     let done = job(&round);
     assert!(!done.planned_immediate);
-    assert!(done.is_complete() && !done.owes_work());
+    assert!(done.is_complete());
 }
 
 /// A delayed share every helper holding it drops is not lost: once it is

@@ -46,8 +46,7 @@ pub fn status(
 }
 
 /// The delegation job's view, with [`status`]'s delegations from the same
-/// inputs. Broadcast has started once a batch may be on the wire or landed.
-/// The job completes once every delegation is handed off and, if
+/// inputs. The job completes once every delegation is handed off and, if
 /// `planned_immediate`, `immediate_reveal_confirmed` (plan §4.5 Job).
 pub fn progress(
     db: &VotingDb,
@@ -64,21 +63,15 @@ pub fn progress(
         .filter_map(LandedDcShares::immediate_share)
         .map(|share| share.confirmed)
         .collect();
-    let batch = |wanted: fn(ProxyBatchStage) -> bool| {
-        round.batches.values().any(|status| wanted(status.progress))
-    };
     Ok(Some(ProxyDelegationProgress {
         delegations: round.views(ballots, phase),
-        broadcast_started: batch(|progress| {
-            matches!(
-                progress,
-                ProxyBatchStage::Dispatched | ProxyBatchStage::Refused | ProxyBatchStage::Landed
-            )
-        }),
         planned_immediate: !reveals.is_empty(),
         immediate_reveal_confirmed: !reveals.is_empty()
             && reveals.iter().all(|confirmed| *confirmed),
-        refused_by_chain: batch(|progress| progress == ProxyBatchStage::Refused),
+        refused_by_chain: round
+            .batches
+            .values()
+            .any(|status| status.progress == ProxyBatchStage::Refused),
     }))
 }
 
@@ -93,12 +86,6 @@ impl ProxyDelegationProgress {
                 .iter()
                 .all(|view| view.stage == ProxyDelegationStage::HandedOff)
             && (!self.planned_immediate || self.immediate_reveal_confirmed)
-    }
-
-    /// Whether a running round's allocation still owes work: it is not
-    /// [complete](Self::is_complete).
-    pub fn owes_work(&self) -> bool {
-        !self.is_complete()
     }
 }
 

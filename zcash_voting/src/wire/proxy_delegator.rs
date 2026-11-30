@@ -183,8 +183,6 @@ pub struct ProxyAllocationStatus {
 pub struct ProxyDelegationProgress {
     /// One view per chosen delegate, in request order.
     pub delegations: Vec<ProxyDelegationView>,
-    /// A batch may have reached the network, so the job can't be cancelled.
-    pub broadcast_started: bool,
     /// Some landed DC's share 0 was planned with `submit_at = 0`, so the
     /// job completes only on its confirmed reveal.
     pub planned_immediate: bool,

@@ -529,11 +529,7 @@ async fn a_refused_batch_stays_pending_and_is_sent_again() {
         let outcomes = chain_outcomes(&progress);
         assert_eq!(diagnostic_kind(outcomes.last().unwrap()), kind, "{code}");
 
-        let refused = job(&round);
-        assert!(
-            refused.broadcast_started && refused.refused_by_chain,
-            "{code}"
-        );
+        assert!(job(&round).refused_by_chain, "{code}");
         assert_eq!(round.stage(), ProxyBatchStage::Refused);
         assert!(round.refused_in_view(), "{code}");
         assert!(round.executor.plan().unwrap().next_steps.contains(&STEP));
