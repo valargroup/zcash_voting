@@ -24,6 +24,7 @@ use crate::{
     chain_submission::tests::scripted_chain::{accepted, chain_height, landed, ScriptedChain},
     helper::transport::{HelperFuture, HelperResponse, HelperTransport},
     proxy::{
+        shares::DcShareJournal,
         status,
         tests::submission_fixtures::{
             batch_digest, bound_executor, proved_batch_for, scripted_chain_config, two_delegates,
@@ -34,13 +35,16 @@ use crate::{
     round::VotingDb,
     round_drive::{NoopRoundDriveReporter, RoundDriver, RoundHostSourceBridge, RoundQuiescence},
     session::{NextStep, ProxyBatchStage},
-    share::pending_rounds_for_accounts,
+    share::{
+        pending_rounds_for_accounts, ShareAttemptCapacityPolicy, ShareDeliveryAttemptOutcome,
+        ShareOperationScope,
+    },
     share_policy::{
         last_moment_buffer_seconds, ShareTimingPolicy, SHARE_SUBMIT_AT_MAX_DELAY_SECONDS,
     },
     share_tracking::{
-        os_random_bytes, track_pending_shares, CommitmentRef, ShareKey, ShareTrackingParams,
-        ShareTrackingReport,
+        os_random_bytes, track_pending_shares, CommitmentRef, ConfiguredHelperFleet,
+        ShareAttemptJournal as _, ShareKey, ShareTrackingParams, ShareTrackingReport,
     },
     wire::{
         DelegateBallotKind, DelegateBallotView, ProxyAllocationOutcome, ProxyAllocationStatus,
@@ -686,6 +690,59 @@ async fn a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking() {
         delegations(&round, &ballot_list(&[]), ProxyRoundPhase::Active)[0].2,
         ProxyDelegationStage::HandedOff
     );
+}
+
+/// The acceptance that places a share at its reachable target records the
+/// hand-off in the same transaction, so a pass stopped right after it still
+/// leaves the DC counted once the round closes.
+#[tokio::test]
+async fn the_acceptance_that_places_a_share_records_its_hand_off() {
+    let round = landed_round(DcShareLayout::SingleShare).await;
+    let dc_slot = slot_of(&round, 17);
+    let nullifier: [u8; 32] = round
+        .db()
+        .conn()
+        .query_row(
+            "SELECT nullifier FROM proxy_dc_shares WHERE dc_slot = ?1",
+            [i64::from(dc_slot)],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let scope = ShareOperationScope::capture(round.db());
+    let configured = ConfiguredHelperFleet::new(&round.host.configured_helper_urls).unwrap();
+    let journal = DcShareJournal {
+        db: round.db(),
+        scope: &scope,
+        round_id: ROUND_ID,
+        bundle_index: 0,
+        dc_slot,
+        share_index: 0,
+        nullifier,
+        configured: Some(&configured),
+        now_seconds: round.host.now_seconds,
+    };
+    let stage = || delegations(&round, &ballot_list(&[]), ProxyRoundPhase::Closed)[0].2;
+
+    for (accepted, url) in configured.urls()[..2].iter().enumerate() {
+        assert_eq!(
+            stage(),
+            ProxyDelegationStage::NotCounted,
+            "{accepted} of 2 accepted"
+        );
+        journal
+            .begin_attempt(
+                url,
+                2,
+                configured.urls(),
+                ShareAttemptCapacityPolicy::EnforcePlacementTarget,
+            )
+            .unwrap();
+        assert!(journal
+            .resolve_attempt(url, ShareDeliveryAttemptOutcome::Accepted, false)
+            .unwrap());
+    }
+
+    assert_eq!(stage(), ProxyDelegationStage::HandedOff);
 }
 
 /// Tracking hands a short share off once its reachable target of configured

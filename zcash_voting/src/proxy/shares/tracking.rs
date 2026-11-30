@@ -4,10 +4,7 @@
 
 use super::{
     delivered_share_indexes,
-    journal::{
-        landed_dc_shares_on, load_dc_share, mark_dc_share_confirmed, record_dc_share_hand_offs,
-        DcShareJournal,
-    },
+    journal::{landed_dc_shares_on, load_dc_share, mark_dc_share_confirmed, DcShareJournal},
     payloads::{derive_dc_share_payloads, load_landed_dc},
     DcShareRecord,
 };
@@ -15,7 +12,8 @@ use crate::{
     share::ShareOperationScope,
     share_policy::ShareSchedule,
     share_tracking::{
-        ResendPayload, ShareAttemptJournal, ShareConfirmationParams, StoredShare, TrackedShare,
+        ConfiguredHelperFleet, ResendPayload, ShareAttemptJournal, ShareConfirmationParams,
+        StoredShare, TrackedShare,
     },
     storage::VotingDb,
     types::VotingError,
@@ -97,16 +95,20 @@ pub(crate) fn stored_dc_share<'a>(
         dc_slot,
         share_index: share.share_index,
         nullifier: record.nullifier,
+        configured: None,
+        now_seconds: params.now_seconds,
     })
 }
 
 /// The unconfirmed shares of `round_id`'s planned, landed DCs, each with its
-/// journal: the DC shares background tracking owns, as it owns a cast
-/// vote's.
+/// journal for a pass at `now_seconds` over the `configured` fleet: the DC
+/// shares background tracking owns, as it owns a cast vote's.
 pub(crate) fn tracked_dc_shares<'a>(
     db: &'a VotingDb,
     scope: &'a ShareOperationScope,
     round_id: &'a str,
+    configured: &'a ConfiguredHelperFleet,
+    now_seconds: u64,
 ) -> Result<Vec<(DcShareJournal<'a>, DcShareRecord)>, VotingError> {
     let landed = db.read_transaction("load landed proxy DCs", |tx| {
         landed_dc_shares_on(tx, scope.wallet_id(), round_id)
@@ -123,6 +125,8 @@ pub(crate) fn tracked_dc_shares<'a>(
                     dc_slot: dc.dc_slot,
                     share_index: share.share_index,
                     nullifier: share.nullifier,
+                    configured: Some(configured),
+                    now_seconds,
                 };
                 (journal, share.clone())
             })
@@ -148,21 +152,13 @@ impl TrackedShare for DcShareJournal<'_> {
         )
     }
 
-    /// Records the hand-off a delivery pass would (see
-    /// `delivery::record_hand_offs`), unless one is recorded.
-    fn record_placed(&self, share: &DcShareRecord, now_seconds: u64) -> Result<(), VotingError> {
+    /// Records the hand-off, unless one is recorded (see
+    /// `journal::placed_at_reachable_target`).
+    fn record_placed(&self, share: &DcShareRecord) -> Result<(), VotingError> {
         if share.handed_off() {
             return Ok(());
         }
-        record_dc_share_hand_offs(
-            self.db,
-            self.scope,
-            self.round_id,
-            self.bundle_index,
-            self.dc_slot,
-            &[(self.share_index, self.nullifier)],
-            now_seconds,
-        )
+        self.record_hand_off()
     }
 
     /// A DC is delivered as its batch lands, when helpers' trees may lag

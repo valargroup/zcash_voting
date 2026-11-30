@@ -1093,7 +1093,13 @@ async fn walk_pending_shares(
     };
 
     let pending_shares = share::unconfirmed_for_scope(db, scope, params.round_id)?;
-    let pending_dc_shares = crate::proxy::shares::tracked_dc_shares(db, scope, params.round_id)?;
+    let pending_dc_shares = crate::proxy::shares::tracked_dc_shares(
+        db,
+        scope,
+        params.round_id,
+        &configured_fleet,
+        params.now_seconds,
+    )?;
     report.unconfirmed_at_entry =
         Some(u32::try_from(pending_shares.len() + pending_dc_shares.len()).unwrap_or(u32::MAX));
 
@@ -1115,7 +1121,13 @@ async fn walk_pending_shares(
     // during this pass do not remain in the next-delay calculation.
     let current_time = params.now_seconds.saturating_add(elapsed_seconds());
     let vote_shares = share::unconfirmed_for_scope(db, scope, params.round_id)?;
-    let dc_shares = crate::proxy::shares::tracked_dc_shares(db, scope, params.round_id)?;
+    let dc_shares = crate::proxy::shares::tracked_dc_shares(
+        db,
+        scope,
+        params.round_id,
+        &configured_fleet,
+        params.now_seconds,
+    )?;
     report.next_delay_seconds = next_tracking_delay_seconds(
         vote_shares
             .iter()
@@ -1211,8 +1223,10 @@ async fn track_share<S: TrackedShare>(
     let target_count =
         effective_share_submission_target_count(share.target_count(), configured_fleet.len());
     let mut current_time = params.now_seconds.saturating_add(elapsed_seconds());
+    // An acceptance records its own hand-off; this one is for a share the
+    // fleet's change placed.
     if delivery_state.accepted_urls().len() >= target_count {
-        tracked.record_placed(&share, current_time)?;
+        tracked.record_placed(&share)?;
     }
     let mut flags = share_tracking_flags(
         &share,
@@ -1368,9 +1382,6 @@ async fn track_share<S: TrackedShare>(
                 break;
             }
         }
-    }
-    if delivery_state.accepted_urls().len() >= target_count {
-        tracked.record_placed(&share, params.now_seconds.saturating_add(elapsed_seconds()))?;
     }
     Ok(!report.cancelled)
 }

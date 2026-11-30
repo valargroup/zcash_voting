@@ -55,7 +55,7 @@ pub(crate) trait TrackedShare: ShareAttemptJournal {
     /// Records that the share's reachable target of configured helpers
     /// holds it, for a share that tracks its hand-off. `share` is the row as
     /// the pass loaded it. A vote share records nothing.
-    fn record_placed(&self, _share: &Self::Record, _now_seconds: u64) -> Result<(), VotingError> {
+    fn record_placed(&self, _share: &Self::Record) -> Result<(), VotingError> {
         Ok(())
     }
 

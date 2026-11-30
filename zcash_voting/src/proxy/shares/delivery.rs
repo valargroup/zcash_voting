@@ -5,7 +5,7 @@
 use futures_util::future::join_all;
 
 use super::{
-    journal::{landed_dc_shares_on, load_dc_shares, record_dc_share_hand_offs, DcShareJournal},
+    journal::{landed_dc_shares_on, DcShareJournal},
     payloads::{derive_dc_share_payloads, load_landed_dc, DcSharePayloads, LandedDc},
     plan::{check_nullifiers, prepare_dc_share_plan, stored_plan},
     DcShareRecord,
@@ -90,8 +90,8 @@ pub(crate) async fn plan_landed_dcs(
 /// slot `request.dc_slot`.
 ///
 /// Plans the DC if it has no plan yet ([`planned_dc`]), then delivers every
-/// share no helper has reached ([`deliver_share`]) and records the
-/// hand-offs ([`record_hand_offs`]). A share with an acceptance or an
+/// share no helper has reached ([`deliver_share`]), each acceptance that
+/// places a share recording its hand-off. A share with an acceptance or an
 /// unknown outcome is background tracking's, as an accepted vote share is.
 /// Shares are delivered concurrently, and the first error is returned once
 /// all have finished, so the others' effects are kept. Cancellation stops
@@ -134,7 +134,6 @@ pub(crate) async fn deliver_dc_shares(
         .await
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
-    record_hand_offs(db, &scope, request, &dc, &configured)?;
     Ok(DcDeliveryPass {
         delivery: pass_delivery(&reports),
         cancelled: cancel(),
@@ -246,6 +245,8 @@ async fn deliver_share(
         dc_slot: dc.dc_slot,
         share_index: share.share_index,
         nullifier: share.nullifier,
+        configured: Some(configured),
+        now_seconds,
     };
     dispatch_share_to_canonical_helpers(
         &journal,
@@ -265,57 +266,4 @@ async fn deliver_share(
         cancel,
     )
     .await
-}
-
-/// Records each share of `dc` not yet handed off as handed off once its
-/// reachable target of configured helpers holds it:
-/// `effective_share_submission_target_count` of its stored target and the
-/// fleet's size. Short of a confirmed reveal this and background tracking
-/// are the only hand-offs, so a share on its full target is recorded too,
-/// since round planning holds no fleet to judge it by. Helpers removed from
-/// the fleet do not count.
-fn record_hand_offs(
-    db: &VotingDb,
-    scope: &ShareOperationScope,
-    request: DcDeliveryRequest<'_>,
-    dc: &LandedDc,
-    configured: &ConfiguredHelperFleet,
-) -> Result<(), VotingError> {
-    let shares = db.read_transaction("load DC shares", |tx| {
-        load_dc_shares(
-            tx,
-            request.round_id,
-            scope.wallet_id(),
-            dc.bundle_index,
-            dc.dc_slot,
-        )
-    })?;
-    let hand_offs: Vec<(u32, [u8; 32])> = shares
-        .unwrap_or_default()
-        .iter()
-        .filter(|share| !share.handed_off())
-        .filter(|share| {
-            let configured_holders = share
-                .sent_to_urls
-                .iter()
-                .filter(|url| configured.contains(url))
-                .count();
-            let reachable_target =
-                effective_share_submission_target_count(share.target_count, configured.len());
-            configured_holders >= reachable_target
-        })
-        .map(|share| (share.share_index, share.nullifier))
-        .collect();
-    if hand_offs.is_empty() {
-        return Ok(());
-    }
-    record_dc_share_hand_offs(
-        db,
-        scope,
-        request.round_id,
-        dc.bundle_index,
-        dc.dc_slot,
-        &hand_offs,
-        request.now_seconds,
-    )
 }

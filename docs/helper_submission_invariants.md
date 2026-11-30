@@ -2428,10 +2428,14 @@ current fleet's size, and at least one. It counts only configured helpers
 toward it, as a vote share's placement does, and records
 `proxy_dc_shares.handed_off_at` once that many hold the share, including a
 share placed on its full target, since round planning has no fleet to judge
-it by. A raw count of `sent_to_urls` never hands a share off: helpers removed
+it by. The acceptance that brings the share there records it in the same
+transaction, so no stop between the two loses a hand-off the round's close
+would count, and a tracking pass records a share the fleet's change placed.
+A raw count of `sent_to_urls` never hands a share off: helpers removed
 from the fleet may fill it. The record is written once, so the hand-off
 stands if the fleet grows back
-(`tracking_hands_a_short_share_off_at_its_reachable_target`). Round planning
+(`the_acceptance_that_places_a_share_records_its_hand_off`,
+`tracking_hands_a_short_share_off_at_its_reachable_target`). Round planning
 owes `Deliver` only for a share no helper has reached; it lists every other
 unconfirmed share as a `ConfirmShare`, accepted or with an unknown outcome as
 its helper lists say, which `RoundQuiescence::BackgroundShareWorkOnly` hands

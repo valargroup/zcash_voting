@@ -27,6 +27,8 @@ use crate::share_policy::VOTE_COMMITMENT_SHARE_COUNT;
 pub(crate) use delivery::{deliver_dc_shares, plan_landed_dcs, DcDeliveryRequest};
 pub(crate) use journal::landed_dc_shares_on;
 #[cfg(test)]
+pub(crate) use journal::DcShareJournal;
+#[cfg(test)]
 pub(crate) use payloads::{derive_dc_share_payloads, load_landed_dc};
 #[cfg(test)]
 pub(crate) use plan::plan_dc_shares;
@@ -54,7 +56,7 @@ pub(crate) struct DcShareRecord {
     /// The configured helper quorum observed the share's reveal.
     pub(crate) confirmed: bool,
     /// A delivery or tracking pass found the share held by its reachable
-    /// target of configured helpers (see `delivery::record_hand_offs`).
+    /// target of configured helpers (see `journal::placed_at_reachable_target`).
     pub(crate) handed_off_to_reachable_target: bool,
     /// When the share was planned.
     pub(crate) created_at: u64,
