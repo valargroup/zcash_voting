@@ -2438,11 +2438,13 @@ toward it, as a vote share's placement does, and records
 share placed on its full target, since round planning has no fleet to judge
 it by. The acceptance that brings the share there records it in the same
 transaction, so no stop between the two loses a hand-off the round's close
-would count, and a tracking pass records a share the fleet's change placed.
+would count, and a delivery or tracking pass records a share the fleet's
+change placed.
 A raw count of `sent_to_urls` never hands a share off: helpers removed
 from the fleet may fill it. The record is written once, so the hand-off
 stands if the fleet grows back
 (`the_acceptance_that_places_a_share_records_its_hand_off`,
+`delivery_hands_off_a_share_the_shrunk_fleet_already_holds`,
 `tracking_hands_a_short_share_off_at_its_reachable_target`). Round planning
 owes `Deliver` only for a share no helper has reached; it lists every other
 unconfirmed share as a `ConfirmShare`, accepted or with an unknown outcome as

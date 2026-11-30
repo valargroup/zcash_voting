@@ -969,6 +969,53 @@ async fn tracking_hands_a_short_share_off_at_its_reachable_target() {
     );
 }
 
+/// A delivery pass over a shrunk fleet records the hand-off of a share an
+/// earlier pass left short that the smaller fleet's reachable target now
+/// counts as placed, though it posts only the other shares.
+#[tokio::test]
+async fn delivery_hands_off_a_share_the_shrunk_fleet_already_holds() {
+    let round = landed_round(DcShareLayout::Standard).await;
+    let holder = Helpers::urls()[0].clone();
+    round
+        .db()
+        .conn()
+        .execute(
+            "UPDATE proxy_dc_shares SET sent_to_urls = ?1
+              WHERE dc_slot = 0 AND share_index = 0",
+            [serde_json::to_string(&[&holder]).unwrap()],
+        )
+        .unwrap();
+    let shrunk = RoundHostContext {
+        configured_helper_urls: vec![holder],
+        ..round.host.clone()
+    };
+    let delegate = round
+        .fixture
+        .batch
+        .dcs
+        .iter()
+        .find(|dc| dc.dc_slot == 0)
+        .unwrap()
+        .delegate_index;
+
+    let outcome = round.run_in(submit(0, 1), &shrunk).await.unwrap();
+
+    assert_eq!(outcome.disposition, RoundStepDisposition::Advanced);
+    assert_eq!(round.helpers.posts().len(), 15, "share 0 is not posted");
+    assert_eq!(
+        status(round.db(), ROUND_ID, None, ProxyRoundPhase::Closed)
+            .unwrap()
+            .unwrap()
+            .delegations
+            .iter()
+            .find(|view| view.delegate_index == delegate)
+            .unwrap()
+            .stage,
+        ProxyDelegationStage::HandedOff,
+        "every share of DC 0, share 0 included, is handed off"
+    );
+}
+
 #[tokio::test]
 async fn the_status_view_follows_each_delegation_from_preparing_to_handed_off() {
     use DelegateBallotKind::{Counted, NoBallotYet, NotCounted, Submitted};

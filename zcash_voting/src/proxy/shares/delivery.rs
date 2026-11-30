@@ -5,7 +5,7 @@
 use futures_util::future::join_all;
 
 use super::{
-    journal::{landed_dc_shares_on, DcShareJournal},
+    journal::{landed_dc_shares_on, placed_at_reachable_target, DcShareJournal},
     payloads::{derive_dc_share_payloads, load_landed_dc, DcSharePayloads, LandedDc},
     plan::{check_nullifiers, prepare_dc_share_plan, stored_plan},
     DcShareRecord,
@@ -112,10 +112,12 @@ pub(crate) async fn plan_landed_dcs(
 /// Runs one delivery pass over the landed DC in `request.bundle_index`'s
 /// slot `request.dc_slot`.
 ///
-/// Plans the DC if it has no plan yet ([`planned_dc`]), then delivers every
-/// share no helper has reached ([`deliver_share`]), each acceptance that
-/// places a share recording its hand-off. A share with an acceptance or an
-/// unknown outcome is background tracking's, as an accepted vote share is.
+/// Plans the DC if it has no plan yet ([`planned_dc`]), records the
+/// hand-off of each share its helpers already hold at the fleet's reachable
+/// target, then delivers every share no helper has reached
+/// ([`deliver_share`]), each acceptance that places a share recording its
+/// hand-off. A share with an acceptance or an unknown outcome is background
+/// tracking's, as an accepted vote share is.
 /// Shares are delivered concurrently, and the first error is returned once
 /// all have finished, so the others' effects are kept. Cancellation stops
 /// new POSTs; one in flight keeps its outcome.
@@ -135,6 +137,26 @@ pub(crate) async fn deliver_dc_shares(
             cancelled: true,
         });
     };
+    // No POST here reaches a share an earlier pass placed, which this
+    // fleet may now hold at a lower reachable target. Record its hand-off,
+    // as a tracking pass would.
+    for share in stored.iter().filter(|share| {
+        !share.handed_off()
+            && placed_at_reachable_target(&share.sent_to_urls, share.target_count, &configured)
+    }) {
+        DcShareJournal {
+            db,
+            scope: &scope,
+            round_id: request.planning.round_id,
+            bundle_index: dc.bundle_index,
+            dc_slot: dc.dc_slot,
+            share_index: share.share_index,
+            nullifier: share.nullifier,
+            configured: Some(&configured),
+            now_seconds: request.planning.now_seconds,
+        }
+        .record_hand_off()?;
+    }
     let deliveries = stored
         .iter()
         .zip(&derived.payloads)
