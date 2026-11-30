@@ -72,15 +72,16 @@ pub(crate) struct DcDeliveryPass {
 
 /// Plans every landed DC of the round that has no plan yet ([`planned_dc`]),
 /// probing the fleet once for them all, so background tracking owns their
-/// shares. Run as a batch lands, and by a tracking pass for a DC that
-/// landing left unplanned.
+/// shares, and returns each DC it planned as `(bundle_index, dc_slot)`. Run
+/// as a batch lands, and by a tracking pass for a DC that landing left
+/// unplanned.
 pub(crate) async fn plan_landed_dcs(
     db: &VotingDb,
     scope: &ShareOperationScope,
     client: &HelperClient,
     planning: DcPlanning<'_>,
     cancel: &(dyn Fn() -> bool + Send + Sync),
-) -> Result<(), VotingError> {
+) -> Result<Vec<(u32, u8)>, VotingError> {
     let unplanned: Vec<(u32, u8)> = db
         .read_transaction("load landed proxy DCs", |tx| {
             landed_dc_shares_on(tx, scope.wallet_id(), planning.round_id)
@@ -89,8 +90,9 @@ pub(crate) async fn plan_landed_dcs(
         .filter(|dc| dc.shares.is_none())
         .map(|dc| (dc.bundle_index, dc.dc_slot))
         .collect();
+    let mut planned = Vec::new();
     if unplanned.is_empty() {
-        return Ok(());
+        return Ok(planned);
     }
     let configured = ConfiguredHelperFleet::new(planning.configured_server_urls)?;
     let mut fleet = None;
@@ -102,8 +104,9 @@ pub(crate) async fn plan_landed_dcs(
         {
             break;
         }
+        planned.push((bundle_index, dc_slot));
     }
-    Ok(())
+    Ok(planned)
 }
 
 /// Runs one delivery pass over the landed DC in `request.bundle_index`'s

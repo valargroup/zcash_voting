@@ -1104,27 +1104,6 @@ async fn walk_pending_shares(
         elapsed_seconds,
     };
 
-    // A wallet that stopped while a landing step probed the fleet leaves the
-    // landed DC without rows, which only a pass holding the hotkey can plan.
-    // Best effort, as at landing: a DC this cannot plan is no reason to stop
-    // tracking the rest, and the next pass tries again.
-    if let Some(hotkey_seed) = params.round_hotkey_seed {
-        let _ = crate::proxy::shares::plan_landed_dcs(
-            db,
-            scope,
-            &observed_client,
-            crate::proxy::shares::DcPlanning {
-                round_id: params.round_id,
-                hotkey_seed,
-                configured_server_urls: params.configured_server_urls,
-                now_seconds: params.now_seconds.saturating_add(elapsed_seconds()),
-                vote_end_time_seconds: params.vote_end_time_seconds,
-                last_moment_buffer_seconds: params.last_moment_buffer_seconds,
-            },
-            cancel,
-        )
-        .await;
-    }
     let pending_shares = share::unconfirmed_for_scope(db, scope, params.round_id)?;
     let pending_dc_shares = crate::proxy::shares::tracked_dc_shares(
         db,
@@ -1146,6 +1125,49 @@ async fn walk_pending_shares(
         for (tracked, _) in &pending_dc_shares {
             if !track_share(&pass, tracked, report).await? {
                 break;
+            }
+        }
+    }
+    // A landed DC without rows, as a wallet that stopped while its landing
+    // step probed the fleet leaves, needs a pass holding the hotkey to plan
+    // it. It is planned last, so no share the round already holds waits on
+    // the probe, and its shares are walked in this pass. Best effort, as at
+    // landing: the next pass tries again.
+    if let (Some(hotkey_seed), false) = (params.round_hotkey_seed, report.cancelled) {
+        let planned = crate::proxy::shares::plan_landed_dcs(
+            db,
+            scope,
+            &observed_client,
+            crate::proxy::shares::DcPlanning {
+                round_id: params.round_id,
+                hotkey_seed,
+                configured_server_urls: params.configured_server_urls,
+                now_seconds: params.now_seconds.saturating_add(elapsed_seconds()),
+                vote_end_time_seconds: params.vote_end_time_seconds,
+                last_moment_buffer_seconds: params.last_moment_buffer_seconds,
+            },
+            cancel,
+        )
+        .await
+        .unwrap_or_default();
+        if !planned.is_empty() {
+            let planned_shares: Vec<_> = crate::proxy::shares::tracked_dc_shares(
+                db,
+                scope,
+                params.round_id,
+                &configured_fleet,
+                params.now_seconds,
+            )?
+            .into_iter()
+            .filter(|(tracked, _)| planned.contains(&(tracked.bundle_index, tracked.dc_slot)))
+            .collect();
+            report.unconfirmed_at_entry = report.unconfirmed_at_entry.map(|count| {
+                count.saturating_add(u32::try_from(planned_shares.len()).unwrap_or(u32::MAX))
+            });
+            for (tracked, _) in &planned_shares {
+                if !track_share(&pass, tracked, report).await? {
+                    break;
+                }
             }
         }
     }

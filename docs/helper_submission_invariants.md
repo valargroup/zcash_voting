@@ -2480,8 +2480,12 @@ across job errors, hardware waits and restarts. Each pass walks the round's
 unconfirmed vote shares, then every unconfirmed share of its planned, landed
 DCs, through the same routine: the same status-check and overdue timing,
 configured-helper quorum, top-up of a short share, resubmission order,
-journaling, cutoff and cancellation ("Recovery invariants"). Three rules
-are the DC's own. A pass records a DC share's hand-off once its reachable
+journaling, cutoff and cancellation ("Recovery invariants"). Only then
+does a pass holding the hotkey plan a landed DC left without rows (see
+Planning) and walk its shares, so no share the round already holds waits
+on that plan's helper probe
+(`tracking_walks_the_shares_it_holds_before_probing_to_plan_a_dc`). Three
+rules are the DC's own. A pass records a DC share's hand-off once its reachable
 target holds it, as delivery does. It tries a DC share's planned helpers
 before the rest of the fleet, as delivery does, so a share it delivers
 keeps the plan's per-helper spread

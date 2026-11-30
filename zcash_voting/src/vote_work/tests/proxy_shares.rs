@@ -80,6 +80,8 @@ pub(super) struct Helpers {
     answers: Mutex<HashMap<String, VecDeque<Answer>>>,
     pub(super) revealed: AtomicBool,
     before_post: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// For each readiness probe, how many POSTs came before it.
+    probes: Mutex<Vec<usize>>,
 }
 
 impl Helpers {
@@ -114,6 +116,11 @@ impl Helpers {
     pub(super) fn posts(&self) -> Vec<(String, serde_json::Value)> {
         self.posts.lock().unwrap().clone()
     }
+
+    /// For each readiness probe so far, how many POSTs came before it.
+    fn probes(&self) -> Vec<usize> {
+        self.probes.lock().unwrap().clone()
+    }
 }
 
 impl HelperTransport for Helpers {
@@ -125,6 +132,8 @@ impl HelperTransport for Helpers {
                 "pending"
             }
         } else {
+            let posts = self.posts.lock().unwrap().len();
+            self.probes.lock().unwrap().push(posts);
             "ok"
         };
         Box::pin(async move {
@@ -725,6 +734,35 @@ async fn tracking_plans_a_dc_its_landing_left_unplanned() {
             .any(|(_, body)| body["submit_at"] != 0),
         "the round's last-moment buffer schedules them"
     );
+}
+
+/// A pass plans a landed DC left without rows only after walking the
+/// shares the round already holds, so none of them waits on the probe, and
+/// then delivers the new plan.
+#[tokio::test]
+async fn tracking_walks_the_shares_it_holds_before_probing_to_plan_a_dc() {
+    let round = landed_round(DcShareLayout::Standard).await;
+    round
+        .db()
+        .conn()
+        .execute("DELETE FROM proxy_dc_shares WHERE dc_slot = 1", [])
+        .unwrap();
+    let probed = round.helpers.probes().len();
+
+    track(&round, round.host.now_seconds, true).await;
+
+    let probes = &round.helpers.probes()[probed..];
+    assert!(
+        !probes.is_empty() && probes.iter().all(|&posts| posts == 32),
+        "DC 0's 32 POSTs come first: {probes:?}"
+    );
+    assert_eq!(round.shares(1).len(), 16);
+    for dc_slot in [0, 1] {
+        assert!(round
+            .shares(dc_slot)
+            .iter()
+            .all(|&(_, accepted, _)| accepted == 2));
+    }
 }
 
 /// Tracking that delivers a share no helper has reached yet sends it to its
