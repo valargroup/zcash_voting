@@ -88,9 +88,14 @@ pub(crate) fn load_round_snapshot(
 ) -> Result<RoundSnapshot, VotingError> {
     let delegations = delegation_submission_statuses_on(tx, wallet_id, round_id)?;
     let rejection_blocked_bundles = rejection_blocked_bundles(tx, wallet_id, round_id)?;
+    // A round without committed slots, as every direct-vote round is, has no
+    // delegated weight, so it skips the remaining-weight loader.
+    let proxy_batches = proxy_batch_statuses_on(tx, wallet_id, round_id)?;
     let mut fully_delegated = BTreeMap::new();
-    for van in queries::load_van_states(tx, round_id, wallet_id)? {
-        fully_delegated.insert(van.bundle_index, van.fully_delegated()?);
+    if !proxy_batches.is_empty() {
+        for van in queries::load_van_states(tx, round_id, wallet_id)? {
+            fully_delegated.insert(van.bundle_index, van.fully_delegated()?);
+        }
     }
     let bundles = queries::bundle_planning_rows(tx, round_id, wallet_id)?
         .into_iter()
@@ -148,7 +153,6 @@ pub(crate) fn load_round_snapshot(
         .collect();
     let lifecycle_hashes = lifecycle_transaction_hashes(tx, wallet_id, round_id)?;
     let persisted_immediate_share = round_immediate_share(tx, round_id, wallet_id)?;
-    let proxy_batches = proxy_batch_statuses_on(tx, wallet_id, round_id)?;
     Ok(RoundSnapshot {
         round_id: round_id.to_string(),
         delegations,
