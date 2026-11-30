@@ -12,14 +12,14 @@ pub use zakura_wallet_lib::{
 
 #[cfg(feature = "lrz")]
 pub use ::lrz_zcash_protocol as zcash_protocol;
-#[cfg(feature = "zakura")]
+#[cfg(feature = "zakura-backend")]
 pub use ::zcash_protocol;
 
 /// Builds a non-expiring unified address containing only the supplied Orchard receiver.
 pub(crate) fn orchard_unified_address(
     receiver: orchard::Address,
 ) -> Option<zcash_keys::address::UnifiedAddress> {
-    #[cfg(feature = "zakura")]
+    #[cfg(feature = "zakura-backend")]
     {
         zcash_keys::address::UnifiedAddress::from_receivers(Some(receiver), None, None)
     }
@@ -33,7 +33,7 @@ pub(crate) fn orchard_unified_address(
 pub(crate) fn spend_auth_randomizer_bytes(
     randomizer: &voting_crypto_deps::SpendAuthRandomizer,
 ) -> [u8; 32] {
-    #[cfg(feature = "zakura")]
+    #[cfg(feature = "zakura-backend")]
     {
         randomizer.to_bytes()
     }
@@ -49,7 +49,7 @@ pub(crate) fn encode_full_viewing_key<P: zcash_protocol::consensus::Parameters>(
     key: &zcash_keys::keys::UnifiedFullViewingKey,
     network: &P,
 ) -> Result<String, crate::types::VotingError> {
-    #[cfg(feature = "zakura")]
+    #[cfg(feature = "zakura-backend")]
     {
         Ok(key.encode(network))
     }

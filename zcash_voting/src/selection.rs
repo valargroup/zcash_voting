@@ -7,6 +7,7 @@ pub(crate) use crate::backend::{
 use std::borrow::Borrow;
 
 use crate::shielded_protocol::VotingShieldedProtocol;
+#[cfg(feature = "builtin-network")]
 use crate::storage::VotingDb;
 use crate::{
     delegate::DelegationKeys,
@@ -20,6 +21,7 @@ use zcash_client_backend::{
     data_api::{Account, WalletRead},
     proto::service::TreeState,
 };
+#[cfg(feature = "builtin-network")]
 use zcash_client_sqlite::util::SystemClock;
 use zcash_client_sqlite::{AccountUuid, WalletDb};
 use zcash_protocol::consensus::{BlockHeight, Parameters};
@@ -135,6 +137,7 @@ where
 ///
 /// Returns an error if lightwalletd cannot provide the snapshot anchor, the
 /// wallet DB cannot be opened, or [`select_notes_with_wallet_db`] fails.
+#[cfg(feature = "builtin-network")]
 pub async fn select_notes_with_lwd(
     voting_db: &VotingDb,
     db_path: &str,
@@ -153,6 +156,7 @@ pub async fn select_notes_with_lwd(
     .await
 }
 
+#[cfg(feature = "builtin-network")]
 pub(crate) async fn observe_select_notes_with_lwd(
     voting_db: &VotingDb,
     db_path: &str,

@@ -8,6 +8,25 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Added
 
+- A `zakura-backend` feature builds `zcash_voting` without its own network
+  clients, for hosts that supply every transport. It leaves out the direct
+  HTTP/HTTPS executor (`DirectRoute`, plus `HyperTransport::new`,
+  `ChainSubmissionClient::new`, `RoundExecutor::new` and `VoteTreeSync::new`,
+  which build on it) and the lightwalletd gRPC dialer (`lwd`,
+  `select_notes_with_lwd`, `gather_delegation_lwd_inputs`,
+  `LightwalletdBranchIdProvider::resolve`). The host-transport counterparts
+  (`HyperTransport::with_route`, `with_transport` constructors,
+  `select_notes_with_wallet_db`, `DelegationLwdInputs::from_anchor_tree_state`)
+  remain. Selected with `default-features = false, features = ["zakura-backend"]`,
+  the crate has no tonic, hyper, rustls, mio or socket2 in its graph and checks
+  for `wasm32-unknown-unknown`. The `zakura` and `lrz` features, and the default,
+  build exactly as before.
+  - Without the network clients, a vote-tree call that names no transport
+    returns `VotingError::InvalidInput` instead of opening a direct connection.
+  - `tokio`'s `sync` feature is now declared directly; the crate uses it and
+    previously relied on hyper-util and tonic enabling it.
+  - Requires `zakura-wallet-lib`'s `zakura-core` feature.
+
 - Delegation requests now tell the vote chain which circuit key made their
   proof. The SDK records a fingerprint of the delegation verifying key when it
   proves, saves it beside the proof, and sends it in the

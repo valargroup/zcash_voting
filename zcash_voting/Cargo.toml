@@ -19,20 +19,29 @@ lrz = [
     "vote-commitment-tree-client/lrz",
     "zakura-wallet-lib/lrz",
     "dep:lrz_zcash_protocol",
+    "builtin-network",
 ]
-zakura = [
+zakura = ["zakura-backend", "builtin-network", "zakura-wallet-lib/zakura"]
+# The Zakura backend without the crate's own network clients. Hosts that supply
+# every transport (`HelperTransport`, `ChainTransport`, `pir_client::Transport`,
+# the vote-tree transport, or a `RouteHttp` under `HyperTransport`) select this
+# with `default-features = false`; it builds for `wasm32-unknown-unknown`.
+zakura-backend = [
     "voting-crypto-deps/default",
     "voting-circuits/default",
     "pir-client/zakura",
     "pir-types/zakura",
     "vote-commitment-tree/zakura",
     "vote-commitment-tree-client/zakura",
-    "zakura-wallet-lib/zakura",
+    "zakura-wallet-lib/zakura-core",
     "dep:zakura-client-backend-pin",
     "dep:zakura-client-sqlite-pin",
     "dep:zakura-pczt-pin",
     "dep:zcash_protocol",
 ]
+# The crate's own network clients: the direct HTTP/HTTPS executor (`DirectRoute`
+# and the default transports built on it) and the lightwalletd gRPC dialer.
+builtin-network = ["dep:hyper", "dep:hyper-util", "dep:hyper-rustls", "dep:rustls", "dep:tonic"]
 test-fixtures = []
 
 [dependencies]
@@ -59,14 +68,14 @@ valar-ypir = { version = "=0.2.1", default-features = false }
 bytes = "1"
 http = "1"
 http-body-util = "0.1"
-hyper = { version = "1", features = ["client", "http1", "http2"] }
-hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "webpki-roots"] }
-hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
+hyper = { version = "1", features = ["client", "http1", "http2"], optional = true }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "webpki-roots"], optional = true }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"], optional = true }
 tower-service = "0.3"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
-tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 # lightwalletd requires a gRPC client, without Tonic's default server/router.
-tonic = { version = "0.14", default-features = false, features = ["codegen", "channel", "tls-webpki-roots", "tls-ring"] }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "channel", "tls-webpki-roots", "tls-ring"], optional = true }
 
 vote-commitment-tree = { path = "../vote-commitment-tree", version = "=0.9.0", default-features = false }
 vote-commitment-tree-client = { path = "../vote-commitment-tree-client", version = "=0.11.0", default-features = false, features = ["http"] }

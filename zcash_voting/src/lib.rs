@@ -17,10 +17,10 @@
 //! tree positions. See [`chain_submission`] for the removed version-17
 //! mutation APIs and the compile-time checks that keep them removed.
 
-#[cfg(all(feature = "lrz", feature = "zakura"))]
+#[cfg(all(feature = "lrz", feature = "zakura-backend"))]
 compile_error!("features `lrz` and `zakura` cannot be enabled together");
 
-#[cfg(not(any(feature = "lrz", feature = "zakura")))]
+#[cfg(not(any(feature = "lrz", feature = "zakura-backend")))]
 compile_error!("enable exactly one of the `lrz` or `zakura` features");
 
 // LRZ selects crates.io `zcash_protocol` under a renamed dependency key. Alias
@@ -137,8 +137,10 @@ pub use share_tracking_drive::{
     ShareTrackingQuiescence, ShareTrackingReporter, ShareTrackingReporterBridge,
     ShareTrackingRunReport,
 };
+#[cfg(feature = "builtin-network")]
+pub use transport::DirectRoute;
 pub use transport::{
-    DirectRoute, PirHttpFailure, PirHttpFailurePhase, RouteError, RouteFuture, RouteHttp,
+    PirHttpFailure, PirHttpFailurePhase, RouteError, RouteFuture, RouteHttp,
     RoutePhase, RouteRequest, RouteResponse,
 };
 pub use vote::{

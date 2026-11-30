@@ -7,16 +7,24 @@ use std::{
     pin::Pin,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, OnceLock,
+        Arc,
     },
     time::Duration,
 };
+#[cfg(feature = "builtin-network")]
+use std::sync::OnceLock;
 
 use anyhow::Result;
+#[cfg(feature = "builtin-network")]
 use bytes::Bytes;
-use http::{Method, Request};
+use http::Method;
+#[cfg(feature = "builtin-network")]
+use http::Request;
+#[cfg(feature = "builtin-network")]
 use http_body_util::{BodyExt, Full, Limited};
+#[cfg(feature = "builtin-network")]
 use hyper::{body::Incoming, Response};
+#[cfg(feature = "builtin-network")]
 use hyper_util::{
     client::legacy::{
         connect::{Connect, HttpConnector},
@@ -33,17 +41,21 @@ use crate::helper::transport::{
     HelperFuture, HelperResponse, HelperTransport, HelperTransportError, MAX_HELPER_RESPONSE_BYTES,
 };
 
+#[cfg(feature = "builtin-network")]
 type RequestBody = Full<Bytes>;
+#[cfg(feature = "builtin-network")]
 type HyperRequestFuture<'a> = Pin<
     Box<dyn Future<Output = std::result::Result<Response<Incoming>, HyperClientError>> + Send + 'a>,
 >;
 
 /// Type-erased request boundary that keeps connector types out of the public
 /// `HyperTransport` type while retaining Hyper's pooled client.
+#[cfg(feature = "builtin-network")]
 trait HyperRequestClient: Send + Sync {
     fn request<'a>(&'a self, request: Request<RequestBody>) -> HyperRequestFuture<'a>;
 }
 
+#[cfg(feature = "builtin-network")]
 impl<C> HyperRequestClient for Client<C, RequestBody>
 where
     C: Connect + Clone + Send + Sync + 'static,
@@ -391,6 +403,7 @@ fn connect_deadline(
 /// has still not dispatched an HTTP request, so it must surface as a connect
 /// failure rather than race the whole-request deadline into an ambiguous
 /// outcome.
+#[cfg(feature = "builtin-network")]
 struct ConnectDeadlineConnector<C> {
     inner: C,
     /// Timer that wakes this connector when the current request's connect
@@ -411,6 +424,7 @@ struct ConnectDeadlineConnector<C> {
 
 /// Cloning drops any armed timer: a clone serves a different connection, whose
 /// readiness runs under its own request deadline.
+#[cfg(feature = "builtin-network")]
 impl<C: Clone> Clone for ConnectDeadlineConnector<C> {
     fn clone(&self) -> Self {
         Self {
@@ -420,6 +434,7 @@ impl<C: Clone> Clone for ConnectDeadlineConnector<C> {
     }
 }
 
+#[cfg(feature = "builtin-network")]
 impl<C, T, E> tower_service::Service<http::Uri> for ConnectDeadlineConnector<C>
 where
     C: tower_service::Service<http::Uri, Response = T, Error = E> + Send,
@@ -516,6 +531,7 @@ where
 /// Hyper attributes this to connection setup, so [`DirectRoute`] reports it as
 /// [`RoutePhase::BeforeDispatch`] and the SDK reads it as the connect budget
 /// expiring rather than as the endpoint's answer.
+#[cfg(feature = "builtin-network")]
 fn connect_timeout_error() -> Box<dyn std::error::Error + Send + Sync> {
     Box::new(std::io::Error::new(
         std::io::ErrorKind::TimedOut,
@@ -530,6 +546,7 @@ fn connect_timeout_error() -> Box<dyn std::error::Error + Send + Sync> {
 /// connect failure and classified as pre-dispatch. [`Self::with_connector`]
 /// uses the connector exactly as given and so bounds nothing itself; a route
 /// built that way is bounded by the whole-request deadline alone.
+#[cfg(feature = "builtin-network")]
 pub struct DirectRoute {
     client: Box<dyn HyperRequestClient>,
     /// Whether this route's connector stack includes
@@ -540,6 +557,7 @@ pub struct DirectRoute {
     enforces_connect_timeout: bool,
 }
 
+#[cfg(feature = "builtin-network")]
 impl DirectRoute {
     /// Creates the default direct HTTP/HTTPS executor.
     pub fn new() -> Self {
@@ -621,12 +639,14 @@ impl DirectRoute {
     }
 }
 
+#[cfg(feature = "builtin-network")]
 impl Default for DirectRoute {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(feature = "builtin-network")]
 impl RouteHttp for DirectRoute {
     fn execute<'a>(
         &'a self,
@@ -751,6 +771,7 @@ impl RouteHttp for DirectRoute {
 /// here. The walk is bounded because a malformed chain must not be able to
 /// build an unbounded string, and a layer already quoted by the one above it
 /// is not repeated.
+#[cfg(feature = "builtin-network")]
 fn error_chain<E: std::error::Error>(error: &E) -> String {
     let mut rendered = error.to_string();
     let mut source = error.source();
@@ -818,11 +839,18 @@ fn pir_attempt_is_repeatable(failure: &RoutedFailure) -> bool {
 /// proxies, or route-lifecycle enforcement. Deadlines, response limits,
 /// response metadata, and ambiguous-outcome classification are applied here,
 /// once, regardless of the executor.
+#[cfg(feature = "builtin-network")]
 pub struct HyperTransport<R: RouteHttp = DirectRoute> {
     route: Arc<R>,
     runtime: BlockingRuntime,
 }
+#[cfg(not(feature = "builtin-network"))]
+pub struct HyperTransport<R: RouteHttp> {
+    route: Arc<R>,
+    runtime: BlockingRuntime,
+}
 
+#[cfg(feature = "builtin-network")]
 impl HyperTransport<DirectRoute> {
     /// Creates the default direct HTTP/HTTPS transport.
     pub fn new() -> Self {
@@ -1198,6 +1226,7 @@ impl<R: RouteHttp> HyperTransport<R> {
     }
 }
 
+#[cfg(feature = "builtin-network")]
 fn ensure_rustls_provider() {
     static RUSTLS_PROVIDER: OnceLock<()> = OnceLock::new();
     RUSTLS_PROVIDER.get_or_init(|| {
@@ -1205,6 +1234,7 @@ fn ensure_rustls_provider() {
     });
 }
 
+#[cfg(feature = "builtin-network")]
 impl Default for HyperTransport<DirectRoute> {
     fn default() -> Self {
         Self::new()
