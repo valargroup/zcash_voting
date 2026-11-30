@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use rand::{rngs::OsRng, CryptoRng, RngCore};
-use rusqlite::{Transaction, TransactionBehavior};
+use rusqlite::Transaction;
 use zcash_vote_delegate::DcShareLayout;
 
 use super::{
@@ -20,7 +20,7 @@ use super::{
 use crate::{
     proxy::{
         batch::{random_alpha_v, SlotNullifierKey},
-        blob_array, in_transaction,
+        blob_array,
     },
     round_planning::{first_unprovable_proxy_batch, UnprovableProxyBatch},
     session::{classify_ballot_intents, load_ballot_intents},
@@ -158,12 +158,9 @@ pub fn preview_allocation(
     layout: DcShareLayout,
 ) -> Result<AllocationPlan, ProxyDelegationError> {
     let wallet_id = db.wallet_id();
-    in_transaction(
-        db,
-        TransactionBehavior::Deferred,
-        "preview proxy allocation",
-        |tx| plan_uncommitted(tx, round_id, &wallet_id, choices, layout),
-    )
+    db.read_transaction("preview proxy allocation", |tx| {
+        plan_uncommitted(tx, round_id, &wallet_id, choices, layout)
+    })
 }
 
 /// Commits the current wallet's one allocation for the round. In one write
@@ -190,27 +187,22 @@ pub fn commit_allocation<R: RngCore + CryptoRng>(
     rng: &mut R,
 ) -> Result<CommittedAllocation, ProxyDelegationError> {
     let wallet_id = db.wallet_id();
-    in_transaction(
-        db,
-        TransactionBehavior::Immediate,
-        "commit proxy allocation",
-        |tx| {
-            let plan = plan_uncommitted(tx, round_id, &wallet_id, choices, layout)?;
-            if ProxyAllocationPreview::from(&plan) != *expected {
-                return Err(ProxyDelegationError::new(
-                    ProxyDelegationErrorKind::PlanChanged,
-                    "the plan changed since its preview",
-                ));
-            }
-            require_kept_share_answered(tx, round_id, &wallet_id, &plan, roster)?;
-            let slots = plan_slots(tx, round_id, &wallet_id, &plan, hotkey_secret, rng)?;
-            allocation_store::insert_allocation(tx, round_id, &wallet_id, choices, &slots)?;
-            Ok(CommittedAllocation {
-                choices: choices.to_vec(),
-                slots: slots.into_iter().map(|(slot, _)| slot).collect(),
-            })
-        },
-    )
+    db.write_transaction("commit proxy allocation", |tx| {
+        let plan = plan_uncommitted(tx, round_id, &wallet_id, choices, layout)?;
+        if ProxyAllocationPreview::from(&plan) != *expected {
+            return Err(ProxyDelegationError::new(
+                ProxyDelegationErrorKind::PlanChanged,
+                "the plan changed since its preview",
+            ));
+        }
+        require_kept_share_answered(tx, round_id, &wallet_id, &plan, roster)?;
+        let slots = plan_slots(tx, round_id, &wallet_id, &plan, hotkey_secret, rng)?;
+        allocation_store::insert_allocation(tx, round_id, &wallet_id, choices, &slots)?;
+        Ok(CommittedAllocation {
+            choices: choices.to_vec(),
+            slots: slots.into_iter().map(|(slot, _)| slot).collect(),
+        })
+    })
 }
 
 /// The current wallet's committed allocation for `round_id`, if any.
@@ -219,12 +211,9 @@ pub fn load_allocation(
     round_id: &str,
 ) -> Result<Option<CommittedAllocation>, ProxyDelegationError> {
     let wallet_id = db.wallet_id();
-    in_transaction(
-        db,
-        TransactionBehavior::Deferred,
-        "load proxy allocation",
-        |tx| allocation_store::load_allocation(tx, round_id, &wallet_id),
-    )
+    db.read_transaction("load proxy allocation", |tx| {
+        allocation_store::load_allocation(tx, round_id, &wallet_id)
+    })
 }
 
 /// Plans `choices` against each bundle's VAN weight in whole ballots, which

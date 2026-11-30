@@ -61,26 +61,6 @@ pub(crate) fn unix_now() -> u64 {
         .map_or(0, |elapsed| elapsed.as_secs())
 }
 
-/// Runs `body` in one transaction of `behavior`, committing only when it
-/// succeeds, for a body whose error type takes a
-/// [`VotingError`](crate::types::VotingError).
-pub(crate) fn in_transaction<T, E: From<crate::types::VotingError>>(
-    db: &crate::storage::VotingDb,
-    behavior: rusqlite::TransactionBehavior,
-    context: &str,
-    body: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T, E>,
-) -> Result<T, E> {
-    let sqlite_error =
-        |error: rusqlite::Error| crate::types::VotingError::from_sqlite(context, &error);
-    let mut conn = db.conn();
-    let tx = conn
-        .transaction_with_behavior(behavior)
-        .map_err(sqlite_error)?;
-    let value = body(&tx)?;
-    tx.commit().map_err(sqlite_error)?;
-    Ok(value)
-}
-
 /// The round hotkey's proxy key `hrk` for one round (contract §11.1), the
 /// root of every DC secret in it, which [`zcash_vote_delegate::dc_seed`]
 /// expands into one DC's seed. `hotkey_secret` is the 32 bytes of the round
