@@ -46,6 +46,7 @@ use crate::{
         os_random_bytes, track_pending_shares, CommitmentRef, ConfiguredHelperFleet,
         ShareAttemptJournal as _, ShareKey, ShareTrackingParams, ShareTrackingReport,
     },
+    types::VotingError,
     wire::{
         DelegateBallotKind, DelegateBallotView, ProxyAllocationOutcome, ProxyAllocationStatus,
         ProxyDelegateChoice, ProxyDelegationStage, ProxyRoundPhase,
@@ -777,6 +778,41 @@ async fn tracking_walks_the_shares_it_holds_before_probing_to_plan_a_dc() {
             .iter()
             .all(|&(_, accepted, _)| accepted == 2));
     }
+}
+
+/// A pass that cannot store a DC's plan fails, so the driver retries it
+/// rather than finding nothing to track, and a later pass plans the DC.
+#[tokio::test]
+async fn a_pass_that_cannot_store_a_dc_s_plan_fails() {
+    let round = landed_round(DcShareLayout::SingleShare).await;
+    round
+        .db()
+        .conn()
+        .execute_batch(
+            "DELETE FROM proxy_dc_shares;
+             CREATE TEMP TRIGGER refuse_dc_plans BEFORE INSERT ON proxy_dc_shares
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+    let now = round.host.now_seconds;
+
+    let error = track_pending_shares(
+        round.db(),
+        &tracking_params(&round, &round.host.configured_helper_urls, now),
+        &HelperClient::new(round.helpers.clone(), HelperHealth::default()),
+        &|| false,
+    )
+    .await
+    .unwrap_err();
+
+    assert!(matches!(error, VotingError::Storage { .. }), "{error:?}");
+    round
+        .db()
+        .conn()
+        .execute("DROP TRIGGER refuse_dc_plans", [])
+        .unwrap();
+    track(&round, now, true).await;
+    assert_eq!(round.shares(0), vec![(0, 2, 0)]);
 }
 
 /// A pass the host already cancelled probes no helper to plan a DC, and

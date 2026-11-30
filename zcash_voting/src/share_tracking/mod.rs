@@ -1131,8 +1131,8 @@ async fn walk_pending_shares(
     // A landed DC without rows, as a wallet that stopped while its landing
     // step probed the fleet leaves, needs a pass holding the hotkey to plan
     // it. It is planned last, so no share the round already holds waits on
-    // the probe, and its shares are walked in this pass. Best effort, as at
-    // landing: the next pass tries again.
+    // the probe, and its shares are walked in this pass.
+    let mut planning_failure = None;
     if let (Some(hotkey_seed), false) = (params.round_hotkey_seed, report.cancelled) {
         let planned = match crate::proxy::shares::plan_landed_dcs(
             db,
@@ -1153,6 +1153,14 @@ async fn walk_pending_shares(
             Ok(Some(planned)) => planned,
             Ok(None) => {
                 report.cancelled = true;
+                Vec::new()
+            }
+            // A storage failure fails the pass once the rest is walked, so
+            // the driver retries it. A DC the hotkey cannot derive is left to
+            // its delivery step to report, as a resend's is
+            // (`ResendPayload::Unrecoverable`), and tracks nothing here.
+            Err(error @ (VotingError::Storage { .. } | VotingError::DbBusy { .. })) => {
+                planning_failure = Some(error);
                 Vec::new()
             }
             Err(_) => Vec::new(),
@@ -1177,6 +1185,10 @@ async fn walk_pending_shares(
                 }
             }
         }
+    }
+
+    if let Some(error) = planning_failure {
+        return Err(error);
     }
 
     // Recompute from storage so explicit confirmations made by another task
