@@ -68,6 +68,10 @@ fn a_landed_dc_owes_every_share_its_layout_delivers() {
     let mut expected: Vec<_> = (0..16).map(|share| ("submit", 0, 3, share)).collect();
     expected.push(("submit", 0, 5, 0));
     assert_eq!(dc_steps(&plan.next_steps), expected);
+    assert!(
+        plan.has_unconfirmed_shares,
+        "a tracking pass plans an unplanned DC, so the host starts one"
+    );
     let obligations = classify_round(&snapshot, &[1]).unwrap().obligations;
     for step in &plan.next_steps {
         assert!(

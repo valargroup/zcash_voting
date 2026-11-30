@@ -806,7 +806,8 @@ pub struct RoundPlan {
     pub blocking_share_work: bool,
     /// True when any helper-share row is still unconfirmed, whether or not a
     /// helper has accepted it or may hold it after an outcome-unknown attempt.
-    /// A DC share counts once handed off, when background tracking owns it.
+    /// A landed DC counts from its landing, before its shares are planned,
+    /// since background tracking plans and owns them.
     ///
     /// Hosts schedule background share tracking from this rather than holding
     /// share rows themselves; `blocking_share_work` is the stricter subset

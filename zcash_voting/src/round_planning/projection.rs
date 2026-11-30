@@ -318,11 +318,13 @@ pub(crate) fn project(
             ))
         });
 
+    // A landed DC without a plan counts too: a tracking pass holding the
+    // hotkey plans it, so the host must start one.
     let has_unconfirmed_shares = snapshot.shares.iter().any(|share| !share.confirmed)
         || snapshot
             .proxy_dc_shares
             .values()
-            .any(|dc| dc.tracked_shares().next().is_some());
+            .any(|dc| dc.shares.is_none() || dc.tracked_shares().next().is_some());
 
     // Once a persisted plan carries the designation it is what will be
     // executed, whatever the current roster derives; report that marker, and
