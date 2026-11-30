@@ -177,7 +177,7 @@ pub(crate) fn prove_batch(
             request.round_id,
             &wallet_id,
             &batch,
-            crate::proxy::unix_now(),
+            crate::session::now_secs(),
         )
     })?;
     Ok(batch)

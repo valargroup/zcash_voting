@@ -45,7 +45,7 @@ pub(super) fn insert_allocation(
             ":round_id": round_id,
             ":wallet_id": wallet_id,
             ":choices_json": choices_json,
-            ":committed_at": crate::proxy::unix_now() as i64,
+            ":committed_at": crate::session::now_secs(),
         },
     )
     .map_err(storage_error("insert proxy allocation"))?;

@@ -441,7 +441,8 @@ fn validate_ballot_intent_decision(
     }
 }
 
-fn now_secs() -> i64 {
+/// The current Unix time in seconds, or 0 if the clock is before 1970.
+pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)

@@ -415,7 +415,7 @@ fn write_attempt(
             message: "the proxy batch expiry height does not fit storage".to_string(),
         })?,
         ":dc_signatures": signatures,
-        ":signed_at": i64::try_from(crate::proxy::unix_now()).unwrap_or(i64::MAX),
+        ":signed_at": crate::session::now_secs(),
     };
     conn.execute(
         "INSERT INTO proxy_batch_attempts

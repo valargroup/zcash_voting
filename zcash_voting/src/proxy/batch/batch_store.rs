@@ -110,7 +110,7 @@ pub(crate) fn insert_proved_batch(
     round_id: &str,
     wallet_id: &str,
     batch: &ProvedProxyBatch,
-    proved_at: u64,
+    proved_at: i64,
 ) -> Result<(), VotingError> {
     conn.execute(
         "INSERT INTO proxy_batches (round_id, wallet_id, bundle_index, anchor_height, proved_at)
@@ -120,7 +120,7 @@ pub(crate) fn insert_proved_batch(
             ":wallet_id": wallet_id,
             ":bundle_index": i64::from(batch.bundle_index),
             ":anchor_height": i64::from(batch.anchor_height),
-            ":proved_at": i64::try_from(proved_at).unwrap_or(i64::MAX),
+            ":proved_at": proved_at,
         },
     )
     .map_err(|error| VotingError::from_sqlite("insert proved proxy batch", &error))?;

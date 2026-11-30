@@ -54,13 +54,6 @@ pub const WHOLE_ALLOCATION_BPS: u16 = 10_000;
 /// signing. Fixed, so the expiry never identifies a wallet.
 pub const PROXY_BATCH_EXPIRY_BLOCKS: u64 = 500;
 
-/// The current Unix time in seconds, or 0 if the clock is before 1970.
-pub(crate) fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
-}
-
 /// The round hotkey's proxy key `hrk` for one round (contract §11.1), the
 /// root of every DC secret in it, which [`zcash_vote_delegate::dc_seed`]
 /// expands into one DC's seed. `hotkey_secret` is the 32 bytes of the round
