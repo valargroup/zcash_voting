@@ -874,9 +874,9 @@ pub struct RoundPlan {
     /// refused or not. Its bundle casts nothing until it lands, and sending
     /// it can need the account's signer.
     pub has_unlanded_proxy_batch: bool,
-    /// True when a `ProxyDelegate` step's bundle has no confirmed delegation,
-    /// so its batch proves the registration (ZKP1) from the round's PIR
-    /// snapshot.
+    /// True when a `ProxyDelegate` step's bundle has a `Prepared` or
+    /// `PcztBuilt` delegation, so its batch proves the registration (ZKP1)
+    /// from the round's PIR snapshot. A `Proved` one reuses its saved proof.
     pub proxy_needs_registration_proof: bool,
     /// Bundles, ascending, whose first cast signs the bundle's delegation
     /// once the round's proxy batches land: bundles with no proxy batch whose

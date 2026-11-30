@@ -31,17 +31,16 @@ fn reconciles(obligations: &[Obligation], bundle: u32) -> bool {
 }
 
 /// A proxy-only round, with no ballot recorded, still plans the batch and
-/// with it the registration. Until the batch lands the plan blocks on it, so
-/// a host shows an interrupted delegation as unfinished.
+/// with it the registration, which needs a proof until one is saved. Until
+/// the batch lands the plan blocks on it, so a host shows an interrupted
+/// delegation as unfinished.
 #[test]
 fn a_proxy_only_round_plans_its_batch_without_a_ballot() {
-    let plan_at = |stage| {
-        let snapshot = snapshot()
-            .bundle(0, DelegationPhase::Prepared)
-            .proxy_batch(0, stage)
-            .build();
+    let plan_in = |phase, stage| {
+        let snapshot = snapshot().bundle(0, phase).proxy_batch(0, stage).build();
         plan_from_snapshot(&snapshot, &[1, 2]).unwrap()
     };
+    let plan_at = |stage| plan_in(DelegationPhase::Prepared, stage);
 
     let plan = plan_at(ProxyBatchStage::Planned);
 
@@ -57,6 +56,10 @@ fn a_proxy_only_round_plans_its_batch_without_a_ballot() {
     );
     assert!(plan.has_proxy_work && plan.has_unlanded_proxy_batch);
     assert!(plan.proxy_needs_registration_proof);
+    assert!(
+        !plan_in(DelegationPhase::Proved, ProxyBatchStage::Planned).proxy_needs_registration_proof,
+        "a saved registration proof is reused"
+    );
     for stage in [
         ProxyBatchStage::Planned,
         ProxyBatchStage::Proved,

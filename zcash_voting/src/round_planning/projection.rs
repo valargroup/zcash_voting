@@ -275,9 +275,13 @@ pub(crate) fn project(
             Obligation::ProxyDelegate { .. } | Obligation::AdvanceProxyBatch { .. }
         )
     });
+    // A `Proved` registration's saved proof is reused, so only these prove.
     let proxy_needs_registration_proof = obligations.obligations.iter().any(|obligation| {
         matches!(obligation, Obligation::ProxyDelegate { bundle_index }
-                if delegation.get(bundle_index) != Some(&DelegationPhase::Confirmed))
+        if matches!(
+            delegation.get(bundle_index),
+            Some(DelegationPhase::Prepared | DelegationPhase::PcztBuilt)
+        ))
     });
     // A bundle with a batch signs nothing of its own: the batch's
     // registration is its delegation.

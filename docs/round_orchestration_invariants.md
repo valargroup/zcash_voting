@@ -332,10 +332,12 @@ them.
   derives the host's proxy flags from these obligations, so a host reads no
   step kinds: `has_unlanded_proxy_batch` while a `ProxyDelegate` or
   `AdvanceProxyBatch` is owed, `proxy_needs_registration_proof` when a
-  `ProxyDelegate` bundle's delegation is not confirmed, and
+  `ProxyDelegate` bundle's delegation is `Prepared` or `PcztBuilt` (a
+  `Proved` one reuses its saved proof), and
   `kept_bundles_signing_first_cast`, the bundles without a batch whose
   delegation is `Prepared`, `PcztBuilt` or `Proved`
-  (`the_plan_names_the_kept_bundles_that_sign_with_their_first_cast`).
+  (`a_proxy_only_round_plans_its_batch_without_a_ballot`,
+  `the_plan_names_the_kept_bundles_that_sign_with_their_first_cast`).
 - **The two-way hold.** A pending batch spends its bundle's VAN at full
   authority, so it holds the bundle from every fresh cast and from dispatching
   an undispatched unit: neither `Cast`, `Delegate` nor `ReconcileChain` of a
