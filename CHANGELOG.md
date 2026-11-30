@@ -34,7 +34,8 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   delegates, paste and scan by `sv1…` delegate address, the pre-proving check of
   each chosen delegate's proven entry). A commit takes the round hotkey,
   which every DC derives from, and either delegates the whole weight or
-  needs the kept share's ballot answers recorded first. Once a vote of the
+  takes the kept share's ballot answers, which it records with the
+  allocation in one transaction. Once a vote of the
   round has a saved share plan, preview and commit refuse with
   `AlreadyVoted` and `availability` reports it. A committed delegation is
   final: a batch the chain refuses is sent again until it lands or voting

@@ -307,6 +307,7 @@ pub(super) fn commit_confirmed(
         layout,
         &ProxyAllocationPreview::from(plan),
         &FIXTURE_ROSTER,
+        &[],
         &HOTKEY_SECRET,
         &mut seeded_rng(seed),
     )

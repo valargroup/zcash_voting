@@ -112,6 +112,7 @@ fn only_the_round_hotkey_commits_and_builds_the_slots() {
         DcShareLayout::Standard,
         &ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &[],
         &other_hotkey,
         &mut seeded_rng(1),
     )

@@ -202,17 +202,7 @@ impl VotingDb {
         expected_network: crate::types::Network,
         intents: &[(u32, Decision, u32)],
     ) -> Result<(), VotingError> {
-        let mut seen = BTreeSet::new();
-        for &(proposal_id, decision, num_options) in intents {
-            validate_proposal_id(proposal_id)?;
-            validate_ballot_intent_decision(decision, num_options)?;
-            if !seen.insert(proposal_id) {
-                return Err(VotingError::InvalidInput {
-                    message: format!("ballot intent batch decides proposal {proposal_id} twice"),
-                });
-            }
-        }
-
+        validate_ballot_intents(intents)?;
         let now = now_secs();
         let wallet_id = self.wallet_id();
         self.write_transaction("set_ballot_intents transaction failed", |tx| {
@@ -260,11 +250,29 @@ impl VotingDb {
     }
 }
 
+/// Refuses a batch of `(proposal_id, decision, num_options)` intents that
+/// [`VotingDb::set_ballot_intents`] would refuse before writing: an
+/// out-of-range proposal id, a decision that does not fit its option count,
+/// or a proposal named twice.
+pub(crate) fn validate_ballot_intents(intents: &[(u32, Decision, u32)]) -> Result<(), VotingError> {
+    let mut seen = BTreeSet::new();
+    for &(proposal_id, decision, num_options) in intents {
+        validate_proposal_id(proposal_id)?;
+        validate_ballot_intent_decision(decision, num_options)?;
+        if !seen.insert(proposal_id) {
+            return Err(VotingError::InvalidInput {
+                message: format!("ballot intent batch decides proposal {proposal_id} twice"),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Writes one durable ballot intent inside a caller-owned transaction.
 ///
 /// Resolves the conflicting-vote and stale-share side effects of the decision
 /// alongside the intent row, so a batch of intents can commit atomically.
-fn write_ballot_intent_in_tx(
+pub(crate) fn write_ballot_intent_in_tx(
     tx: &rusqlite::Transaction<'_>,
     wallet_id: &str,
     round_id: &str,

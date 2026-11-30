@@ -279,6 +279,7 @@ pub(crate) fn committed_round_for(
         layout,
         &crate::wire::ProxyAllocationPreview::from(&plan),
         &FIXTURE_ROSTER,
+        &[],
         &HOTKEY_SECRET,
         &mut rand::rngs::StdRng::seed_from_u64(3),
     )

@@ -23,7 +23,10 @@ use crate::{
         blob_array,
     },
     round_planning::{first_unprovable_proxy_batch, UnprovableProxyBatch},
-    session::{classify_ballot_intents, load_ballot_intents},
+    session::{
+        classify_ballot_intents, load_ballot_intents, now_secs, validate_ballot_intents,
+        write_ballot_intent_in_tx, Decision,
+    },
     share_tracking::lowest_bundle_with_vote_share_plan,
     storage::{operations::expected_target_van, queries, VotingDb},
     types::{validate_vote_round_id_hex, VotingHotkey},
@@ -54,13 +57,16 @@ pub fn preview(
 /// same is refused with [`ProxyDelegationErrorKind::PlanChanged`]. `checks`
 /// are the [`check_delegates`](crate::proxy::registry::check_delegates)
 /// verdicts made just before, one per choice, and each must be `Ok`
-/// (`CannotVerify` refuses with that kind). The commit's own transaction can
-/// still refuse with `AlreadyVoted` or `RegistrationUnusable`, and with
+/// (`CannotVerify` refuses with that kind). `kept_answers` are the kept
+/// share's ballot answers, as [`VotingDb::set_ballot_intents`] takes them,
+/// and are recorded only with the allocation. The commit's own transaction
+/// can still refuse with `AlreadyVoted` or `RegistrationUnusable`, and with
 /// `KeptShareUnanswered` when the plan keeps ballots and some proposal in
-/// `roster`, the round's authenticated proposal ids, has no recorded ballot
-/// intent (see [`commit_allocation`]). `hotkey_secret` is the round
-/// hotkey's stored secret, which every slot nullifier derives from. Slots
-/// and randomizers are drawn from the OS CSPRNG.
+/// `roster`, the round's authenticated proposal ids, has no ballot intent
+/// once the answers are recorded (see [`commit_allocation`]).
+/// `hotkey_secret` is the round hotkey's stored secret, which every slot
+/// nullifier derives from. Slots and randomizers are drawn from the OS
+/// CSPRNG.
 #[allow(clippy::too_many_arguments)]
 pub fn commit(
     db: &VotingDb,
@@ -69,6 +75,7 @@ pub fn commit(
     checks: &[DelegateCheck],
     host: &RoundHostContext,
     roster: &[u32],
+    kept_answers: &[(u32, Decision, u32)],
     hotkey_secret: &[u8],
 ) -> Result<(), ProxyDelegationError> {
     admit(request, host)?;
@@ -80,6 +87,7 @@ pub fn commit(
         batch_layout(host),
         confirmed,
         roster,
+        kept_answers,
         hotkey_secret,
         &mut OsRng,
     )?;
@@ -170,11 +178,13 @@ pub fn preview_allocation(
 /// (`plan_slots`) and writes the allocation and slots. Refusals are as in
 /// `plan_uncommitted`. Returns what [`load_allocation`] reads back.
 ///
-/// A plan that keeps ballots is refused with
-/// [`ProxyDelegationErrorKind::KeptShareUnanswered`] unless every proposal
-/// in `roster`, the round's authenticated proposal ids, has a recorded
-/// ballot intent (a choice or a skip), read in the same transaction. So a
-/// delegation never leaves the kept share to answer later.
+/// The same transaction then records `kept_answers` as ballot intents,
+/// validated as [`VotingDb::set_ballot_intents`] validates them, so they
+/// persist only with the allocation. A plan that keeps ballots is refused
+/// with [`ProxyDelegationErrorKind::KeptShareUnanswered`] unless every
+/// proposal in `roster`, the round's authenticated proposal ids, then has
+/// an intent (a choice or a skip). So a delegation never leaves the kept
+/// share to answer later.
 #[allow(clippy::too_many_arguments)]
 pub fn commit_allocation<R: RngCore + CryptoRng>(
     db: &VotingDb,
@@ -183,10 +193,13 @@ pub fn commit_allocation<R: RngCore + CryptoRng>(
     layout: DcShareLayout,
     expected: &ProxyAllocationPreview,
     roster: &[u32],
+    kept_answers: &[(u32, Decision, u32)],
     hotkey_secret: &[u8],
     rng: &mut R,
 ) -> Result<CommittedAllocation, ProxyDelegationError> {
+    validate_ballot_intents(kept_answers)?;
     let wallet_id = db.wallet_id();
+    let now = now_secs();
     db.write_transaction("commit proxy allocation", |tx| {
         let plan = plan_uncommitted(tx, round_id, &wallet_id, choices, layout)?;
         if ProxyAllocationPreview::from(&plan) != *expected {
@@ -194,6 +207,9 @@ pub fn commit_allocation<R: RngCore + CryptoRng>(
                 ProxyDelegationErrorKind::PlanChanged,
                 "the plan changed since its preview",
             ));
+        }
+        for &(proposal_id, decision, _) in kept_answers {
+            write_ballot_intent_in_tx(tx, &wallet_id, round_id, proposal_id, decision, now)?;
         }
         require_kept_share_answered(tx, round_id, &wallet_id, &plan, roster)?;
         let slots = plan_slots(tx, round_id, &wallet_id, &plan, hotkey_secret, rng)?;

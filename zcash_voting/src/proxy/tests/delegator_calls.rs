@@ -4,10 +4,12 @@
 //! chosen delegate's registry check is `Ok` and the vote has not ended.
 
 use super::fixtures::{
-    answered_db_with_bundle_weights, choice, host_at, FIXTURE_ROSTER, HOTKEY_SECRET, ROUND_ID,
+    answered_db_with_bundle_weights, choice, db_with_bundle_weights, host_at, FIXTURE_ROSTER,
+    HOTKEY_SECRET, ROUND_ID,
 };
 use crate::{
     proxy::{batch_layout, commit, load_allocation, preview, preview_allocation},
+    session::Decision,
     storage::VotingDb,
     vote_work::RoundHostContext,
     wire::{
@@ -92,6 +94,7 @@ fn a_commit_that_keeps_ballots_needs_the_kept_share_answered() {
                 &allowed(),
                 &early(),
                 roster,
+                &[],
                 &HOTKEY_SECRET,
             )),
             ProxyDelegationErrorKind::KeptShareUnanswered,
@@ -113,9 +116,51 @@ fn a_commit_that_keeps_ballots_needs_the_kept_share_answered() {
         &[DelegateCheck::Ok],
         &early(),
         &[1, 2],
+        &[],
         &HOTKEY_SECRET,
     )
     .unwrap();
+    assert!(committed(&db));
+}
+
+/// The commit writes the kept share's answers in its own transaction. A
+/// refused commit records none of them and leaves earlier answers as they
+/// were, and a commit that lands stores them with the allocation.
+#[test]
+fn a_commit_records_the_kept_answers_only_with_its_allocation() {
+    let db = db_with_bundle_weights(&[100, 50]);
+    db.set_ballot_intent(ROUND_ID, 1, Decision::Choice(0), 2)
+        .unwrap();
+    let previewed = preview(&db, &request(), &early()).unwrap();
+    let commit_answering = |answers: &[(u32, Decision, u32)]| {
+        commit(
+            &db,
+            &request(),
+            &previewed,
+            &allowed(),
+            &early(),
+            &[1, 2],
+            answers,
+            &HOTKEY_SECRET,
+        )
+    };
+
+    // Proposal 2 stays unanswered, so the commit is refused.
+    assert_eq!(
+        kind(commit_answering(&[(1, Decision::Choice(1), 2)])),
+        ProxyDelegationErrorKind::KeptShareUnanswered
+    );
+    assert_eq!(
+        db.ballot_intents(ROUND_ID).unwrap(),
+        [(1, Decision::Choice(0))]
+    );
+    assert!(!committed(&db));
+
+    commit_answering(&[(1, Decision::Choice(1), 2), (2, Decision::Skipped, 2)]).unwrap();
+    assert_eq!(
+        db.ballot_intents(ROUND_ID).unwrap(),
+        [(1, Decision::Choice(1)), (2, Decision::Skipped)]
+    );
     assert!(committed(&db));
 }
 
@@ -140,6 +185,7 @@ fn a_commit_records_the_previewed_plan() {
         &allowed(),
         &early(),
         &FIXTURE_ROSTER,
+        &[],
         &HOTKEY_SECRET,
     )
     .unwrap();
@@ -188,6 +234,7 @@ fn a_commit_is_refused_unless_the_registry_check_allows_every_choice() {
                 &checks,
                 &early(),
                 &FIXTURE_ROSTER,
+                &[],
                 &HOTKEY_SECRET,
             )),
             expected,
@@ -234,6 +281,7 @@ fn a_commit_needs_the_round_s_timing_before_its_vote_end() {
                 &allowed(),
                 &host,
                 &FIXTURE_ROSTER,
+                &[],
                 &HOTKEY_SECRET,
             )),
             expected,
