@@ -884,8 +884,11 @@ pub struct RoundPlan {
     /// `fully_delegated_bundles`. Then `open_proposals` and
     /// `unrostered_intents` are empty and ballot intents are kept but ignored.
     pub nothing_left_to_vote: bool,
-    /// True while the plan owes proxy delegation work: a `ProxyDelegate`,
-    /// `AdvanceProxyBatch` or DC `SubmitShares` step.
+    /// True until every proxy delegation is handed off: while a
+    /// `ProxyDelegate` or `AdvanceProxyBatch` step is owed, or a landed DC
+    /// has a share no configured helpers hold at its target, whether a DC
+    /// `SubmitShares` step or background tracking places it. Reveals don't
+    /// hold it, so a host completes a round only once it is false.
     pub has_proxy_work: bool,
     /// True while a proxy batch the plan proves or submits has not landed,
     /// refused or not. Its bundle casts nothing until it lands, and sending

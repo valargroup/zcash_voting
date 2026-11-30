@@ -197,6 +197,38 @@ fn a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking() {
     }
 }
 
+/// A DC no helper holds at its target keeps `has_proxy_work` though only
+/// background tracking is left, as when every helper's tree lagged its
+/// landing, so a host never completes a round whose delegated weight no
+/// helper holds. Reveals don't hold it (see the handed-off case above).
+#[test]
+fn a_dc_not_handed_off_keeps_the_round_s_proxy_work_open() {
+    let shares: Vec<_> = (0..16)
+        .map(|index| DcShareRecord {
+            ambiguous_urls: vec!["https://helper-0.example".to_string()],
+            ..share(index, 0, 500)
+        })
+        .collect();
+    let snapshot = snapshot()
+        .bundle(0, DelegationPhase::Confirmed)
+        .fully_delegated(0)
+        .proxy_batch(0, ProxyBatchStage::Landed)
+        .landed_dc(0, 1, DcShareLayout::Standard, Some(shares))
+        .build();
+
+    let plan = plan_from_snapshot(&snapshot, &[1]).unwrap();
+
+    assert_eq!(
+        dc_steps(&plan.next_steps),
+        (0..16)
+            .map(|share| ("confirm", 0, 1, share))
+            .collect::<Vec<_>>()
+    );
+    assert!(!plan.blocking_recovery && !plan.has_remaining_vote_or_share_work);
+    assert_eq!(plan.immediate_share_key, None);
+    assert!(plan.has_proxy_work);
+}
+
 /// No DC share is the round's immediate share, but the plan lists the DC
 /// shares sent at once still awaiting their reveals. A round the delegates
 /// took whole has no vote share, so its immediate share is the pool of the

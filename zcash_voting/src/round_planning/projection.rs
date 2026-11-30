@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::phases::{DelegationPhase, VotePhase};
+use crate::proxy::shares::DcDeliveryProgress;
 use crate::session::{
     CompletedVoteChoice, CompletedVoteDisplay, Decision, DelegationRecoveryWork,
     DelegationRecoveryWorkKind, DelegationStatus, NextStep, ProxyBatchPlanStatus, RoundPlan,
@@ -423,16 +424,15 @@ pub(crate) fn project(
             .copied()
             .collect(),
         nothing_left_to_vote: obligations.nothing_left_to_vote,
+        // A DC counts until it is handed off, whichever of its delivery
+        // step and background tracking places it, so a host never completes
+        // a round whose delegated weight no helper holds. Reveals don't
+        // hold it.
         has_proxy_work: has_unlanded_proxy_batch
-            || obligations.obligations.iter().any(|obligation| {
-                matches!(
-                    obligation,
-                    Obligation::Deliver {
-                        commitment: CommitmentRef::Proxy { .. },
-                        ..
-                    }
-                )
-            }),
+            || snapshot
+                .proxy_dc_shares
+                .values()
+                .any(|dc| dc.progress() != DcDeliveryProgress::Complete),
         has_unlanded_proxy_batch,
         proxy_needs_registration_proof,
     })
