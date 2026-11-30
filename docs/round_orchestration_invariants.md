@@ -1179,7 +1179,8 @@ Conformance is demonstrated by behavior. Tests cover:
   `the_snapshot_reads_each_batch_s_submission_state`), and whether each
   bundle is fully delegated through the remaining-weight loader
   (`delegating_everything_never_asks_for_a_ballot_or_casts`). A round with
-  no committed slot has no delegated weight and skips that loader.
+  no committed slot has no delegated weight and no landed DC, so it skips
+  that loader and the DC share read.
 
 ### Projection and plans
 
