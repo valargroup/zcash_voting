@@ -31,15 +31,19 @@ fn reconciles(obligations: &[Obligation], bundle: u32) -> bool {
 }
 
 /// A proxy-only round, with no ballot recorded, still plans the batch and
-/// with it the registration.
+/// with it the registration. Until the batch lands the plan blocks on it, so
+/// a host shows an interrupted delegation as unfinished.
 #[test]
 fn a_proxy_only_round_plans_its_batch_without_a_ballot() {
-    let snapshot = snapshot()
-        .bundle(0, DelegationPhase::Prepared)
-        .proxy_batch(0, ProxyBatchStage::Planned)
-        .build();
+    let plan_at = |stage| {
+        let snapshot = snapshot()
+            .bundle(0, DelegationPhase::Prepared)
+            .proxy_batch(0, stage)
+            .build();
+        plan_from_snapshot(&snapshot, &[1, 2]).unwrap()
+    };
 
-    let plan = plan_from_snapshot(&snapshot, &[1, 2]).unwrap();
+    let plan = plan_at(ProxyBatchStage::Planned);
 
     assert_eq!(
         plan.next_steps,
@@ -51,6 +55,14 @@ fn a_proxy_only_round_plans_its_batch_without_a_ballot() {
         plan.delegation_bundles_needing_signing.is_empty(),
         "proving a batch asks the voter for no signature"
     );
+    for stage in [
+        ProxyBatchStage::Planned,
+        ProxyBatchStage::Proved,
+        ProxyBatchStage::Dispatched,
+        ProxyBatchStage::Refused,
+    ] {
+        assert!(plan_at(stage).blocking_recovery, "{stage:?}");
+    }
 }
 
 /// An undispatched vote on a bundle whose batch is pending is not dispatched:

@@ -325,7 +325,10 @@ them.
   delegation the lifecycle still owns (`Submitted`, `SubmissionManaged`) is
   advanced first, and a terminal one plans no batch
   (`a_proxy_only_round_plans_its_batch_without_a_ballot`,
-  `a_delegation_in_flight_holds_the_batch_until_it_resolves`).
+  `a_delegation_in_flight_holds_the_batch_until_it_resolves`). Until the
+  batch lands, its step keeps `blocking_recovery` true, so a host shows an
+  interrupted delegation as unfinished and resumes it like any other round
+  work (`a_proxy_only_round_plans_its_batch_without_a_ballot`).
 - **The two-way hold.** A pending batch spends its bundle's VAN at full
   authority, so it holds the bundle from every fresh cast and from dispatching
   an undispatched unit: neither `Cast`, `Delegate` nor `ReconcileChain` of a
