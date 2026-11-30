@@ -293,12 +293,9 @@ pub(super) fn load_allocation(
     round_id: &str,
 ) -> Result<Option<CommittedAllocation>, ProxyDelegationError> {
     let wallet_id = db.wallet_id();
-    crate::proxy::in_transaction(
-        db,
-        rusqlite::TransactionBehavior::Deferred,
-        "load proxy allocation",
-        |tx| crate::proxy::planner::load_allocation_on(tx, round_id, &wallet_id),
-    )
+    db.read_transaction("load proxy allocation", |tx| {
+        crate::proxy::planner::load_allocation_on(tx, round_id, &wallet_id)
+    })
 }
 
 /// Commits `request` under `layout` as the delegator confirmed `plan`, with

@@ -10,13 +10,10 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::TransactionBehavior;
-
 use super::DelegateBallotList;
 use crate::{
     proxy::{
         batch::{proxy_batch_statuses_on, ProxyBatchStatus},
-        in_transaction,
         planner::load_allocation_on,
         shares::{landed_dc_shares_on, DcDeliveryProgress, LandedDcShares},
         CommittedAllocation, ProxySlot,
@@ -129,35 +126,29 @@ impl RoundDelegations {
             )));
         }
         let wallet_id = db.wallet_id();
-        in_transaction(
-            db,
-            TransactionBehavior::Deferred,
-            "load proxy delegation status",
-            |tx| {
-                let Some(allocation) = load_allocation_on(tx, round_id, &wallet_id)? else {
-                    return Ok(None);
-                };
-                let batches = proxy_batch_statuses_on(tx, &wallet_id, round_id)?;
-                let landed = landed_dc_shares_on(tx, &wallet_id, round_id)?;
-                let registered_ballots = queries::load_van_states(tx, round_id, &wallet_id)?
-                    .iter()
-                    .try_fold(0u64, |total, van| {
-                        let ballots = van.registered_ballots()?;
-                        total
-                            .checked_add(ballots)
-                            .ok_or_else(|| VotingError::Internal {
-                                message: "the round's bundles hold more than u64 ballots"
-                                    .to_owned(),
-                            })
-                    })?;
-                Ok(Some(Self {
-                    allocation,
-                    batches,
-                    landed,
-                    registered_ballots,
-                }))
-            },
-        )
+        db.read_transaction("load proxy delegation status", |tx| {
+            let Some(allocation) = load_allocation_on(tx, round_id, &wallet_id)? else {
+                return Ok(None);
+            };
+            let batches = proxy_batch_statuses_on(tx, &wallet_id, round_id)?;
+            let landed = landed_dc_shares_on(tx, &wallet_id, round_id)?;
+            let registered_ballots = queries::load_van_states(tx, round_id, &wallet_id)?
+                .iter()
+                .try_fold(0u64, |total, van| {
+                    let ballots = van.registered_ballots()?;
+                    total
+                        .checked_add(ballots)
+                        .ok_or_else(|| VotingError::Internal {
+                            message: "the round's bundles hold more than u64 ballots".to_owned(),
+                        })
+                })?;
+            Ok(Some(Self {
+                allocation,
+                batches,
+                landed,
+                registered_ballots,
+            }))
+        })
     }
 
     /// One view per chosen delegate, in request order.
