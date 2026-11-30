@@ -117,18 +117,29 @@ fn registry() -> Result<MutexGuard<'static, HashMap<WalletKey, Vec<VoteTreeEntry
     Ok(guard)
 }
 
-fn new_entry(db: &VotingDb, transport: Option<Arc<dyn Transport>>) -> VoteTreeEntry {
+fn new_entry(
+    db: &VotingDb,
+    transport: Option<Arc<dyn Transport>>,
+) -> Result<VoteTreeEntry, VotingError> {
     let sync = Arc::new(match &transport {
         Some(transport) => VoteTreeSync::with_transport(Arc::clone(transport)),
+        #[cfg(feature = "builtin-network")]
         None => VoteTreeSync::new(),
+        #[cfg(not(feature = "builtin-network"))]
+        None => {
+            return Err(VotingError::InvalidInput {
+                message: "vote tree sync needs a host transport: built without builtin-network"
+                    .to_string(),
+            })
+        }
     });
-    VoteTreeEntry {
+    Ok(VoteTreeEntry {
         sync,
         transport: transport.as_ref().map(Arc::downgrade),
         sidecar_id: db.sidecar_id(),
         sidecar_epoch: db.sidecar_epoch(),
         last_used: 0,
-    }
+    })
 }
 
 /// The wallet's client over `transport`, created on first use.
@@ -153,7 +164,7 @@ pub(crate) fn vote_tree_for(
     if let Some(entry) = existing {
         return Ok(entry.touch());
     }
-    entries.push(new_entry(db, transport));
+    entries.push(new_entry(db, transport)?);
     Ok(entries.last_mut().expect("entry just pushed").touch())
 }
 
@@ -181,7 +192,7 @@ pub(super) fn vote_tree_for_round(
     if let Some(entry) = holder {
         return Ok(entry.touch());
     }
-    entries.push(new_entry(db, None));
+    entries.push(new_entry(db, None)?);
     Ok(entries.last_mut().expect("entry just pushed").touch())
 }
 

@@ -4,14 +4,19 @@
 //! that need Zcash mainnet chain state while preparing delegation witnesses.
 
 #[allow(unused_imports)]
+#[cfg(feature = "builtin-network")]
 pub(crate) use crate::backend::zcash_client_backend;
+#[cfg(feature = "builtin-network")]
 use std::{future::Future, time::Duration};
 
+#[cfg(feature = "builtin-network")]
 use prost::Message;
+#[cfg(feature = "builtin-network")]
 use tonic::{
     transport::{Channel, ClientTlsConfig, Endpoint},
     Request, Response, Status,
 };
+#[cfg(feature = "builtin-network")]
 use zcash_client_backend::proto::service::{
     compact_tx_streamer_client::CompactTxStreamerClient, BlockId, ChainSpec, TreeState,
 };
@@ -19,8 +24,11 @@ use zcash_protocol::consensus::{BlockHeight, BranchId};
 
 use crate::types::{Network, VotingError};
 
+#[cfg(feature = "builtin-network")]
 const LIGHTWALLETD_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+#[cfg(feature = "builtin-network")]
 const LIGHTWALLETD_UNARY_RPC_TIMEOUT: Duration = Duration::from_secs(20);
+#[cfg(feature = "builtin-network")]
 const LIGHTWALLETD_RETRY_ATTEMPTS: u32 = 3;
 
 /// Opens a tonic gRPC channel to a lightwalletd URL.
@@ -30,6 +38,7 @@ const LIGHTWALLETD_RETRY_ATTEMPTS: u32 = 3;
 /// connection, a test double — should build its own [`CompactTxStreamerClient`]
 /// and pass it to [`anchor_tree_state_with_retry_on`], [`get_latest_block`], or
 /// [`get_tree_state`] instead of calling this function.
+#[cfg(feature = "builtin-network")]
 pub async fn open_channel(
     lightwalletd_url: &str,
 ) -> Result<CompactTxStreamerClient<Channel>, VotingError> {
@@ -68,6 +77,7 @@ pub async fn open_channel(
 }
 
 /// Returns the current lightwalletd chain tip with a bounded response wait.
+#[cfg(feature = "builtin-network")]
 pub async fn get_latest_block(
     client: &mut CompactTxStreamerClient<Channel>,
 ) -> Result<BlockId, VotingError> {
@@ -84,12 +94,14 @@ pub async fn get_latest_block(
 }
 
 /// Opens lightwalletd and returns the latest known block height.
+#[cfg(feature = "builtin-network")]
 async fn latest_block_height(lightwalletd_url: &str) -> Result<u64, VotingError> {
     let mut client = open_channel(lightwalletd_url).await?;
     Ok(get_latest_block(&mut client).await?.height)
 }
 
 /// Opens lightwalletd and returns the latest known block height with bounded retry behavior.
+#[cfg(feature = "builtin-network")]
 pub(crate) async fn latest_block_height_with_retry(
     lightwalletd_url: &str,
 ) -> Result<u64, VotingError> {
@@ -112,6 +124,7 @@ pub(crate) async fn latest_block_height_with_retry(
 }
 
 /// Returns the note commitment tree state for `height`.
+#[cfg(feature = "builtin-network")]
 pub async fn get_tree_state(
     client: &mut CompactTxStreamerClient<Channel>,
     height: u64,
@@ -148,6 +161,7 @@ pub async fn get_tree_state(
 /// # Errors
 ///
 /// Returns the last lightwalletd error if every attempt fails.
+#[cfg(feature = "builtin-network")]
 pub async fn anchor_tree_state_with_retry_on(
     client: &mut CompactTxStreamerClient<Channel>,
     snapshot_height: u64,
@@ -173,6 +187,7 @@ pub async fn anchor_tree_state_with_retry_on(
 /// Fetches a snapshot anchor `TreeState` with bounded retry around dial and RPC
 /// failures. Always connects directly; hosts that own a route should call
 /// [`anchor_tree_state_with_retry_on`] instead.
+#[cfg(feature = "builtin-network")]
 pub(crate) async fn anchor_tree_state_with_retry(
     lightwalletd_url: &str,
     snapshot_height: u64,
@@ -197,6 +212,7 @@ pub(crate) async fn anchor_tree_state_with_retry(
 
 /// Protobuf-encoded form of [`anchor_tree_state_with_retry`], so callers outside
 /// this module do not need `prost::Message` in scope.
+#[cfg(feature = "builtin-network")]
 pub(crate) async fn anchor_tree_state_bytes_with_retry(
     lightwalletd_url: &str,
     snapshot_height: u64,
@@ -209,6 +225,7 @@ pub(crate) async fn anchor_tree_state_bytes_with_retry(
 }
 
 /// Backoff before the attempt following `attempt`.
+#[cfg(feature = "builtin-network")]
 fn retry_backoff(attempt: u32) -> Duration {
     Duration::from_millis(500) * attempt
 }
@@ -227,27 +244,32 @@ pub fn branch_id_for_height(network: Network, height: u64) -> Result<u32, Voting
     Ok(u32::from(BranchId::for_height(&network, height)))
 }
 
+#[cfg(feature = "builtin-network")]
 fn timed_request<T>(message: T, timeout: Duration) -> Request<T> {
     let mut request = Request::new(message);
     request.set_timeout(timeout);
     request
 }
 
+#[cfg(feature = "builtin-network")]
 async fn fetch_tree_state(lightwalletd_url: &str, height: u64) -> Result<TreeState, VotingError> {
     let mut client = open_channel(lightwalletd_url).await?;
     get_tree_state(&mut client, height).await
 }
 
+#[cfg(feature = "builtin-network")]
 fn timeout_status(label: &str, timeout: Duration) -> Status {
     Status::deadline_exceeded(format!("{label}: timed out after {}s", timeout.as_secs()))
 }
 
+#[cfg(feature = "builtin-network")]
 fn status_to_error(label: &str, status: Status) -> VotingError {
     VotingError::Internal {
         message: format!("{label}: {status}"),
     }
 }
 
+#[cfg(feature = "builtin-network")]
 async fn await_tonic_response<T, F>(label: &str, timeout: Duration, future: F) -> Result<T, Status>
 where
     F: Future<Output = Result<Response<T>, Status>>,

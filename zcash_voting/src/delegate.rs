@@ -301,6 +301,7 @@ impl LightwalletdBranchIdProvider {
     ///
     /// Round delegation setup should use [`Self::for_height`] with the round
     /// snapshot height. This informational value does not select the TX1 profile.
+    #[cfg(feature = "builtin-network")]
     pub async fn resolve(lightwalletd_url: &str, network: Network) -> Result<Self, VotingError> {
         let branch_height = crate::lwd::latest_block_height_with_retry(lightwalletd_url).await?;
         let resolved = crate::lwd::branch_id_for_height(network, branch_height)?;
@@ -530,6 +531,7 @@ impl DelegationLwdInputs {
 }
 
 /// Validates round params and resolves lightwalletd anchor and branch state.
+#[cfg(feature = "builtin-network")]
 pub async fn gather_delegation_lwd_inputs(
     params: ResolveDelegationLwdParams<'_>,
 ) -> Result<DelegationLwdInputs, VotingError> {

@@ -15,6 +15,7 @@ use vote_commitment_tree_client::http_sync_api::HttpTreeSyncApi;
 use crate::storage::{queries, VotingDb};
 use crate::types::VotingError;
 use crate::vote::{VanWitness, VAN_AUTH_PATH_LEN};
+#[cfg(feature = "builtin-network")]
 use crate::HyperTransport;
 
 impl From<(MerklePath, u32)> for VanWitness {
@@ -368,6 +369,7 @@ pub struct VoteTreeSync {
 
 impl VoteTreeSync {
     /// Creates a tree sync over the SDK's direct HTTP transport.
+    #[cfg(feature = "builtin-network")]
     pub fn new() -> Self {
         Self::with_transport(Arc::new(HyperTransport::new()))
     }

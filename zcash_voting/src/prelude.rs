@@ -19,6 +19,7 @@ pub use crate::chain_submission::{
     ChainTransportFuture, MAX_CHAIN_HTTP_RESPONSE_BYTES, MAX_CHAIN_SUBMISSION_DIAGNOSTIC_BYTES,
 };
 
+#[cfg(feature = "builtin-network")]
 pub use crate::delegate::gather_delegation_lwd_inputs;
 pub use crate::delegate::LightwalletdBranchIdProvider;
 pub use crate::delegate::{
@@ -94,6 +95,7 @@ pub use crate::round_drive::{
     RoundDriveReporter, RoundDriveReporterBridge, RoundDriver, RoundHostSource,
     RoundHostSourceBridge, RoundQuiescence, RoundRunReport, RoundStepFailureRecord, RoundWorkTally,
 };
+#[cfg(feature = "builtin-network")]
 pub use crate::selection::select_notes_with_lwd;
 pub use crate::selection::{
     gather_delegation_wallet_inputs, select_notes_with_wallet_db, select_snapshot_note_infos,

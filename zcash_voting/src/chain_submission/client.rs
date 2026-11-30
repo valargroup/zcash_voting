@@ -9,7 +9,9 @@ use std::{
 };
 
 use super::{ChainSubmissionConfirmation, ChainSubmissionDiagnostic, ChainSubmissionPending};
-use crate::{storage::VotingDb, HyperTransport, Network};
+use crate::{storage::VotingDb, Network};
+#[cfg(feature = "builtin-network")]
+use crate::HyperTransport;
 
 use super::{
     coordinator::{
@@ -374,6 +376,7 @@ pub struct ChainSubmissionClient<T> {
         ChainSubmissionCoordinator<T, SqliteChainSubmissionStore, SystemChainSubmissionClock>,
 }
 
+#[cfg(feature = "builtin-network")]
 impl ChainSubmissionClient<HyperTransport> {
     /// Creates a client backed by the SDK's default HTTP transport.
     ///

@@ -31,8 +31,10 @@ use crate::vote::VoteCommitStage;
 use crate::{
     ChainAdvancePolicy, ChainSubmissionClient, ChainSubmissionClientConfig, ChainSubmissionFailure,
     ChainSubmissionFailureState, ChainSubmissionResult, ChainTransport, HelperClient,
-    HyperTransport, Network, VotingError,
+    Network, VotingError,
 };
+#[cfg(feature = "builtin-network")]
+use crate::HyperTransport;
 
 /// One proposal from the authenticated round configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -330,6 +332,7 @@ pub struct RoundExecutor<T> {
     binding: Option<RoundBinding>,
 }
 
+#[cfg(feature = "builtin-network")]
 impl RoundExecutor<HyperTransport> {
     /// Constructs an executor using the SDK's default chain HTTP transport.
     pub fn new(
