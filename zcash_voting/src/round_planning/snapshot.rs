@@ -79,10 +79,6 @@ pub(crate) struct RoundSnapshot {
     /// Every DC whose batch landed, with its planned shares, by `(bundle,
     /// dc_slot)`.
     pub(crate) proxy_dc_shares: BTreeMap<(u32, u8), LandedDcShares>,
-    /// Whether the host clock has reached the round's authenticated vote
-    /// end. The one host fact in the snapshot: the loader leaves it false and
-    /// a planner with the host's clock sets it.
-    pub(crate) vote_ended: bool,
 }
 
 /// Reads the round's durable state on `tx`.
@@ -177,7 +173,6 @@ pub(crate) fn load_round_snapshot(
         rejection_blocked_bundles,
         proxy_batches,
         proxy_dc_shares,
-        vote_ended: false,
     })
 }
 

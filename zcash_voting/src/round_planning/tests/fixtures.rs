@@ -36,7 +36,6 @@ pub(super) fn snapshot() -> SnapshotBuilder {
             intents: BTreeMap::new(),
             lifecycle_hashes: LifecycleTransactionHashes::default(),
             persisted_immediate_share: None,
-            vote_ended: false,
         },
     }
 }
@@ -238,12 +237,6 @@ impl SnapshotBuilder {
     /// As [`Self::proxy_batch`], with the batch's whole status.
     pub(super) fn proxy_status(mut self, bundle_index: u32, status: ProxyBatchStatus) -> Self {
         self.snapshot.proxy_batches.insert(bundle_index, status);
-        self
-    }
-
-    /// The host clock has reached the round's vote end.
-    pub(super) fn vote_ended(mut self) -> Self {
-        self.snapshot.vote_ended = true;
         self
     }
 

@@ -671,8 +671,7 @@ pub(crate) fn classify(
     }
 
     // DC shares. Only a landed batch's DCs owe shares, whatever the ballot
-    // says, and none owes delivery once the vote ended (see the invariants'
-    // "Share obligations").
+    // says (see the invariants' "Share obligations").
     for (&(bundle_index, dc_slot), dc) in &snapshot.proxy_dc_shares {
         let landed = snapshot
             .proxy_batches
@@ -690,8 +689,6 @@ pub(crate) fn classify(
             prerequisite: None,
         };
         match dc.progress() {
-            DcDeliveryProgress::Unplanned | DcDeliveryProgress::Delivering
-                if snapshot.vote_ended => {}
             DcDeliveryProgress::Unplanned => {
                 obligations.push(deliver(dc.delivered_share_indexes()));
             }

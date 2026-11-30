@@ -47,23 +47,16 @@ impl<T: ChainTransport> RoundExecutor<T> {
     }
 
     /// Plans the bound round, keeping the obligations beside the plan.
-    /// `vote_ended` is [`RoundHostContext::vote_ended`] of the host's
-    /// current context.
     ///
     /// The obligations name every member of an atomic batch, which the
     /// projected steps do not: a batch projects to one `AdvanceVoteBatch`
     /// carrying only its first member's id. The round driver reads them to
     /// report exact selected-vote submission progress.
-    pub(crate) fn plan_classified(&self, vote_ended: bool) -> Result<ClassifiedPlan, VotingError> {
+    pub(crate) fn plan_classified(&self) -> Result<ClassifiedPlan, VotingError> {
         self.wallet_scope()?;
         let binding = self.binding()?;
         self.ensure_stored_round_network(&binding.round_id, "the binding")?;
-        plan_round_classified(
-            &self.database,
-            &binding.round_id,
-            &binding.proposal_ids(),
-            vote_ended,
-        )
+        plan_round_classified(&self.database, &binding.round_id, &binding.proposal_ids())
     }
 
     /// Records ballot decisions and returns the refreshed plan.
@@ -401,12 +394,7 @@ impl<T: ChainTransport> RoundExecutor<T> {
         let ledger = StepLedger::default();
         self.ensure_stored_round_network(&scope.round_id, "the binding")
             .and_then(|()| {
-                plan_round_classified(
-                    &self.database,
-                    &scope.round_id,
-                    &scope.proposal_ids(),
-                    scope.host.vote_ended(),
-                )
+                plan_round_classified(&self.database, &scope.round_id, &scope.proposal_ids())
             })
             .map_err(|error| self.step_voting_failure(error, Some(&scope.step), &ledger))
     }

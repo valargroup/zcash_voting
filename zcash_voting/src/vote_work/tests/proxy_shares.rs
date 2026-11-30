@@ -79,10 +79,6 @@ pub(super) struct Helpers {
     answers: Mutex<HashMap<String, VecDeque<Answer>>>,
     pub(super) revealed: AtomicBool,
     before_post: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
-    /// How long a readiness probe takes to answer.
-    status_delay: Mutex<Duration>,
-    /// How long a share POST takes to answer.
-    post_delay: Mutex<Duration>,
 }
 
 impl Helpers {
@@ -130,13 +126,7 @@ impl HelperTransport for Helpers {
         } else {
             "ok"
         };
-        let delay = if url.contains("/share-status/") {
-            Duration::ZERO
-        } else {
-            *self.status_delay.lock().unwrap()
-        };
         Box::pin(async move {
-            tokio::time::sleep(delay).await;
             Ok(HelperResponse::json(
                 200,
                 format!(r#"{{"status":"{status}"}}"#).into_bytes(),
@@ -171,9 +161,7 @@ impl HelperTransport for Helpers {
                     .and_then(VecDeque::pop_front)
             })
             .unwrap_or(Answer::Queued);
-        let delay = *self.post_delay.lock().unwrap();
         Box::pin(async move {
-            tokio::time::sleep(delay).await;
             match answer {
                 Answer::Queued => Ok(HelperResponse::json(
                     200,
@@ -207,8 +195,6 @@ pub(super) struct LandedRound {
     pub(super) executor: RoundExecutor<Arc<ScriptedChain>>,
     pub(super) helpers: Arc<Helpers>,
     pub(super) host: RoundHostContext,
-    /// The device clock the executor reads, the Unix epoch until set.
-    wall_clock: Arc<Mutex<Duration>>,
 }
 
 impl LandedRound {
@@ -229,11 +215,6 @@ impl LandedRound {
         self.run_in(step, &self.host_with_fleet(fleet))
             .await
             .unwrap()
-    }
-
-    /// Runs `step` with the host clock at `now_seconds`.
-    async fn run_at(&self, step: NextStep, now_seconds: u64) -> crate::RoundStepOutcome {
-        self.run_in(step, &self.host_at(now_seconds)).await.unwrap()
     }
 
     /// The host context with `fleet` as its configured helpers.
@@ -347,18 +328,13 @@ pub(super) fn proved_round_for(
     let fixture = proved_batch_for(FixtureAnchor::Chain, layout, request);
     let chain = Arc::new(ScriptedChain::default());
     let helpers = Arc::new(Helpers::default());
-    let wall_clock = Arc::new(Mutex::new(Duration::ZERO));
     let executor = bound_executor(
         &fixture.db,
         Arc::clone(&chain),
         scripted_chain_config(),
         HelperClient::new(helpers.clone(), HelperHealth::default()),
         roster,
-    )
-    .with_wall_clock({
-        let wall_clock = Arc::clone(&wall_clock);
-        Arc::new(move || *wall_clock.lock().unwrap())
-    });
+    );
     let host = RoundHostContext {
         configured_helper_urls: Helpers::urls(),
         ..host()
@@ -369,7 +345,6 @@ pub(super) fn proved_round_for(
             executor,
             helpers,
             host,
-            wall_clock,
         },
         chain,
     )
@@ -660,102 +635,19 @@ async fn a_refusing_helper_is_replaced_and_the_share_handed_off() {
     );
 }
 
-/// A driver run at the vote end stops owing a short DC's delivery: the one
-/// step planned before it sampled the host clock does no work, and the run
-/// ends without posting or retrying.
+/// A DC delivery step at the vote end is refused with `VoteEnded`, as a
+/// cast is, and posts nothing.
 #[tokio::test]
-async fn a_run_at_the_vote_end_stops_delivering_a_short_dc() {
+async fn a_dc_delivery_step_at_the_vote_end_is_refused() {
     let round = landed_round(DcShareLayout::SingleShare).await;
-    for url in Helpers::urls() {
-        round.helpers.script(&url, &[Answer::LeafNotFound]);
-    }
-    let dc_slot = slot_of(&round, 17);
-    assert_eq!(
-        round.run(submit(dc_slot, 0)).await.disposition,
-        RoundStepDisposition::Pending
-    );
-    let posts = round.helpers.posts().len();
 
-    let ended = round.host_at(round.vote_end());
-    let report = crate::RoundDriver::new(&round.executor)
-        .run(
-            &crate::RoundHostSourceBridge::new(|| ended.clone()),
-            &ChainSubmissionControl::new(1),
-            &crate::NoopRoundDriveReporter {},
-        )
-        .await;
+    let failure = round
+        .run_in(submit(0, 0), &round.host_at(round.vote_end()))
+        .await
+        .unwrap_err();
 
-    assert!(
-        !matches!(
-            report.quiescence,
-            crate::RoundQuiescence::PassBudgetExhausted { .. }
-        ),
-        "{:?}",
-        report.quiescence
-    );
-    assert!(report.failures.is_empty(), "{:?}", report.failures);
-    assert!(dc_steps(&report.plan.unwrap().next_steps).is_empty());
-    assert_eq!(round.helpers.posts().len(), posts);
-}
-
-/// A pass whose helper preflight ends at the vote end plans and posts
-/// nothing, though the host clock read before it. The pass is `Pending`, and
-/// the next plan, past the vote end, owes no delivery.
-#[tokio::test(start_paused = true)]
-async fn a_pass_whose_preflight_crosses_the_vote_end_posts_nothing() {
-    let round = landed_round(DcShareLayout::Standard).await;
-    *round.helpers.status_delay.lock().unwrap() = Duration::from_secs(5);
-
-    let outcome = round.run_at(submit(0, 0), round.vote_end() - 2).await;
-
-    assert_eq!(outcome.disposition, RoundStepDisposition::Pending);
+    assert_eq!(failure.kind, RoundStepFailureKind::VoteEnded);
     assert!(round.helpers.posts().is_empty());
-    assert!(round.shares(0).is_empty(), "nothing is planned");
-}
-
-/// The host's whole-second sample is read as late as it may be: one a
-/// second before the vote end may be 999 ms behind, so a preflight of half
-/// a second ends past the vote end and nothing is posted.
-#[tokio::test(start_paused = true)]
-async fn a_whole_second_host_sample_is_read_as_late_as_it_may_be() {
-    let round = landed_round(DcShareLayout::Standard).await;
-    *round.helpers.status_delay.lock().unwrap() = Duration::from_millis(500);
-
-    let outcome = round.run_at(submit(0, 0), round.vote_end() - 1).await;
-
-    assert_eq!(outcome.disposition, RoundStepDisposition::Pending);
-    assert!(round.helpers.posts().is_empty());
-}
-
-/// The device clock counts the time between the host's sample and the
-/// pass: a host sample two seconds before the vote end, taken before a delay
-/// that puts the device clock 100 ms past it, posts nothing.
-#[tokio::test(start_paused = true)]
-async fn a_delay_before_the_pass_is_counted_by_the_device_clock() {
-    let round = landed_round(DcShareLayout::Standard).await;
-    *round.wall_clock.lock().unwrap() =
-        Duration::from_secs(round.vote_end()) + Duration::from_millis(100);
-
-    let outcome = round.run_at(submit(0, 0), round.vote_end() - 2).await;
-
-    assert_eq!(outcome.disposition, RoundStepDisposition::Pending);
-    assert!(round.helpers.posts().is_empty());
-}
-
-/// A POST in flight at the vote end keeps its outcome, and no new POST
-/// starts after it: the helper that refused share 0 is not replaced.
-#[tokio::test(start_paused = true)]
-async fn a_post_in_flight_at_the_vote_end_keeps_its_outcome_and_starts_no_other() {
-    let round = landed_round(DcShareLayout::SingleShare).await;
-    round.helpers.script_next_posts(&[Answer::Refused]);
-    *round.helpers.post_delay.lock().unwrap() = Duration::from_secs(5);
-    let dc_slot = slot_of(&round, 17);
-
-    let outcome = round.run_at(submit(dc_slot, 0), round.vote_end() - 2).await;
-
-    assert_eq!(outcome.disposition, RoundStepDisposition::Pending);
-    assert_eq!(round.helpers.posts().len(), 2, "share 0's planned helpers");
-    assert_eq!(round.shares(dc_slot), vec![(0, 1, 0)]);
 }
 
 /// A helper that refuses a reconciling re-post keeps its earlier unknown

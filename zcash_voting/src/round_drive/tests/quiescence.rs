@@ -391,7 +391,7 @@ async fn an_accepted_share_never_outranks_the_delivery_the_round_owes() {
         )
         .unwrap();
     let executor = executor_over_share_round(Arc::new(database));
-    let classified = executor.plan_classified(false).unwrap();
+    let classified = executor.plan_classified().unwrap();
 
     let accepted = NextStep::ConfirmShare {
         bundle_index: 0,

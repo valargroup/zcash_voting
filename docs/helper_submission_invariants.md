@@ -2407,19 +2407,9 @@ accepted. A pass that leaves a share short with an unknown outcome at a
 configured helper is `Pending`; one that leaves it short otherwise, with
 definite failures or unknown outcomes only at helpers that left the fleet, is
 `HelperDeliveryIncomplete`, and a later pass asks every helper again on the
-host's schedule. Delivery stops at the authenticated vote end: round planning
-owes no DC delivery once the host clock reaches it, and a pass that
-reaches it, after the helper preflight or between waves and re-posts,
-plans and starts no new POST and is `Pending`. The pass reaches it once
-either clock says so, timed from its start on the monotonic clock: the
-host's whole-second sample, read as up to 999 ms behind its clock, or the
-device's wall clock read as the pass starts, which also counts any time
-between the host's sample and the pass. A POST already in flight keeps its
-outcome
-(`a_pass_whose_preflight_crosses_the_vote_end_posts_nothing`,
-`a_post_in_flight_at_the_vote_end_keeps_its_outcome_and_starts_no_other`,
-`a_whole_second_host_sample_is_read_as_late_as_it_may_be`,
-`a_delay_before_the_pass_is_counted_by_the_device_clock`).
+host's schedule. A delivery step is refused with `VoteEnded` once the host
+clock reaches the authenticated vote end, as a cast is, and helpers refuse
+a share after it (`a_dc_delivery_step_at_the_vote_end_is_refused`).
 A DC whose share no helper took by then is never handed off, so once the
 round closes the status view shows it not counted (see Status)
 (`a_refusing_helper_is_replaced_and_the_share_handed_off`,

@@ -1,10 +1,7 @@
 //! One delivery pass over a landed DC's shares: derive them, plan them once,
 //! then fan every share that is not handed off out to its helpers.
 
-use std::time::Duration;
-
 use futures_util::future::join_all;
-use tokio::time::Instant;
 
 use super::{
     journal::{load_dc_shares, record_dc_share_hand_offs, DcShareJournal},
@@ -36,8 +33,6 @@ pub(crate) struct DcDeliveryRequest<'a> {
     pub(crate) configured_server_urls: &'a [String],
     /// The host clock, a whole-second sample taken before the pass.
     pub(crate) now_seconds: u64,
-    /// The device's wall clock as the pass starts, since the Unix epoch.
-    pub(crate) wall_clock: Duration,
     /// The authenticated vote end. A first plan without it uses
     /// `now_seconds`.
     pub(crate) vote_end_time_seconds: Option<u64>,
@@ -55,9 +50,6 @@ pub(crate) struct DcDeliveryPass {
     pub(crate) outcome_unknown: bool,
     /// The host's cancellation stopped the pass.
     pub(crate) cancelled: bool,
-    /// The clock reached the authenticated vote end during the pass, so no
-    /// new POST started after it.
-    pub(crate) vote_ended: bool,
 }
 
 /// Runs one delivery pass over the landed DC in `request.bundle_index`'s
@@ -68,21 +60,14 @@ pub(crate) struct DcDeliveryPass {
 /// ([`deliver_share`]) and records the hand-offs ([`record_hand_offs`]).
 /// Shares are
 /// delivered concurrently, and the first error is returned once all have
-/// finished, so the others' effects are kept. Cancellation, or the clock
-/// reaching the vote end, stops new POSTs; one in flight keeps its outcome.
+/// finished, so the others' effects are kept. Cancellation stops new POSTs;
+/// one in flight keeps its outcome.
 pub(crate) async fn deliver_dc_shares(
     db: &VotingDb,
     client: &HelperClient,
     request: DcDeliveryRequest<'_>,
     cancel: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<DcDeliveryPass, VotingError> {
-    // Tokio's monotonic clock, so a paused test clock drives it.
-    let started_at = Instant::now();
-    let time_left = request
-        .vote_end_time_seconds
-        .map(|vote_end| time_left_to_vote_end(vote_end, request.now_seconds, request.wall_clock));
-    let vote_ended = || time_left.is_some_and(|time_left| started_at.elapsed() >= time_left);
-    let stop = || cancel() || vote_ended();
     let scope = ShareOperationScope::capture(db);
     let configured = ConfiguredHelperFleet::new(request.configured_server_urls)?;
     let dc = db.read_transaction("load landed proxy DC", |tx| {
@@ -103,17 +88,9 @@ pub(crate) async fn deliver_dc_shares(
         None => {
             let fleet = client.preflight_fleet(configured.urls()).await?;
             // The probe may have waited on unreachable helpers; plan nothing
-            // for a step the host has since left or a vote that has ended.
-            if stop() {
-                return current_pass(
-                    db,
-                    &scope,
-                    request,
-                    &dc,
-                    &configured,
-                    cancel(),
-                    vote_ended(),
-                );
+            // for a step the host has since left.
+            if cancel() {
+                return current_pass(db, &scope, request, &dc, &configured, true);
             }
             prepare_dc_share_plan(
                 db,
@@ -145,36 +122,14 @@ pub(crate) async fn deliver_dc_shares(
                 payload,
                 &configured,
                 request.now_seconds,
-                &stop,
+                cancel,
             )
         });
     for delivered in join_all(deliveries).await {
         delivered?;
     }
     record_hand_offs(db, &scope, request, &dc, &configured)?;
-    current_pass(
-        db,
-        &scope,
-        request,
-        &dc,
-        &configured,
-        cancel(),
-        vote_ended(),
-    )
-}
-
-/// How long after the pass starts it may still start a POST for a vote
-/// ending at `vote_end` seconds. Whichever clock says the vote ends first
-/// decides: the host's `host_now`, a whole-second sample that may trail its
-/// clock by up to a second, so it is read as late as it may be, or the
-/// device's `wall_clock`, read as the pass starts, which also counts any
-/// time between the host's sample and the pass.
-fn time_left_to_vote_end(vote_end: u64, host_now: u64, wall_clock: Duration) -> Duration {
-    let vote_end = Duration::from_secs(vote_end);
-    let host_latest = Duration::from_secs(host_now).saturating_add(Duration::from_millis(999));
-    vote_end
-        .saturating_sub(host_latest)
-        .min(vote_end.saturating_sub(wall_clock))
+    current_pass(db, &scope, request, &dc, &configured, cancel())
 }
 
 /// Fans `share` of `dc`, with its `payload`, out to the `configured`
@@ -375,7 +330,7 @@ fn record_hand_offs(
 }
 
 /// The DC's delivery as durable state now describes it, plus whether the
-/// pass ended `cancelled` or with the vote ended.
+/// pass ended `cancelled`.
 fn current_pass(
     db: &VotingDb,
     scope: &ShareOperationScope,
@@ -383,7 +338,6 @@ fn current_pass(
     dc: &LandedDc,
     configured: &ConfiguredHelperFleet,
     cancelled: bool,
-    vote_ended: bool,
 ) -> Result<DcDeliveryPass, VotingError> {
     let shares = db.read_transaction("load DC shares", |tx| {
         load_dc_shares(
@@ -410,6 +364,5 @@ fn current_pass(
         progress: landed.progress(),
         outcome_unknown,
         cancelled,
-        vote_ended,
     })
 }

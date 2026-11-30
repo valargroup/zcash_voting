@@ -13,13 +13,12 @@ use super::{
 
 impl<T: ChainTransport> RoundExecutor<T> {
     /// Delivers the shares of the DC in `bundle_index`'s slot `dc_slot` that
-    /// are not handed off ([`deliver_dc_shares`]). Planning owes this step
-    /// only before the vote end.
+    /// are not handed off ([`deliver_dc_shares`]). Refused with `VoteEnded`
+    /// once the host clock reaches the vote end, as a cast is.
     ///
     /// Advances once every share is handed off. Stays pending while a later
-    /// pass may still reconcile a short share's unknown outcome, or when the
-    /// vote ended during the pass, and otherwise fails with
-    /// `HelperDeliveryIncomplete`.
+    /// pass may still reconcile a short share's unknown outcome, and
+    /// otherwise fails with `HelperDeliveryIncomplete`.
     #[allow(
         clippy::result_large_err,
         reason = "a step fails with the executor's RoundStepFailure, as every step does"
@@ -31,6 +30,7 @@ impl<T: ChainTransport> RoundExecutor<T> {
         dc_slot: u8,
     ) -> Result<RoundStepOutcome, RoundStepFailure> {
         let ledger = StepLedger::default();
+        self.refuse_after_vote_end(scope, &ledger, "a DC's shares cannot be delivered")?;
         let hotkey_secret = scope.hotkey_secret.clone().ok_or_else(|| {
             self.step_failure(
                 RoundStepFailureKind::InvalidInput,
@@ -52,7 +52,6 @@ impl<T: ChainTransport> RoundExecutor<T> {
                 hotkey_seed: hotkey_secret.as_slice(),
                 configured_server_urls: &scope.host.configured_helper_urls,
                 now_seconds: scope.host.now_seconds,
-                wall_clock: (self.wall_clock)(),
                 vote_end_time_seconds: scope.host.vote_end_time_seconds,
                 last_moment_buffer_seconds: scope.host.last_moment_buffer_seconds(),
             },
@@ -66,9 +65,7 @@ impl<T: ChainTransport> RoundExecutor<T> {
         let disposition = match pass.progress {
             DcDeliveryProgress::Complete => RoundStepDisposition::Advanced,
             DcDeliveryProgress::Unplanned => RoundStepDisposition::Pending,
-            DcDeliveryProgress::Delivering if pass.outcome_unknown || pass.vote_ended => {
-                RoundStepDisposition::Pending
-            }
+            DcDeliveryProgress::Delivering if pass.outcome_unknown => RoundStepDisposition::Pending,
             DcDeliveryProgress::Delivering => {
                 return Err(self.step_failure(
                     RoundStepFailureKind::HelperDeliveryIncomplete,

@@ -554,14 +554,9 @@ exactly as before
   with `CommitmentRef::Proxy { dc_slot }` and its own tree position, for every
   share its layout delivers until it is planned, and then for every planned
   share not yet handed off (`a_landed_dc_owes_every_share_its_layout_delivers`,
-  `only_shares_not_handed_off_are_owed`). Once the host clock reaches the
-  authenticated vote end, no DC owes `Deliver`, so a share no helper took is
-  not retried after it. The executor's plan under the step's lock reads the
-  step's host clock, and the driver's plans read the latest host context it
-  sampled for a dispatch, so a step sampled at the vote end ends `NoWork` and
-  the run stops. `resume_plan` has no clock and still lists the step
-  (`no_dc_owes_delivery_once_the_vote_ended`,
-  `a_run_at_the_vote_end_stops_delivering_a_short_dc`). Every handed-off,
+  `only_shares_not_handed_off_are_owed`). The step is refused with
+  `VoteEnded` once the host clock reaches the authenticated vote end, as
+  `Cast` is (`a_dc_delivery_step_at_the_vote_end_is_refused`). Every handed-off,
   unconfirmed share owes `Confirm` with an acceptance, as an accepted vote
   share does, so background tracking owns it
   (`a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking`). The

@@ -143,34 +143,6 @@ fn only_shares_not_handed_off_are_owed() {
     assert!(plan.blocking_recovery);
 }
 
-#[test]
-fn no_dc_owes_delivery_once_the_vote_ended() {
-    let mut short: Vec<_> = (0..16).map(|index| share(index, 2, 0)).collect();
-    short[3] = share(3, 0, 0);
-    let handed_off: Vec<_> = (0..16).map(|index| share(index, 2, 0)).collect();
-    let snapshot = snapshot()
-        .bundle(0, DelegationPhase::Confirmed)
-        .proxy_batch(0, ProxyBatchStage::Landed)
-        .landed_dc(0, 0, DcShareLayout::SingleShare, None)
-        .landed_dc(0, 1, DcShareLayout::Standard, Some(short))
-        .landed_dc(0, 2, DcShareLayout::Standard, Some(handed_off))
-        .vote_ended()
-        .build();
-
-    let plan = plan_from_snapshot(&snapshot, &[1]).unwrap();
-
-    let steps = dc_steps(&plan.next_steps);
-    assert!(
-        steps.iter().all(|(kind, ..)| *kind == "confirm"),
-        "an unplanned or short DC owes no delivery"
-    );
-    assert_eq!(
-        steps.len(),
-        15 + 16,
-        "every handed-off share is still tracked"
-    );
-}
-
 /// A handed-off share, planned at once or on the delayed schedule, awaits
 /// its reveal as an accepted vote share does: background tracking owns it,
 /// and the host learns from the plan to start tracking.
