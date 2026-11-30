@@ -25,6 +25,11 @@
 //! proven entry before step 1 commits. The client
 //! API calls [`availability`], [`preview`] and [`commit`] take and return
 //! the [`crate::wire`] types.
+//!
+//! Preview and commit read every bundle's delegation setup, which only
+//! delegation work writes. So a wallet first runs
+//! [`DelegationPipeline::ensure_delegation_setups`](crate::DelegationPipeline::ensure_delegation_setups),
+//! which builds any missing setup without PIR or proving.
 
 pub(crate) mod batch;
 mod delegator;

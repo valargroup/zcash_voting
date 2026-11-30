@@ -35,7 +35,10 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   each chosen delegate's proven entry). A commit takes the round hotkey,
   which every DC derives from, and either delegates the whole weight or
   takes the kept share's ballot answers, which it records with the
-  allocation in one transaction. Once a vote of the
+  allocation in one transaction. A wallet first runs
+  `DelegationPipeline::ensure_delegation_setups`, which builds each bundle's
+  delegation setup, without PIR or proving, for preview and commit to read.
+  Once a vote of the
   round has a saved share plan, preview and commit refuse with
   `AlreadyVoted` and `availability` reports it. A committed delegation is
   final: a batch the chain refuses is sent again until it lands or voting

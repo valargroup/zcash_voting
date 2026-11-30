@@ -2519,10 +2519,10 @@ fn array64_slice(label: &str, value: &[u8]) -> Result<[u8; 64], VotingError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     mod branch_independence;
     mod observability;
-    pub(super) mod pipeline_fixture;
+    pub(crate) mod pipeline_fixture;
     mod pipeline_observability;
     mod setup_observability;
     use super::*;

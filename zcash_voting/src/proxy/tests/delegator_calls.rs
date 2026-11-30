@@ -123,6 +123,43 @@ fn a_commit_that_keeps_ballots_needs_the_kept_share_answered() {
     assert!(committed(&db));
 }
 
+/// Preview and commit read every bundle's delegation setup, which a round
+/// whose bundles were only planned lacks. The pipeline's setup call, which
+/// needs no PIR and no prover, gives a fresh round one, and calling it again
+/// keeps it.
+#[test]
+fn the_setup_call_lets_a_fresh_round_preview_and_commit() {
+    let (pipeline, _wallet) = crate::delegate::tests::pipeline_fixture::pipeline_with_wallet();
+    let db = pipeline.voting_db();
+    let whole = ProxyAllocationRequest {
+        round_id: ROUND_ID.to_owned(),
+        choices: vec![choice(3, 10_000)],
+    };
+    assert_eq!(
+        preview(&db, &whole, &early()).unwrap_err(),
+        ProxyDelegationError::other(
+            "bundle 0 has no stored delegation setup, so its weight is unknown"
+        )
+    );
+
+    pipeline.ensure_delegation_setups().unwrap();
+    pipeline.ensure_delegation_setups().unwrap();
+    let previewed = preview(&db, &whole, &early()).unwrap();
+    commit(
+        &db,
+        &whole,
+        &previewed,
+        &[DelegateCheck::Ok],
+        &early(),
+        &FIXTURE_ROSTER,
+        &[],
+        // The pipeline's round hotkey secret.
+        &[0x77; 64],
+    )
+    .unwrap();
+    assert!(committed(&db));
+}
+
 /// The commit writes the kept share's answers in its own transaction. A
 /// refused commit records none of them and leaves earlier answers as they
 /// were, and a commit that lands stores them with the allocation.
