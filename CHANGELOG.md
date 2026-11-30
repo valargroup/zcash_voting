@@ -61,9 +61,10 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   Share steps and `ShareKey` name their commitment with
   `share_tracking::CommitmentRef` in place of `proposal_id`. A vote step's
   JSON is unchanged.
-- Every submission and lookup sends `X-Svote-Codespace: 1`, and rejections
-  are classified on (codespace, code). A host's `ChainTransport` must forward
-  the header.
+- A proxy batch's submission and lookups send `X-Svote-Codespace: 1`, and
+  its rejections are classified on (codespace, code). A host's
+  `ChainTransport` must forward the header. Delegations and votes are sent
+  and read as before.
 - The chain client reads the height from `/shielded-vote/v1/height`, falling
   back to the validator-set route, whose `block_height` names the next block,
   so the client takes one less.

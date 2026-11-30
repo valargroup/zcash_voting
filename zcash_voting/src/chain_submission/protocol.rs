@@ -26,8 +26,9 @@ const DELEGATION_ENDPOINT: &str = "delegate-vote";
 const VOTE_ENDPOINT: &str = "cast-vote";
 const VOTE_BATCH_ENDPOINT: &str = "cast-vote-batch";
 const PROXY_DELEGATION_BATCH_ENDPOINT: &str = "proxy-delegation-batch";
-/// Opts every submission and `/tx/{hash}` lookup into the `codespace` field
-/// (contracts-v1 §0). A node that ignores it answers as before.
+/// Opts a 0x09 batch's submission and `/tx/{hash}` lookups into the
+/// `codespace` field (contracts-v1 §0). Other requests omit it, so a direct
+/// vote's answers read as before.
 const CODESPACE_HEADER: &str = "x-svote-codespace";
 /// The vote chain's height route (contracts-v1 §8). A dormant node answers 404.
 const CHAIN_HEIGHT_PATH: &str = "shielded-vote/v1/height";
@@ -43,7 +44,6 @@ const DEFAULT_CHAIN_LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_CHAIN_REQUEST_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const MAX_CHAIN_HTTP_REQUEST_BYTES: usize = 1024 * 1024;
 const MAX_CHAIN_ENDPOINTS: usize = 100;
-/// Code 2 as a node without codespaces reports a spent nullifier.
 const NULLIFIER_ALREADY_SPENT_CODE: u32 = 2;
 
 /// How a chain rejection steers the lifecycle.
@@ -59,25 +59,6 @@ pub(super) enum ChainRejectionKind {
     ProxyBatchExpired,
     /// Any other rejection.
     Other,
-}
-
-/// Classifies a delegation or cast (0x02 to 0x07) rejection on (codespace,
-/// code) (contracts-v1 §0, §6). Only `vote` 2 is a spent nullifier. Without a
-/// codespace the code alone is used.
-fn cast_rejection_kind(codespace: Option<&str>, code: u32) -> ChainRejectionKind {
-    use zcash_vote_delegate::ProxyChainError;
-    let spent = match codespace {
-        Some(codespace) => matches!(
-            ProxyChainError::from_codespace_and_code(codespace, code),
-            Some(ProxyChainError::DuplicateNullifier)
-        ),
-        None => code == NULLIFIER_ALREADY_SPENT_CODE,
-    };
-    if spent {
-        ChainRejectionKind::NullifierAlreadySpent
-    } else {
-        ChainRejectionKind::Other
-    }
 }
 
 /// Classifies a 0x09 rejection on (codespace, code) (contract §6). Only
@@ -486,7 +467,9 @@ impl<T: ChainTransport> ChainProtocolClient<T> {
         if let Some(fingerprint) = delegation_key_fingerprint {
             request.add_header(DELEGATION_KEY_FINGERPRINT_HEADER, fingerprint.to_hex());
         }
-        request.add_header(CODESPACE_HEADER, "1".to_string());
+        if matches!(shape, ResponseShape::ProxyBatch { .. }) {
+            request.add_header(CODESPACE_HEADER, "1".to_string());
+        }
 
         let stage = observations.stage("chain::post_attempt");
         let dispatch_marker = dispatch.clone();
@@ -645,10 +628,11 @@ impl<T: ChainTransport> ChainProtocolClient<T> {
     }
 
     /// Polls every endpoint for `transaction_hash`, preferring committed
-    /// evidence over pending.
+    /// evidence over pending. A 0x09 batch's lookup `asks_codespace`.
     pub(super) async fn transaction_status(
         &self,
         transaction_hash: CandidateTransactionHash,
+        asks_codespace: bool,
         observations: &crate::ObservationScope,
     ) -> Result<TransactionStatusObservation, LookupFailure> {
         let operation = observations.stage("chain::status_lookup");
@@ -664,7 +648,9 @@ impl<T: ChainTransport> ChainProtocolClient<T> {
                     false,
                     self.timing.lookup_timeout,
                 );
-                request.add_header(CODESPACE_HEADER, "1".to_string());
+                if asks_codespace {
+                    request.add_header(CODESPACE_HEADER, "1".to_string());
+                }
                 let attempt_context = observations
                     .attempt(u32::try_from(endpoint_index.saturating_add(1)).unwrap_or(u32::MAX));
                 let stage = attempt_context.stage("chain::status_attempt");
@@ -817,9 +803,13 @@ fn parse_post_response(
         parsed,
         "vote-chain",
         "vote-chain mutation",
-        |code, codespace| {
+        |code| {
             (
-                cast_rejection_kind(codespace, code),
+                if code == NULLIFIER_ALREADY_SPENT_CODE {
+                    ChainRejectionKind::NullifierAlreadySpent
+                } else {
+                    ChainRejectionKind::Other
+                },
                 format!("vote chain rejected transaction with code {code}"),
             )
         },
@@ -854,7 +844,7 @@ fn parse_proxy_batch_response(
             "proxy batch response omitted or changed its batch digest",
         ));
     }
-    classify_broadcast_result(status, parsed, "proxy batch", "proxy batch", |code, _| {
+    classify_broadcast_result(status, parsed, "proxy batch", "proxy batch", |code| {
         (
             proxy_batch_rejection_kind(&codespace, code),
             format!("vote chain rejected the proxy batch with {codespace} code {code}"),
@@ -868,14 +858,13 @@ fn parse_proxy_batch_response(
 /// dispatched.
 ///
 /// `answer` and `mutation` name the answer in diagnostics. `rejection`
-/// gives a rejected code's kind and the start of its diagnostic, from the
-/// code and the answer's codespace.
+/// gives a rejected code's kind and the start of its diagnostic.
 fn classify_broadcast_result(
     status: u16,
     parsed: TransactionResultJson,
     answer: &str,
     mutation: &str,
-    rejection: impl FnOnce(u32, Option<&str>) -> (ChainRejectionKind, String),
+    rejection: impl FnOnce(u32) -> (ChainRejectionKind, String),
 ) -> PostAttemptOutcome {
     match (status, parsed.code) {
         (200, 0) => match parsed.tx_hash.as_deref().and_then(normalize_candidate_hash) {
@@ -896,7 +885,7 @@ fn classify_broadcast_result(
                     }
                 },
             };
-            let (kind, message) = rejection(code, parsed.codespace.as_deref());
+            let (kind, message) = rejection(code);
             PostAttemptOutcome::Rejected {
                 code,
                 kind,
@@ -1315,7 +1304,6 @@ fn invalid_protocol(message: impl AsRef<str>) -> ChainSubmissionDiagnostic {
 #[cfg(test)]
 mod tests {
     mod batch_request;
-    mod codespace;
     mod delegation_key_header;
     mod ingress_timeout;
     mod proxy_batch;
@@ -1390,7 +1378,8 @@ mod tests {
         }
     }
 
-    /// Whether `request` carries `X-Svote-Codespace: 1` (contracts-v1 §0).
+    /// Whether `request` carries `X-Svote-Codespace: 1` (contracts-v1 §0),
+    /// which only a 0x09 batch's requests do.
     fn asks_for_codespace(request: &ChainHttpRequest) -> bool {
         request
             .headers()
@@ -1477,13 +1466,9 @@ mod tests {
                 ("content-type".to_string(), "application/json".to_string()),
             ]
         );
-        assert_eq!(request.headers().len(), 4);
+        assert_eq!(request.headers().len(), 3);
         assert_eq!(request.headers()[2].0, "x-vote-ingress-attempt-v1");
         assert_eq!(hex::decode(&request.headers()[2].1).unwrap().len(), 32);
-        assert_eq!(
-            request.headers()[3],
-            ("x-svote-codespace".to_string(), "1".to_string())
-        );
         assert_eq!(request.timeout(), Duration::from_secs(150));
         assert_eq!(request.max_response_bytes(), MAX_CHAIN_HTTP_RESPONSE_BYTES);
         assert_eq!(body, wire.to_json().unwrap().as_bytes());
@@ -1509,7 +1494,6 @@ mod tests {
             calls[0].1.url(),
             "https://vote.example/shielded-vote/v1/cast-vote"
         );
-        assert!(asks_for_codespace(&calls[0].1));
         assert_eq!(calls[0].2, wire.to_json().unwrap().as_bytes());
     }
 
@@ -1527,15 +1511,17 @@ mod tests {
             client
                 .transaction_status(
                     CandidateTransactionHash::from_str(HASH).unwrap(),
+                    false,
                     &crate::ObservationScope::disabled()
                 )
                 .await
                 .unwrap(),
             TransactionStatusObservation::Pending
         );
-        let request = &transport.calls.lock().unwrap()[0].1;
-        assert_eq!(request.timeout(), Duration::from_secs(10));
-        assert!(asks_for_codespace(request));
+        assert_eq!(
+            transport.calls.lock().unwrap()[0].1.timeout(),
+            Duration::from_secs(10)
+        );
     }
 
     #[test]
@@ -1587,6 +1573,7 @@ mod tests {
             client
                 .transaction_status(
                     CandidateTransactionHash::from_str(HASH).unwrap(),
+                    false,
                     &crate::ObservationScope::disabled(),
                 )
                 .await
@@ -1739,7 +1726,7 @@ mod tests {
         let hash = CandidateTransactionHash::from_str(HASH).unwrap();
 
         let result = client
-            .transaction_status(hash, &crate::ObservationScope::disabled())
+            .transaction_status(hash, false, &crate::ObservationScope::disabled())
             .await
             .unwrap();
         let TransactionStatusObservation::CommittedSuccess(committed) = result else {
@@ -1767,7 +1754,7 @@ mod tests {
         let hash = CandidateTransactionHash::from_str(HASH).unwrap();
         assert!(matches!(
             client
-                .transaction_status(hash, &crate::ObservationScope::disabled())
+                .transaction_status(hash, false, &crate::ObservationScope::disabled())
                 .await
                 .unwrap(),
             TransactionStatusObservation::CommittedFailure(CommittedTransaction {
@@ -1785,7 +1772,7 @@ mod tests {
         let client = protocol_client(transport, Network::Testnet, &["https://vote.example"]);
         assert!(matches!(
             client
-                .transaction_status(hash, &crate::ObservationScope::disabled())
+                .transaction_status(hash, false, &crate::ObservationScope::disabled())
                 .await,
             Err(LookupFailure::Protocol(_))
         ));
@@ -1811,6 +1798,7 @@ mod tests {
                 client
                     .transaction_status(
                         CandidateTransactionHash::from_str(HASH).unwrap(),
+                        false,
                         &crate::ObservationScope::disabled()
                     )
                     .await,

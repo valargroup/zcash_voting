@@ -1,5 +1,6 @@
 //! The 0x09 endpoint: its exact request, its codespace-bearing answer, and
-//! the classification of a rejection on (codespace, code).
+//! the classification of a rejection on (codespace, code). Only a 0x09
+//! request asks for the codespace.
 
 use super::*;
 use crate::proxy::batch::{ProxyDelegationActionWire, ProxyDelegationBatchWire};
@@ -82,6 +83,7 @@ async fn constructs_exact_proxy_batch_url_and_json() {
         request.url(),
         "https://vote.example/shielded-vote/v1/proxy-delegation-batch"
     );
+    assert!(asks_for_codespace(request));
     assert_eq!(body, proxy_batch(true).to_json().unwrap().as_bytes());
 
     let keys = |wire: &ProxyDelegationBatchWire| {
@@ -130,6 +132,33 @@ async fn constructs_exact_proxy_batch_url_and_json() {
     assert_eq!(value["registration"]["van_cmx"], "van");
     assert_eq!(value["registration"]["signed_note_nullifier"], "nf");
     assert_eq!(value["expiry_height"], 540);
+}
+
+/// A 0x09 batch's `/tx` lookup asks for the codespace, and a direct vote's
+/// lookup does not, as before.
+#[tokio::test]
+async fn only_a_proxy_batch_lookup_asks_for_the_codespace() {
+    for asks in [true, false] {
+        let transport = Arc::new(ScriptedTransport::default());
+        transport.queue(Ok(json(404, r#"{"error":"tx not found"}"#)));
+        let client = protocol_client(
+            transport.clone(),
+            Network::Testnet,
+            &["https://vote.example"],
+        );
+        client
+            .transaction_status(
+                CandidateTransactionHash::from_str(HASH).unwrap(),
+                asks,
+                &crate::ObservationScope::disabled(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            asks_for_codespace(&transport.calls.lock().unwrap()[0].1),
+            asks
+        );
+    }
 }
 
 /// Every rejection is classified on the pair: only codespace `vote` names a

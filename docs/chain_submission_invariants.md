@@ -623,19 +623,16 @@ matching the submission identity, for both acceptance and rejection. A missing,
 malformed, noncanonical, or mismatched response digest is not evidence and is
 classified as possibly dispatched without accepting the response hash.
 
-Every submission and every `/tx/{hash}` lookup sends
-`X-Svote-Codespace: 1` (contracts-v1 §0), and a rejection is classified on the
-pair (codespace, code): a spent nullifier is `vote` code 2, so another
-codespace's code 2, such as the SDK's, is an ordinary rejection. A deployed
-node that ignores the header answers without `codespace`, and its rejection
-is keyed on the code alone, as before; the legacy response type accepts
-`codespace` as a known field and refuses every other unknown one
-(`constructs_exact_mounted_url_headers_timeout_and_json` and the other request
-construction tests, `a_legacy_answer_classifies_on_its_codespace_when_it_has_one`).
+Only a 0x09 proxy batch's submission and `/tx/{hash}` lookups send
+`X-Svote-Codespace: 1` (see Proxy delegation batches); a delegation or vote
+request omits it, so its answer carries no `codespace`, and the legacy
+response type accepts the field as known and refuses every other unknown one
+(`constructs_exact_mounted_url_headers_timeout_and_json`,
+`only_a_proxy_batch_lookup_asks_for_the_codespace`).
 
-A rejection classified as a spent nullifier transitions to
-`SubmittedWithoutHash` only when dispatch ambiguity actually preceded it;
-classification never inspects or retains the untrusted response log. Within one invocation the
+A rejection with numeric module code 2 transitions to `SubmittedWithoutHash`
+only when dispatch ambiguity actually preceded it; classification never
+inspects or retains the untrusted response log. Within one invocation the
 coordinator knows whether an earlier attempt was possibly dispatched. Across
 invocations the durable row is the carrier: a `Recovering` row whose stored
 diagnostic kind is `AmbiguousDispatch`, `InvalidProtocolResponse`,

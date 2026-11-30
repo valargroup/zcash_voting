@@ -37,7 +37,6 @@ async fn constructs_exact_atomic_vote_batch_url_and_json() {
         calls[0].1.url(),
         "https://vote.example/shielded-vote/v1/cast-vote-batch"
     );
-    assert!(asks_for_codespace(&calls[0].1));
     assert_eq!(calls[0].2, wire.to_json().unwrap().as_bytes());
 }
 

@@ -733,7 +733,7 @@ where
                     return record.public_result();
                 }
                 match self
-                    .lookup_or_interruption(operation, candidate, control)
+                    .lookup_or_interruption(operation, &derived, candidate, control)
                     .await
                 {
                     LookupProgress::Interrupted => record.public_result(),
@@ -855,7 +855,7 @@ where
                     return record.public_result();
                 }
                 match self
-                    .lookup_or_interruption(operation, candidate, control)
+                    .lookup_or_interruption(operation, &derived, candidate, control)
                     .await
                 {
                     LookupProgress::Interrupted => record.public_result(),
@@ -1599,14 +1599,17 @@ where
     async fn lookup_or_interruption(
         &self,
         operation: &CapturedSubmissionOperation,
+        derived: &DerivedChainSubmission,
         candidate: super::CandidateTransactionHash,
         control: &dyn SubmissionControl,
     ) -> LookupProgress {
         let observations = control.observations();
 
         // A 0x09 committed failure is classified on its codespace, which
-        // every lookup asks for.
-        let lookup = self.protocol.transaction_status(candidate, &observations);
+        // only its lookups ask for.
+        let lookup =
+            self.protocol
+                .transaction_status(candidate, derived.is_proxy_batch(), &observations);
         tokio::pin!(lookup);
         tokio::select! {
             biased;
