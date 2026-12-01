@@ -74,7 +74,7 @@ fn available() -> Scenario {
             "status": 1,
             "proxy_delegation": { "enabled": true },
         } }),
-        params: Some(json!({ "params": { "max_delegates": 100 }, "next_delegate_index": 4 })),
+        params: Some(json!({ "params": { "proxy_dc_paused": false }, "next_delegate_index": 4 })),
         gov_nullifiers: GovNullifierProof::Unspent,
         host: RoundHostContext::timing_only(10, Some(0), Some(VOTE_END)),
     }
