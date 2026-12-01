@@ -519,12 +519,9 @@ BEGIN SELECT RAISE(ABORT, 'a re-signed proxy batch expires after the attempt it 
 -- helper URLs that definitely accepted it, that may hold it, and that are
 -- reserved before a POST are canonical and pairwise disjoint. `confirmed`
 -- records the configured helper quorum observing the reveal and is never
--- cleared. `handed_off_at` records when a delivery pass found the share held
--- by its reachable target, `target_count` capped by the configured fleet's
--- size, as a vote share's placement is judged, and is written once. The
--- share's secrets are derived again from the round hotkey for every POST and
--- are not stored. A DC's tree position is its slot's place after the
--- confirmed batch's final VAN, so it is not stored either.
+-- cleared. The share's secrets are derived again from the round hotkey
+-- for every POST and are not stored. A DC's tree position is its slot's
+-- place after the confirmed batch's final VAN, so it is not stored either.
 CREATE TABLE proxy_dc_shares (
     round_id        TEXT NOT NULL,
     wallet_id       TEXT NOT NULL DEFAULT '',
@@ -540,7 +537,6 @@ CREATE TABLE proxy_dc_shares (
     ambiguous_urls  TEXT NOT NULL DEFAULT '[]',
     attempting_urls TEXT NOT NULL DEFAULT '[]',
     confirmed       INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),
-    handed_off_at   INTEGER CHECK (handed_off_at IS NULL OR handed_off_at >= 0),
     created_at      INTEGER NOT NULL CHECK (created_at >= 0),
     PRIMARY KEY (round_id, wallet_id, bundle_index, dc_slot, share_index),
     FOREIGN KEY (round_id, wallet_id, bundle_index, dc_slot)
@@ -561,7 +557,3 @@ CREATE TRIGGER proxy_dc_shares_confirmation_written_once
 BEFORE UPDATE OF confirmed ON proxy_dc_shares
 WHEN OLD.confirmed = 1 AND NEW.confirmed != 1
 BEGIN SELECT RAISE(ABORT, 'a confirmed DC share stays confirmed'); END;
-CREATE TRIGGER proxy_dc_shares_hand_off_written_once
-BEFORE UPDATE OF handed_off_at ON proxy_dc_shares
-WHEN OLD.handed_off_at IS NOT NULL AND NEW.handed_off_at IS NOT OLD.handed_off_at
-BEGIN SELECT RAISE(ABORT, 'a handed off DC share stays handed off'); END;
