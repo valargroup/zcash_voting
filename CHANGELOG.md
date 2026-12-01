@@ -41,7 +41,9 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   delegation setup, without PIR or proving, for preview and commit to read.
   Once a vote of the
   round has a saved share plan, preview and commit refuse with
-  `AlreadyVoted` and `availability` reports it. A committed delegation is
+  `AlreadyVoted` and `availability` reports it. `offered` makes the build
+  and round checks without a fetch, so a host fetches the chain's answers
+  for `availability` only once it holds. A committed delegation is
   final: a batch the chain refuses is sent again until it lands or voting
   ends. Host types live in `zcash_voting::wire`, and `zcash_vote_delegate`
   holds the shared formats.

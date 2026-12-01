@@ -58,13 +58,45 @@ pub struct ProxyAvailabilityInputs<'a> {
     pub wallet_capabilities: &'a WalletCapabilities,
     /// The body of `GET /shielded-vote/v1/protocol-capabilities`.
     pub protocol_capabilities: &'a [u8],
-    /// The body of `GET /shielded-vote/v1/round/{round_id}`.
+    /// The `round` object of `GET /shielded-vote/v1/round/{round_id}`, as
+    /// the host already holds it for the round's other calls.
     pub vote_round: &'a [u8],
     /// The body of `GET /shielded-vote/v1/proxy-delegation-params` (404 on a
     /// chain without the feature). Read only once the round offers it.
     pub proxy_delegation_params: Option<&'a [u8]>,
     /// The participation reader's governance nullifier verdict.
     pub gov_nullifiers: GovNullifierProof,
+}
+
+/// Whether this build and the round offer proxy delegation: the checks of
+/// [`availability`] that need no fetch, of `wallet_capabilities` and of
+/// `vote_round`, the round JSON as [`ProxyAvailabilityInputs::vote_round`]
+/// takes it. While it is false, [`availability`] answers `Unsupported` for
+/// any chain answers, so a host fetches the protocol capabilities and the
+/// proxy params only once it is true. Fails for a malformed round, or one
+/// about another round, as [`availability`] does.
+pub fn offered(
+    wallet_capabilities: &WalletCapabilities,
+    vote_round: &[u8],
+    round_id: &str,
+) -> Result<bool, ProxyDelegationError> {
+    offered_in(
+        PROXY_DELEGATION_ENABLED,
+        wallet_capabilities,
+        vote_round,
+        round_id,
+    )
+}
+
+/// [`offered`] for a build where the feature is `build_enabled`.
+pub(crate) fn offered_in(
+    build_enabled: bool,
+    wallet_capabilities: &WalletCapabilities,
+    vote_round: &[u8],
+    round_id: &str,
+) -> Result<bool, ProxyDelegationError> {
+    validate_vote_round_id_hex(round_id)?;
+    Ok(wallet_supports(build_enabled, wallet_capabilities) && round_offers(vote_round, round_id)?)
 }
 
 /// Whether the current wallet may preview and commit a new allocation in
@@ -97,13 +129,7 @@ pub(crate) fn evaluate_availability(
     host: &RoundHostContext,
 ) -> Result<ProxyAvailability, ProxyDelegationError> {
     validate_vote_round_id_hex(round_id)?;
-    let wallet_supports = build_enabled
-        && inputs
-            .wallet_capabilities
-            .proxy_delegation
-            .iter()
-            .any(|version| version == PROXY_DELEGATION_WALLET_VERSION);
-    if !wallet_supports
+    if !wallet_supports(build_enabled, inputs.wallet_capabilities)
         || !chain_supports(inputs.protocol_capabilities)?
         || !round_offers(inputs.vote_round, round_id)?
     {
@@ -126,6 +152,16 @@ pub(crate) fn evaluate_availability(
         return Ok(ProxyAvailabilityKind::VoteEnded.into());
     }
     Ok(ProxyAvailabilityKind::Available.into())
+}
+
+/// Whether a build where the feature is `build_enabled` offers it with
+/// `wallet_capabilities`.
+fn wallet_supports(build_enabled: bool, wallet_capabilities: &WalletCapabilities) -> bool {
+    build_enabled
+        && wallet_capabilities
+            .proxy_delegation
+            .iter()
+            .any(|version| version == PROXY_DELEGATION_WALLET_VERSION)
 }
 
 /// Whether the chain's capabilities offer the proxy delegation version and
@@ -153,21 +189,17 @@ fn chain_supports(protocol_capabilities: &[u8]) -> Result<bool, ProxyDelegationE
     }))
 }
 
-/// Whether `GET /round/{round_id}` says the round has the proxy flag.
+/// Whether `vote_round`, round `round_id`'s JSON, has the proxy flag.
 fn round_offers(vote_round: &[u8], round_id: &str) -> Result<bool, ProxyDelegationError> {
-    let response: VoteRoundResponseWire = serde_json::from_slice(vote_round).map_err(|error| {
-        ProxyDelegationError::other(format!("the round response is not valid: {error}"))
-    })?;
-    let round = response
-        .round
-        .ok_or_else(|| ProxyDelegationError::other("the round response holds no round"))?;
+    let round: VoteRoundWire = serde_json::from_slice(vote_round)
+        .map_err(|error| ProxyDelegationError::other(format!("the round is not valid: {error}")))?;
     let answered = BASE64_STANDARD
         .decode(&round.vote_round_id)
         .map(hex::encode)
         .unwrap_or_default();
     if answered != round_id {
         return Err(ProxyDelegationError::other(format!(
-            "the round response is not round {round_id}'s"
+            "the round is not round {round_id}'s"
         )));
     }
     Ok(round
@@ -234,13 +266,8 @@ struct CircuitFingerprintWire {
     vk_blake2b: String,
 }
 
-/// `QueryVoteRoundResponse`; only the round's id and proxy state are read.
-#[derive(Deserialize)]
-struct VoteRoundResponseWire {
-    round: Option<VoteRoundWire>,
-}
-
-/// The fields of `VoteRound` availability reads.
+/// The fields of `VoteRound` availability reads: the round's id and proxy
+/// state.
 #[derive(Deserialize)]
 struct VoteRoundWire {
     /// Standard Base64.

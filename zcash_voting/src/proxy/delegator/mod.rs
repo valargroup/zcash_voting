@@ -2,16 +2,17 @@
 //! returning the flat [`crate::wire`] types §15.1 requires of every wallet.
 //!
 //! In round order: [`availability`] (before [`preview`] and again just before
-//! [`commit`]), [`preview`], then [`commit`].
+//! [`commit`], once [`offered`] says the chain's answers are worth fetching),
+//! [`preview`], then [`commit`].
 //! Every call fails with a [`ProxyDelegationError`](crate::wire::ProxyDelegationError).
 
 mod availability;
 
 pub use super::planner::{commit, preview};
 pub use availability::{
-    availability, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS, PROXY_DELEGATION_CHAIN_VERSION,
-    PROXY_DELEGATION_WALLET_VERSION,
+    availability, offered, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS,
+    PROXY_DELEGATION_CHAIN_VERSION, PROXY_DELEGATION_WALLET_VERSION,
 };
 
 #[cfg(test)]
-pub(crate) use availability::evaluate_availability;
+pub(crate) use availability::{evaluate_availability, offered_in};

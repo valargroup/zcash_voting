@@ -12,9 +12,10 @@ use super::fixtures::{
 use crate::{
     config::WalletCapabilities,
     proxy::{
-        availability, delegator::evaluate_availability, preview_allocation, DcShareLayout,
-        ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS, PROXY_DELEGATION_ENABLED,
-        PROXY_DELEGATION_WALLET_VERSION,
+        availability,
+        delegator::{evaluate_availability, offered_in},
+        preview_allocation, DcShareLayout, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS,
+        PROXY_DELEGATION_ENABLED, PROXY_DELEGATION_WALLET_VERSION,
     },
     storage::{queries, VotingDb},
     vote_work::RoundHostContext,
@@ -69,11 +70,11 @@ fn available() -> Scenario {
             "proxy_delegation_version": 1,
             "circuit_fingerprints": fingerprints(&CIRCUIT_FINGERPRINTS),
         }),
-        round: json!({ "round": {
+        round: json!({
             "vote_round_id": round_b64(ROUND_ID),
             "status": 1,
             "proxy_delegation": { "enabled": true },
-        } }),
+        }),
         params: Some(json!({ "params": { "proxy_dc_paused": false }, "next_delegate_index": 4 })),
         gov_nullifiers: GovNullifierProof::Unspent,
         host: RoundHostContext::timing_only(10, Some(0), Some(VOTE_END)),
@@ -104,6 +105,17 @@ impl Scenario {
     /// [`Self::check`], which must succeed.
     fn result(&self, db: &VotingDb) -> ProxyAvailability {
         self.check(db).unwrap()
+    }
+
+    /// Whether `offered` says the chain's answers are worth fetching.
+    fn offered(&self) -> bool {
+        offered_in(
+            self.build_enabled,
+            &self.wallet,
+            self.round.to_string().as_bytes(),
+            ROUND_ID,
+        )
+        .unwrap()
     }
 }
 
@@ -165,34 +177,42 @@ fn every_result_applies_in_the_contract_s_order() {
     );
 }
 
+/// Each check is enough for `Unsupported`. `offered` makes the build and
+/// round checks without the chain's answers, so a host fetches them only
+/// once it is true.
 #[test]
 fn any_missing_capability_or_proxy_flag_is_unsupported() {
     let db = db_with_bundle_weights(&[10]);
     let mut other = CIRCUIT_FINGERPRINTS;
     other[3].1 = "00000000000000000000000000000000000000000000000000000000000000ff";
-    let cases: Vec<(&str, Change)> = vec![
+    let cases: Vec<(&str, bool, Change)> = vec![
         (
             "a build without the feature",
+            false,
             Box::new(|s| s.build_enabled = false),
         ),
         (
             "wallet capabilities without v1",
+            false,
             Box::new(|s| s.wallet.proxy_delegation = vec!["v2".to_owned()]),
         ),
         (
             "a dormant chain",
+            true,
             Box::new(|s| s.capabilities["proxy_delegation_version"] = json!(0)),
         ),
         (
             "another zkp4 fingerprint",
+            true,
             Box::new(move |s| s.capabilities["circuit_fingerprints"] = fingerprints(&other)),
         ),
         (
             "a round whose proxy flag is off",
-            Box::new(|s| s.round["round"]["proxy_delegation"]["enabled"] = json!(false)),
+            false,
+            Box::new(|s| s.round["proxy_delegation"]["enabled"] = json!(false)),
         ),
     ];
-    for (case, change) in cases {
+    for (case, offered, change) in cases {
         let mut scenario = available();
         change(&mut scenario);
         // The params are read only once the round offers the feature.
@@ -202,7 +222,9 @@ fn any_missing_capability_or_proxy_flag_is_unsupported() {
             ProxyAvailability::from(ProxyAvailabilityKind::Unsupported),
             "{case}"
         );
+        assert_eq!(scenario.offered(), offered, "{case}");
     }
+    assert!(available().offered());
     assert_eq!(
         available().result(&db),
         ProxyAvailability::from(ProxyAvailabilityKind::Available)
@@ -319,7 +341,7 @@ fn malformed_answers_and_answers_about_another_round_are_refused() {
     let cases: Vec<(&str, Change)> = vec![
         (
             "another round's response",
-            Box::new(move |s| s.round["round"]["vote_round_id"] = json!(round_b64(&other_round))),
+            Box::new(move |s| s.round["vote_round_id"] = json!(round_b64(&other_round))),
         ),
         ("no params", Box::new(|s| s.params = None)),
     ];
