@@ -830,23 +830,6 @@ impl From<NextStepView> for session::NextStep {
     }
 }
 
-impl From<session::ProxyBatchPlanStatus> for crate::wire::ProxyBatchStatusView {
-    fn from(status: session::ProxyBatchPlanStatus) -> Self {
-        use crate::wire::ProxyBatchStageView as View;
-        use session::ProxyBatchStage as Stage;
-        Self {
-            bundle_index: status.bundle_index,
-            stage: match status.stage {
-                Stage::Planned => View::Planned,
-                Stage::Proved => View::Proved,
-                Stage::Dispatched => View::Dispatched,
-                Stage::Refused => View::Refused,
-                Stage::Landed => View::Landed,
-            },
-        }
-    }
-}
-
 impl From<session::DelegationStatus> for DelegationStatusView {
     fn from(status: session::DelegationStatus) -> Self {
         Self {
@@ -906,8 +889,7 @@ impl TryFrom<session::RoundPlan> for RoundPlanView {
 
     fn try_from(plan: session::RoundPlan) -> Result<Self, Self::Error> {
         Ok(Self {
-            proxy_batches: plan.proxy_batches.into_iter().map(Into::into).collect(),
-            fully_delegated_bundles: plan.fully_delegated_bundles,
+            has_proxy_allocation: !plan.proxy_batches.is_empty(),
             nothing_left_to_vote: plan.nothing_left_to_vote,
             has_proxy_work: plan.has_proxy_work,
             has_unlanded_proxy_batch: plan.has_unlanded_proxy_batch,
@@ -3085,19 +3067,7 @@ mod tests {
             ]
         );
         assert_eq!(view.next_steps[10].bundle_index, 11);
-        assert_eq!(
-            view.proxy_batches,
-            vec![crate::wire::ProxyBatchStatusView {
-                bundle_index: 11,
-                stage: crate::wire::ProxyBatchStageView::Refused,
-            }]
-        );
-        assert_eq!(
-            serde_json::to_value(view.proxy_batches[0].stage).unwrap(),
-            "refused"
-        );
-        assert_eq!(view.fully_delegated_bundles, vec![3, 4]);
-        assert!(view.nothing_left_to_vote);
+        assert!(view.has_proxy_allocation && view.nothing_left_to_vote);
         assert!(view.has_proxy_work && view.has_unlanded_proxy_batch);
         assert!(!view.proxy_needs_registration_proof);
         assert_eq!(view.kept_bundles_signing_first_cast, vec![5]);

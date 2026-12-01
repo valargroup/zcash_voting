@@ -324,25 +324,6 @@ pub enum NextStepKind {
     AdvanceProxyBatch,
 }
 
-/// Where one bundle's proxy delegation batch stands; see
-/// [`crate::session::ProxyBatchStage`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProxyBatchStageView {
-    Planned,
-    Proved,
-    Dispatched,
-    Refused,
-    Landed,
-}
-
-/// One bundle's proxy delegation batch in a [`RoundPlanView`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProxyBatchStatusView {
-    pub bundle_index: u32,
-    pub stage: ProxyBatchStageView,
-}
-
 /// High-level work area a wallet should show or resume for a round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -519,14 +500,10 @@ pub struct CompletedVoteDisplayView {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoundPlanView {
-    /// Every bundle the committed proxy allocation places DCs on, with where
-    /// its batch stands.
+    /// The round has a committed proxy allocation, so some bundle carries a
+    /// proxy batch, whatever its stage.
     #[serde(default)]
-    pub proxy_batches: Vec<ProxyBatchStatusView>,
-    /// Bundles whose proxy DCs took their whole weight, ascending. They cast
-    /// nothing and owe no ballot.
-    #[serde(default)]
-    pub fully_delegated_bundles: Vec<u32>,
+    pub has_proxy_allocation: bool,
     /// Every bundle is fully delegated, so no ballot is owed.
     #[serde(default)]
     pub nothing_left_to_vote: bool,
