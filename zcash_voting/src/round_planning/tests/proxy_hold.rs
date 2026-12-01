@@ -31,9 +31,10 @@ fn reconciles(obligations: &[Obligation], bundle: u32) -> bool {
 }
 
 /// A proxy-only round, with no ballot recorded, still plans the batch and
-/// with it the registration, which needs a proof until one is saved. Until
-/// the batch lands the plan blocks on it, so a host shows an interrupted
-/// delegation as unfinished.
+/// with it the registration, which needs a proof until one is saved and the
+/// voter's signature before any proving. A batch against a confirmed
+/// delegation carries no registration. Until the batch lands the plan blocks
+/// on it, so a host shows an interrupted delegation as unfinished.
 #[test]
 fn a_proxy_only_round_plans_its_batch_without_a_ballot() {
     let plan_in = |phase, stage| {
@@ -50,15 +51,20 @@ fn a_proxy_only_round_plans_its_batch_without_a_ballot() {
     );
     assert_eq!(plan.primary_action, RoundPlanAction::Delegate);
     assert_eq!(plan.delegation_bundles_needing_work, vec![0]);
-    assert!(
-        plan.delegation_bundles_needing_signing.is_empty(),
-        "proving a batch asks the voter for no signature"
-    );
+    assert_eq!(plan.delegation_bundles_needing_signing, vec![0]);
     assert!(plan.has_proxy_work && plan.has_unlanded_proxy_batch);
     assert!(plan.proxy_needs_registration_proof);
+    let proved = plan_in(DelegationPhase::Proved, ProxyBatchStage::Planned);
     assert!(
-        !plan_in(DelegationPhase::Proved, ProxyBatchStage::Planned).proxy_needs_registration_proof,
+        !proved.proxy_needs_registration_proof,
         "a saved registration proof is reused"
+    );
+    assert_eq!(proved.delegation_bundles_needing_signing, vec![0]);
+    let confirmed = plan_in(DelegationPhase::Confirmed, ProxyBatchStage::Planned);
+    assert!(
+        !confirmed.proxy_needs_registration_proof
+            && confirmed.delegation_bundles_needing_signing.is_empty(),
+        "a batch against the chain carries no registration"
     );
     for stage in [
         ProxyBatchStage::Planned,
@@ -68,26 +74,6 @@ fn a_proxy_only_round_plans_its_batch_without_a_ballot() {
     ] {
         assert!(plan_at(stage).blocking_recovery, "{stage:?}");
     }
-}
-
-/// A batch on a bundle whose delegation is confirmed proves no
-/// registration, and a bundle without a batch whose delegation is still to
-/// sign is named as signing with its first cast; one on the chain lifecycle
-/// is not.
-#[test]
-fn the_plan_names_the_kept_bundles_that_sign_with_their_first_cast() {
-    let snapshot = snapshot()
-        .bundle(0, DelegationPhase::Confirmed)
-        .bundle(1, DelegationPhase::PcztBuilt)
-        .bundle(2, DelegationPhase::Submitted)
-        .proxy_batch(0, ProxyBatchStage::Planned)
-        .build();
-
-    let plan = plan_from_snapshot(&snapshot, &[1]).unwrap();
-
-    assert!(plan.has_unlanded_proxy_batch);
-    assert!(!plan.proxy_needs_registration_proof);
-    assert_eq!(plan.kept_bundles_signing_first_cast, vec![1]);
 }
 
 /// An undispatched vote on a bundle whose batch is pending is not dispatched:

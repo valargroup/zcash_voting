@@ -516,10 +516,6 @@ pub struct RoundPlanView {
     /// A proxy batch still proves its bundle's registration (ZKP1).
     #[serde(default)]
     pub proxy_needs_registration_proof: bool,
-    /// Bundles, ascending, whose first cast signs the bundle's delegation
-    /// once the round's proxy batches land.
-    #[serde(default)]
-    pub kept_bundles_signing_first_cast: Vec<u32>,
     pub round_id: String,
     pub pending_recovery: bool,
     pub blocking_recovery: bool,

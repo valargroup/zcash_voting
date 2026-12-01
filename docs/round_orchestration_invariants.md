@@ -333,11 +333,8 @@ them.
   step kinds: `has_unlanded_proxy_batch` while a `ProxyDelegate` or
   `AdvanceProxyBatch` is owed, `proxy_needs_registration_proof` when a
   `ProxyDelegate` bundle's delegation is `Prepared` or `PcztBuilt` (a
-  `Proved` one reuses its saved proof), and
-  `kept_bundles_signing_first_cast`, the bundles without a batch whose
-  delegation is `Prepared`, `PcztBuilt` or `Proved`
-  (`a_proxy_only_round_plans_its_batch_without_a_ballot`,
-  `the_plan_names_the_kept_bundles_that_sign_with_their_first_cast`).
+  `Proved` one reuses its saved proof)
+  (`a_proxy_only_round_plans_its_batch_without_a_ballot`).
 - **The two-way hold.** A pending batch spends its bundle's VAN at full
   authority, so it holds the bundle from every fresh cast and from dispatching
   an undispatched unit: neither `Cast`, `Delegate` nor `ReconcileChain` of a
@@ -558,9 +555,12 @@ source of truth:
   share index, so an interrupted question finishes across bundles before a
   later question resumes. `ProxyDelegate` ranks with delegation work, makes
   the primary action `Delegate`, and names its bundle in
-  `delegation_bundles_needing_work` but not in
-  `delegation_bundles_needing_signing`, because proving asks the voter for no
-  signature (`a_proxy_step_resolves_to_its_obligation`). `AdvanceProxyBatch`
+  `delegation_bundles_needing_work`. While the bundle's delegation is
+  `Prepared`, `PcztBuilt` or `Proved`, its batch carries the registration,
+  so it names the bundle in `delegation_bundles_needing_signing` too, and
+  the voter signs every bundle before any proving, as a direct cast's
+  delegation is signed; a direct-only round's signing set is unchanged
+  (`a_proxy_only_round_plans_its_batch_without_a_ballot`). `AdvanceProxyBatch`
   ranks and acts the same way, and names its bundle in the signing set too
   when its first attempt carries the registration; it is a prerequisite of
   the bundle's vote and share steps. A DC's share steps belong to no

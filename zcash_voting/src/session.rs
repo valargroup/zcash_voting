@@ -878,12 +878,6 @@ pub struct RoundPlan {
     /// `PcztBuilt` delegation, so its batch proves the registration (ZKP1)
     /// from the round's PIR snapshot. A `Proved` one reuses its saved proof.
     pub proxy_needs_registration_proof: bool,
-    /// Bundles, ascending, whose first cast signs the bundle's delegation
-    /// once the round's proxy batches land: bundles with no proxy batch whose
-    /// delegation is neither confirmed nor on the chain lifecycle. A hardware
-    /// wallet signs them with the batches' registrations. Empty without a
-    /// proxy allocation.
-    pub kept_bundles_signing_first_cast: Vec<u32>,
 }
 
 /// Where one bundle's proxy delegation batch stands.

@@ -244,20 +244,39 @@ pub(crate) fn project(
             }
         }
     }
-    // Likewise a proxy batch whose first attempt carries the registration.
-    // Each such obligation projects its own `AdvanceProxyBatch` step.
-    for obligation in &obligations.obligations {
-        if let Obligation::AdvanceProxyBatch {
-            bundle_index,
-            signs_registration: true,
-        } = obligation
-        {
-            work_summary
-                .delegation_bundles_needing_signing
-                .push(*bundle_index);
-            work_summary
-                .delegation_bundles_needing_work
-                .push(*bundle_index);
+    // Only a round with proxy batches owes proxy work, so a direct vote's
+    // plan signs in main's order and walks its obligations for none of the
+    // proxy flags.
+    let has_proxy_batches = !snapshot.proxy_batches.is_empty();
+    // Likewise a proxy batch that carries its bundle's registration, from
+    // the `ProxyDelegate` that proves it until its first attempt is signed,
+    // so the voter signs every bundle before any proving.
+    if has_proxy_batches {
+        for obligation in &obligations.obligations {
+            let registering = match obligation {
+                Obligation::ProxyDelegate { bundle_index } => matches!(
+                    delegation.get(bundle_index),
+                    Some(
+                        DelegationPhase::Prepared
+                            | DelegationPhase::PcztBuilt
+                            | DelegationPhase::Proved
+                    )
+                )
+                .then_some(*bundle_index),
+                Obligation::AdvanceProxyBatch {
+                    bundle_index,
+                    signs_registration: true,
+                } => Some(*bundle_index),
+                _ => None,
+            };
+            if let Some(bundle_index) = registering {
+                work_summary
+                    .delegation_bundles_needing_signing
+                    .push(bundle_index);
+                work_summary
+                    .delegation_bundles_needing_work
+                    .push(bundle_index);
+            }
         }
     }
     work_summary
@@ -269,9 +288,6 @@ pub(crate) fn project(
     work_summary.needs_delegation_signing =
         !work_summary.delegation_bundles_needing_signing.is_empty();
 
-    // Only a round with proxy batches owes proxy work, so a direct vote's
-    // plan walks its obligations for none of these flags.
-    let has_proxy_batches = !snapshot.proxy_batches.is_empty();
     let has_unlanded_proxy_batch = has_proxy_batches
         && obligations.obligations.iter().any(|obligation| {
             matches!(
@@ -288,24 +304,6 @@ pub(crate) fn project(
                 Some(DelegationPhase::Prepared | DelegationPhase::PcztBuilt)
             ))
         });
-    // A bundle with a batch signs nothing of its own: the batch's
-    // registration is its delegation.
-    let kept_bundles_signing_first_cast = if !has_proxy_batches {
-        Vec::new()
-    } else {
-        delegation
-            .iter()
-            .filter(|(bundle_index, phase)| {
-                matches!(
-                    phase,
-                    DelegationPhase::Prepared
-                        | DelegationPhase::PcztBuilt
-                        | DelegationPhase::Proved
-                ) && !snapshot.proxy_batches.contains_key(bundle_index)
-            })
-            .map(|(&bundle_index, _)| bundle_index)
-            .collect()
-    };
 
     let has_unconfirmed_shares = snapshot.shares.iter().any(|share| !share.confirmed);
 
@@ -376,7 +374,6 @@ pub(crate) fn project(
         has_proxy_work: has_unlanded_proxy_batch,
         has_unlanded_proxy_batch,
         proxy_needs_registration_proof,
-        kept_bundles_signing_first_cast,
     })
 }
 
@@ -1005,13 +1002,10 @@ pub(crate) fn summarize_plan_work(
             NextStep::Delegate { bundle_index, .. } => {
                 needing_work.insert(*bundle_index);
             }
-            NextStep::ProxyDelegate { bundle_index } => {
-                // Proving ZKP1 here needs no voter signature.
-                needing_work.insert(*bundle_index);
-            }
-            NextStep::AdvanceProxyBatch { bundle_index } => {
-                // `project` adds the bundle to the signing set when its first
-                // attempt carries the registration.
+            NextStep::ProxyDelegate { bundle_index }
+            | NextStep::AdvanceProxyBatch { bundle_index } => {
+                // `project` adds the bundle to the signing set while its
+                // batch carries the registration.
                 needing_work.insert(*bundle_index);
             }
             NextStep::AdvanceDelegation { bundle_index, .. } => {
