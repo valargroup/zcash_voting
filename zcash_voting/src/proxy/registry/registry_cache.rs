@@ -10,9 +10,9 @@ use zcash_vote_delegate::{DelegateAddress, DelegateStatus, ProxyDelegateEntry};
 
 use super::base64_bytes;
 
-/// The most entries the registry ever holds: `max_delegates` is at most
-/// 2,000 and indices are never reused (contract §2.4, §5.5). The client
-/// asks for this many, so one answer holds the whole registry.
+/// The most entries the registry ever holds: registration stops at 2,000
+/// and indices are never reused (contract §5.5). The client asks for this
+/// many, so one answer holds the whole registry.
 pub const REGISTRY_LIMIT: u32 = 2_000;
 
 /// An answer from the vote chain that cannot be used.
