@@ -2,7 +2,6 @@
 
 mod fixtures;
 
-mod documents;
 mod finding;
 mod pre_proving;
 mod proof_keys;

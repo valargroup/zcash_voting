@@ -1,14 +1,11 @@
 //! The JSON shape of `test-vectors/proxy_delegation_v1.json`.
 //!
 //! Bytes are lowercase hex, integers are JSON numbers, and an absent value is
-//! `null`, except in the wallet list sections, which omit a field the case
-//! does not use. Each case is `{name, inputs, expected}`: `expected` is a pure
+//! `null`. Each case is `{name, inputs, expected}`: `expected` is a pure
 //! function of `inputs`, computed by [`super::cases`]. An `error` field holds
 //! the error's bare name ([`super::bare_name`]), and no error means success.
-//! A `document` is the exact text a wallet fetches.
 
 use serde::{Deserialize, Serialize};
-use zcash_vote_delegate::WalletListRow;
 
 /// One vector: its inputs and the outputs they must produce.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,9 +28,6 @@ pub struct VectorFile {
     pub kv_keys: Vec<Case<KvKeyInputs, KvKeyExpected>>,
     pub entry: Vec<Case<EntryInputs, EntryExpected>>,
     pub delegate_address: DelegateAddressSection,
-    pub config_domains: ConfigDomainsSection,
-    pub wallet_list_payload: Vec<Case<WalletListPayloadInputs, WalletListPayloadExpected>>,
-    pub wallet_list_document: Vec<Case<WalletListDocumentInputs, WalletListDocumentExpected>>,
     pub errors: Vec<ErrorRow>,
 }
 
@@ -150,69 +144,6 @@ pub struct AddressTextInputs {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AddressDecodeExpected {
     pub bytes: Option<String>,
-    pub error: Option<String>,
-}
-
-/// The signing domains of the config family, and whether they are
-/// prefix-free.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConfigDomainsSection {
-    pub domains: Vec<String>,
-    pub prefix_free: bool,
-}
-
-/// A list to sign. Only a case that signs names its signer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WalletListPayloadInputs {
-    pub wallet_id: String,
-    pub chain_id: String,
-    pub version: u64,
-    pub issued_at: u64,
-    pub delegates: Vec<WalletListRow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signer_key_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signer_secret_seed: Option<String>,
-}
-
-/// A signed list's outputs, or the error alone.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WalletListPayloadExpected {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub payload: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signer_key: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signature: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub document: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WalletListDocumentInputs {
-    pub document: String,
-    pub wallet_id: String,
-    pub chain_id: String,
-    pub pinned_keys: Vec<PinnedKeyInputs>,
-}
-
-/// A key a wallet pins for its list, with the `key_id` its signatures carry.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PinnedKeyInputs {
-    pub key_id: String,
-    pub public_key: String,
-}
-
-/// A verified document's payload and signer, or the error alone.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WalletListDocumentExpected {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub payload: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signed_by: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 

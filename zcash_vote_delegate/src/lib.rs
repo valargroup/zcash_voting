@@ -11,8 +11,6 @@
 //! - Chain state (§3): the entry's store key and [`ProxyDelegateEntry`].
 //! - Delegate address (§11.2): [`DelegateAddress`] and its fingerprint.
 //! - DC secrets (§11.1): [`hotkey_round_key`] and [`dc_seed`].
-//! - Wallet list (§12.3): [`verify_wallet_list`], with ZIP-215 signatures
-//!   (§0).
 //! - Chain errors (§6): the [`ProxyChainError`]s clients act on.
 //!
 //! Golden vectors live in `test-vectors/proxy_delegation_v1.json`.
@@ -24,7 +22,6 @@ mod delegate_address;
 mod delegate_entry;
 mod handle;
 mod store_keys;
-mod wallet_list;
 
 pub use batch_sighash::{
     proxy_batch_digest, proxy_batch_sighash, DigestError, ProxyDelegationActionFields,
@@ -36,8 +33,3 @@ pub use delegate_address::{DelegateAddress, DelegateAddressError, DELEGATE_ADDRE
 pub use delegate_entry::{DelegateStatus, EntryDecodeError, ProxyDelegateEntry};
 pub use handle::{is_canonical_handle, is_canonical_proof_id, normalize_handle};
 pub use store_keys::{delegate_entry_store_key, POOL_PROPOSAL_ID};
-pub use wallet_list::{
-    verify_wallet_list, PinnedListKey, VerifiedWalletList, WalletList, WalletListError,
-    WalletListRow, MAX_LIST_NAME_CHARS, MAX_WALLET_LIST_BYTES, MAX_WALLET_LIST_ROWS,
-    MAX_WALLET_LIST_SIGNATURES, WALLET_LIST_DOMAIN, WALLET_LIST_FORMAT,
-};

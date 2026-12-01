@@ -11,10 +11,8 @@ mod vectors;
 use std::sync::LazyLock;
 
 use serde_json::Value;
-use vectors::{cases, decode_hex, hex32, model::*, render, COMMITTED_VECTORS, VECTOR_FILE_PATH};
-use zcash_vote_delegate::{
-    verify_wallet_list, PinnedListKey, ProxyDelegateEntry, WALLET_LIST_DOMAIN,
-};
+use vectors::{cases, decode_hex, model::*, render, COMMITTED_VECTORS, VECTOR_FILE_PATH};
+use zcash_vote_delegate::ProxyDelegateEntry;
 
 /// Environment variable that allows the writer test to rewrite the file.
 const WRITE_VECTORS_ENV: &str = "ZCASH_VOTE_DELEGATE_WRITE_VECTORS";
@@ -47,14 +45,6 @@ fn assert_same(path: &str, committed: &Value, recomputed: &Value) {
     }
 }
 
-/// Asserts that an Ed25519 signature from the file verifies under ZIP-215.
-fn assert_signature(context: &str, public_key: &str, message: &[u8], signature: &str) {
-    let signature: [u8; 64] = vectors::bytes(signature);
-    ed25519_zebra::VerificationKey::try_from(hex32(public_key))
-        .and_then(|key| key.verify(&ed25519_zebra::Signature::from_bytes(&signature), message))
-        .unwrap_or_else(|error| panic!("{context}: {error}"));
-}
-
 /// Every expected output recomputes from its inputs, and the domain and
 /// error tables are the crate's. Recomputing also checks that every error is
 /// recorded as a bare name.
@@ -67,19 +57,11 @@ fn every_case_recomputes_from_its_inputs() {
     );
 }
 
-/// Both domain families are prefix-free, and the wallet list domain is longer
-/// than round-auth v1's 32-byte payload.
+/// The digest domains are prefix-free.
 #[test]
 fn domains_are_prefix_free() {
     assert_eq!(COMMITTED.domains.existing.len(), 3);
     assert!(COMMITTED.domains.prefix_free);
-    let config = &COMMITTED.config_domains;
-    assert!(config.prefix_free);
-    assert!(config
-        .domains
-        .iter()
-        .any(|domain| domain.as_bytes() == WALLET_LIST_DOMAIN));
-    assert!(WALLET_LIST_DOMAIN.len() > 32);
 }
 
 /// Every accepted entry value re-encodes byte for byte, and the section holds
@@ -96,50 +78,6 @@ fn accepted_entry_values_reencode() {
     statuses.sort_unstable();
     statuses.dedup();
     assert_eq!(statuses, [0, 1, 2]);
-}
-
-/// Wallet list signatures verify, each published document verifies to the
-/// same payload and list, and the document section starts from the first
-/// payload case's document.
-#[test]
-fn wallet_list_payloads_sign_and_verify() {
-    for case in &COMMITTED.wallet_list_payload {
-        let expected = &case.expected;
-        let (Some(payload), Some(signer_key), Some(signature), Some(document), Some(key_id)) = (
-            &expected.payload,
-            &expected.signer_key,
-            &expected.signature,
-            &expected.document,
-            &case.inputs.signer_key_id,
-        ) else {
-            continue;
-        };
-        let payload = decode_hex(payload);
-        assert!(payload.starts_with(&WALLET_LIST_DOMAIN));
-        assert_signature(&case.name, signer_key, &payload, signature);
-        let pinned = [PinnedListKey {
-            key_id: key_id.clone(),
-            public_key: hex32(signer_key),
-        }];
-        let verified = verify_wallet_list(
-            document.as_bytes(),
-            &case.inputs.wallet_id,
-            &case.inputs.chain_id,
-            &pinned,
-        )
-        .unwrap_or_else(|error| panic!("{}: {error}", case.name));
-        assert_eq!(verified.payload(), payload, "{}", case.name);
-        assert_eq!(
-            verified.list(),
-            &cases::wallet_list(&case.inputs),
-            "{}",
-            case.name
-        );
-    }
-    assert_eq!(
-        Some(&COMMITTED.wallet_list_document[0].inputs.document),
-        COMMITTED.wallet_list_payload[0].expected.document.as_ref()
-    );
 }
 
 /// The model reads and writes back every byte of the file, so no field

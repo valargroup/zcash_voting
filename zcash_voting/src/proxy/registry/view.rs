@@ -1,43 +1,40 @@
-//! Finding a delegate (contract §11.10): browse the wallet list, exact handle
-//! search and paste or scan, all over the registry cache. All of it is
-//! display only. Nothing here is trusted at commit.
+//! Finding a delegate (contract §11.10): browse the featured delegates,
+//! exact handle search and paste or scan, all over the registry cache. All
+//! of it is display only. Nothing here is trusted at commit.
 
-use zcash_vote_delegate::{
-    normalize_handle, DelegateAddress, ProxyDelegateEntry, VerifiedWalletList, WalletList,
+use zcash_vote_delegate::{normalize_handle, DelegateAddress, ProxyDelegateEntry};
+
+use super::{
+    listing::{listing, names},
+    RegistryCache,
 };
-
-use super::{listing::listing, RegistryCache};
-use crate::wire::{DelegateLookup, DelegateLookupKind, ProxyDelegateBrowse, ProxyDelegateListing};
+use crate::wire::{DelegateLookup, DelegateLookupKind, FeaturedDelegate, ProxyDelegateListing};
 
 /// What a wallet has for finding delegates in one round.
 #[derive(Clone, Copy, Debug)]
 pub struct RegistryView<'a> {
     /// The registry cache for the round's chain.
     pub cache: &'a RegistryCache,
-    /// The newest verified wallet list. Without it browse is empty.
-    pub wallet_list: Option<&'a VerifiedWalletList>,
+    /// The delegates the wallet features on that chain, in the order it
+    /// shows them.
+    pub featured: &'a [FeaturedDelegate],
 }
 
 impl RegistryView<'_> {
-    /// The wallet list's rows in list order, each from its cached entry. Rows
-    /// the cache lacks are left out.
-    pub fn browse(&self) -> ProxyDelegateBrowse {
-        let Some(list) = self.list() else {
-            return ProxyDelegateBrowse {
-                listed: Vec::new(),
-                list_unavailable: true,
-            };
-        };
-        let listed = list
-            .delegates
+    /// The featured rows in the wallet's order, each from the cached entry it
+    /// names. A suspended or retired entry stays, flagged by its status. A
+    /// row is left out when the cache lacks its index or the entry there
+    /// holds another handle or address.
+    pub fn browse(&self) -> Vec<ProxyDelegateListing> {
+        self.featured
             .iter()
-            .filter_map(|row| self.cache.entry(row.index))
+            .filter_map(|row| {
+                self.cache
+                    .entry(row.index)
+                    .filter(|entry| names(row, entry))
+            })
             .map(|entry| self.listing(entry))
-            .collect();
-        ProxyDelegateBrowse {
-            listed,
-            list_unavailable: false,
-        }
+            .collect()
     }
 
     /// Exact handle search: the cached live entries whose handle equals
@@ -71,11 +68,6 @@ impl RegistryView<'_> {
 
     /// The listing of `entry` in this view.
     fn listing(&self, entry: &ProxyDelegateEntry) -> ProxyDelegateListing {
-        listing(entry, self.list())
-    }
-
-    /// The verified list's content.
-    fn list(&self) -> Option<&WalletList> {
-        self.wallet_list.map(VerifiedWalletList::list)
+        listing(entry, self.featured)
     }
 }

@@ -2,16 +2,14 @@
 //! the crate's public API. [`recompute`] rebuilds the whole file from its
 //! inputs, so the committed file cannot drift from the crate.
 
-use base64::{engine::general_purpose::STANDARD, Engine as _};
-use serde::Serialize;
 use zcash_vote_delegate::{
     delegate_entry_store_key, is_canonical_handle, is_canonical_proof_id, proxy_batch_digest,
-    proxy_batch_sighash, verify_wallet_list, DelegateAddress, PinnedListKey, ProxyChainError,
-    ProxyDelegateEntry, ProxyDelegationActionFields, ProxyDelegationBatchFields, WalletList,
-    WalletListRow, PROXY_DELEGATION_BATCH_SIGHASH_DOMAIN, VOTE_CODESPACE, WALLET_LIST_FORMAT,
+    proxy_batch_sighash, DelegateAddress, ProxyChainError, ProxyDelegateEntry,
+    ProxyDelegationActionFields, ProxyDelegationBatchFields, PROXY_DELEGATION_BATCH_SIGHASH_DOMAIN,
+    VOTE_CODESPACE,
 };
 
-use super::{bare_name, bytes, decode_hex, error_name, hex32, hex_of, model::*};
+use super::{bytes, decode_hex, error_name, hex32, hex_of, model::*};
 
 /// The file with every `expected` recomputed from its `inputs`, and the
 /// domain and error tables taken from the crate.
@@ -41,12 +39,6 @@ pub fn recompute(file: &VectorFile) -> VectorFile {
             encoding: section(&file.delegate_address.encoding, address_encoding),
             decode: section(&file.delegate_address.decode, address_decode),
         },
-        config_domains: ConfigDomainsSection {
-            domains: file.config_domains.domains.clone(),
-            prefix_free: prefix_free(&file.config_domains.domains),
-        },
-        wallet_list_payload: section(&file.wallet_list_payload, wallet_list_payload),
-        wallet_list_document: section(&file.wallet_list_document, wallet_list_document),
         errors: ProxyChainError::ALL
             .into_iter()
             .map(|error| ErrorRow {
@@ -165,120 +157,4 @@ fn address_decode(inputs: &AddressTextInputs) -> AddressDecodeExpected {
             error: Some(error_name(error)),
         },
     }
-}
-
-/// The wallet list a payload case describes.
-pub fn wallet_list(inputs: &WalletListPayloadInputs) -> WalletList {
-    WalletList {
-        wallet_id: inputs.wallet_id.clone(),
-        chain_id: inputs.chain_id.clone(),
-        version: inputs.version,
-        issued_at: inputs.issued_at,
-        delegates: inputs.delegates.clone(),
-    }
-}
-
-/// The wallet list file as its signer publishes it.
-#[derive(Serialize)]
-struct PublishedWalletList<'a> {
-    format: &'static str,
-    wallet_id: &'a str,
-    chain_id: &'a str,
-    version: u64,
-    issued_at: u64,
-    delegates: &'a [WalletListRow],
-    signatures: Vec<PublishedSignature>,
-}
-
-/// One published signature.
-#[derive(Serialize)]
-struct PublishedSignature {
-    key_id: String,
-    alg: &'static str,
-    sig: String,
-}
-
-/// The published file for `list` with `signatures` as `(key_id, signature)`:
-/// pretty-printed JSON with a trailing newline.
-pub fn render_wallet_list(list: &WalletList, signatures: &[(&str, [u8; 64])]) -> String {
-    let published = PublishedWalletList {
-        format: WALLET_LIST_FORMAT,
-        wallet_id: &list.wallet_id,
-        chain_id: &list.chain_id,
-        version: list.version,
-        issued_at: list.issued_at,
-        delegates: &list.delegates,
-        signatures: signatures
-            .iter()
-            .map(|(key_id, sig)| PublishedSignature {
-                key_id: (*key_id).to_owned(),
-                alg: "ed25519",
-                sig: STANDARD.encode(sig),
-            })
-            .collect(),
-    };
-    super::render(&published)
-}
-
-/// The payload of one wallet list, its signature by the case's signer, and
-/// the published file; or the first rule it breaks.
-fn wallet_list_payload(inputs: &WalletListPayloadInputs) -> WalletListPayloadExpected {
-    let list = wallet_list(inputs);
-    match list.payload() {
-        Ok(payload) => {
-            let (key_id, secret_seed) = inputs
-                .signer_key_id
-                .as_deref()
-                .zip(inputs.signer_secret_seed.as_deref())
-                .expect("a valid list's case names its signer");
-            let (signer_key, signing_key) = signer(secret_seed);
-            let signature = signing_key.sign(&payload).to_bytes();
-            WalletListPayloadExpected {
-                payload: Some(hex_of(&payload)),
-                signer_key: Some(signer_key),
-                signature: Some(hex_of(&signature)),
-                document: Some(render_wallet_list(&list, &[(key_id, signature)])),
-                error: None,
-            }
-        }
-        Err(error) => WalletListPayloadExpected {
-            error: Some(bare_name(error.name())),
-            ..Default::default()
-        },
-    }
-}
-
-/// A fetched wallet list's verdict under the case's pinned keys.
-fn wallet_list_document(inputs: &WalletListDocumentInputs) -> WalletListDocumentExpected {
-    let pinned: Vec<PinnedListKey> = inputs
-        .pinned_keys
-        .iter()
-        .map(|key| PinnedListKey {
-            key_id: key.key_id.clone(),
-            public_key: hex32(&key.public_key),
-        })
-        .collect();
-    match verify_wallet_list(
-        inputs.document.as_bytes(),
-        &inputs.wallet_id,
-        &inputs.chain_id,
-        &pinned,
-    ) {
-        Ok(verified) => WalletListDocumentExpected {
-            payload: Some(hex_of(verified.payload())),
-            signed_by: Some(verified.signed_by().to_owned()),
-            error: None,
-        },
-        Err(error) => WalletListDocumentExpected {
-            error: Some(bare_name(error.name())),
-            ..Default::default()
-        },
-    }
-}
-
-/// The RFC 8032 key for a vector secret seed, as hex, and its signing key.
-fn signer(secret_seed: &str) -> (String, ed25519_zebra::SigningKey) {
-    let signing_key = ed25519_zebra::SigningKey::from(hex32(secret_seed));
-    let public_key: [u8; 32] = ed25519_zebra::VerificationKey::from(&signing_key).into();
-    (hex_of(&public_key), signing_key)
 }

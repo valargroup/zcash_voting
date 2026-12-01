@@ -1,17 +1,12 @@
-//! Registry fixtures built the way the chain and the publishers build them:
-//! entries encoded as the chain stores them and a wallet list signed with a
-//! real Ed25519 key.
+//! Registry fixtures built the way the chain builds them: entries encoded as
+//! the chain stores them.
 
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
-use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{json, Value};
-use zcash_vote_delegate::{
-    DelegateAddress, DelegateStatus, PinnedListKey, ProxyDelegateEntry, VerifiedWalletList,
-    WalletList, WalletListRow,
-};
+use zcash_vote_delegate::{DelegateAddress, DelegateStatus, ProxyDelegateEntry};
 
-use crate::proxy::registry::{
-    ProvenRecord, ProvenValue, RegistryCache, RegistryProofRequest, WalletListPin,
+use crate::{
+    proxy::registry::{ProvenRecord, ProvenValue, RegistryCache, RegistryProofRequest},
+    wire::FeaturedDelegate,
 };
 
 /// The vote chain the fixtures describe.
@@ -19,12 +14,6 @@ pub(super) const CHAIN_ID: &str = "zvote-1";
 /// The round under test, a canonical round id.
 pub(super) const ROUND_ID: &str =
     "0101010101010101010101010101010101010101010101010101010101010101";
-/// When the fixture list was signed.
-pub(super) const ISSUED_AT: u64 = 1_790_000_000;
-/// The wallet the fixture list belongs to.
-pub(super) const WALLET_ID: &str = "vizor";
-/// The `key_id` the wallet pins.
-pub(super) const PINNED_KEY_ID: &str = "valargroup";
 
 /// Delegate address number `seed`.
 pub(super) fn address(seed: u8) -> DelegateAddress {
@@ -97,67 +86,12 @@ pub(super) fn cache(entries: &[ProxyDelegateEntry]) -> RegistryCache {
     RegistryCache::from_response(CHAIN_ID, 200, &registry_body(&entries, 0)).unwrap()
 }
 
-/// The key that signs the wallet's list.
-pub(super) fn list_signer() -> SigningKey {
-    SigningKey::from_bytes(&[9; 32])
-}
-
-/// What the fixture wallet pins on [`CHAIN_ID`].
-pub(super) fn pin() -> WalletListPin {
-    WalletListPin {
-        wallet_id: WALLET_ID.to_owned(),
-        chain_id: CHAIN_ID.to_owned(),
-        keys: vec![PinnedListKey {
-            key_id: PINNED_KEY_ID.to_owned(),
-            public_key: list_signer().verifying_key().to_bytes(),
-        }],
-    }
-}
-
-/// The wallet list row that describes `entry`.
-pub(super) fn row(entry: &ProxyDelegateEntry) -> WalletListRow {
-    WalletListRow {
+/// The featured row that names `entry`.
+pub(super) fn featured(entry: &ProxyDelegateEntry) -> FeaturedDelegate {
+    FeaturedDelegate {
         index: entry.index,
         handle: entry.handle.clone(),
         address: entry.address.encode(),
-        name: format!("Delegate {}", entry.index),
+        display_name: format!("Delegate {}", entry.index),
     }
-}
-
-/// Version `version` of the wallet's list.
-pub(super) fn wallet_list(version: u64, rows: Vec<WalletListRow>) -> WalletList {
-    WalletList {
-        wallet_id: WALLET_ID.to_owned(),
-        chain_id: CHAIN_ID.to_owned(),
-        version,
-        issued_at: ISSUED_AT,
-        delegates: rows,
-    }
-}
-
-/// `list` as its signer publishes it, signed by `signer` under `key_id`.
-pub(super) fn list_document(list: &WalletList, signer: &SigningKey, key_id: &str) -> Vec<u8> {
-    let payload = list.payload().unwrap();
-    json!({
-        "format": "zcash-vote-wallet-list/v1",
-        "wallet_id": list.wallet_id,
-        "chain_id": list.chain_id,
-        "version": list.version,
-        "issued_at": list.issued_at,
-        "delegates": list.delegates,
-        "signatures": [{
-            "key_id": key_id,
-            "alg": "ed25519",
-            "sig": BASE64.encode(signer.sign(&payload).to_bytes()),
-        }],
-    })
-    .to_string()
-    .into_bytes()
-}
-
-/// `list` verified under [`pin`].
-pub(super) fn verified(list: &WalletList) -> VerifiedWalletList {
-    pin()
-        .verify(&list_document(list, &list_signer(), PINNED_KEY_ID))
-        .unwrap()
 }

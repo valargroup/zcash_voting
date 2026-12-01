@@ -4,13 +4,10 @@
 
 use zcash_vote_delegate::{DelegateStatus, ProxyDelegateEntry};
 
-use super::fixtures::{
-    address, entry, entry_proof, proven, row, verified, wallet_list, with_status, ROUND_ID,
-};
+use super::fixtures::{address, entry, entry_proof, featured, proven, with_status, ROUND_ID};
 use crate::{
     proxy::registry::{
-        check_delegates, confirm_proof_requests, ConfirmContext, ProvenRecord, ProvenValue,
-        RegistryProofRequest,
+        check_delegates, confirm_proof_requests, ProvenRecord, ProvenValue, RegistryProofRequest,
     },
     wire::{DelegateCheck, DelegateEntryStatus, ProxyAllocationRequest, ProxyDelegateChoice},
 };
@@ -35,8 +32,7 @@ fn request(picked: &[ProxyDelegateEntry]) -> ProxyAllocationRequest {
 
 /// The one verdict for a choice of `picked`, given `proofs`.
 fn verdict(picked: &ProxyDelegateEntry, proofs: &[ProvenRecord]) -> DelegateCheck {
-    let context = ConfirmContext { wallet_list: None };
-    check_delegates(&context, &request(std::slice::from_ref(picked)), proofs)[0].check
+    check_delegates(&[], &request(std::slice::from_ref(picked)), proofs)[0].check
 }
 
 /// The verdict for a choice of `picked` when the chain holds `on_chain` at
@@ -140,14 +136,8 @@ fn a_proven_entry_with_another_address_or_handle_is_a_mismatch() {
 /// entry.
 #[test]
 fn the_confirm_listing_comes_from_the_proven_entry() {
-    let list = verified(&wallet_list(
-        1,
-        vec![row(&entry(17, "alice")), row(&entry(18, "bob"))],
-    ));
-    let context = ConfirmContext {
-        wallet_list: Some(&list),
-    };
-    // The chain's entry 18 is not the delegate the list reviewed.
+    let featured = [featured(&entry(17, "alice")), featured(&entry(18, "bob"))];
+    // The chain's entry 18 is not the delegate the wallet features.
     let other = with_status(
         ProxyDelegateEntry {
             address: address(99),
@@ -157,7 +147,7 @@ fn the_confirm_listing_comes_from_the_proven_entry() {
     );
     let picked = [entry(17, "alice"), entry(18, "bob"), entry(19, "carol")];
     let confirmed = check_delegates(
-        &context,
+        &featured,
         &request(&picked),
         &[proven(&entry(17, "alice")), proven(&other)],
     );

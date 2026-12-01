@@ -1,17 +1,12 @@
 //! Confirm and the pre-proving check (contract §11.11), the one registry
 //! check a commit relies on. See [`check_delegates`] for the verdict order.
 
-use zcash_vote_delegate::{DelegateStatus, ProxyDelegateEntry, VerifiedWalletList};
+use zcash_vote_delegate::{DelegateStatus, ProxyDelegateEntry};
 
 use super::{listing::listing, ProvenRecord, ProvenValue, RegistryProofRequest};
-use crate::wire::{ConfirmedDelegate, DelegateCheck, ProxyAllocationRequest, ProxyDelegateChoice};
-
-/// What the check shows the proven entries with.
-#[derive(Clone, Copy, Debug)]
-pub struct ConfirmContext<'a> {
-    /// The newest verified wallet list, for the listings.
-    pub wallet_list: Option<&'a VerifiedWalletList>,
-}
+use crate::wire::{
+    ConfirmedDelegate, DelegateCheck, FeaturedDelegate, ProxyAllocationRequest, ProxyDelegateChoice,
+};
 
 /// The entries to prove in one evidence answer for `request`: each distinct
 /// chosen entry. The RPC server learns the chosen delegates, as helpers do.
@@ -30,8 +25,9 @@ pub fn confirm_proof_requests(request: &ProxyAllocationRequest) -> Vec<RegistryP
 }
 
 /// Checks each choice of `request` against `proven`, the evidence for
-/// [`confirm_proof_requests`], in request order. An entry the evidence lacks
-/// counts as unproven. Each choice gets the first verdict that applies:
+/// [`confirm_proof_requests`], in request order, with each proven entry's
+/// listing labeled from `featured`. An entry the evidence lacks counts as
+/// unproven. Each choice gets the first verdict that applies:
 ///
 /// 1. entry unproven, or its bytes are not entry `delegate_index`:
 ///    `CannotVerify`
@@ -40,11 +36,10 @@ pub fn confirm_proof_requests(request: &ProxyAllocationRequest) -> Vec<RegistryP
 /// 4. `Suspended` or `Retired`
 /// 5. otherwise `Ok`
 pub fn check_delegates(
-    context: &ConfirmContext<'_>,
+    featured: &[FeaturedDelegate],
     request: &ProxyAllocationRequest,
     proven: &[ProvenRecord],
 ) -> Vec<ConfirmedDelegate> {
-    let wallet_list = context.wallet_list.map(VerifiedWalletList::list);
     request
         .choices
         .iter()
@@ -65,7 +60,7 @@ pub fn check_delegates(
             };
             ConfirmedDelegate {
                 check,
-                listing: entry.map(|entry| listing(&entry, wallet_list)),
+                listing: entry.map(|entry| listing(&entry, featured)),
             }
         })
         .collect()
