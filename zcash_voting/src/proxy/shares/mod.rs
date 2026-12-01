@@ -7,8 +7,7 @@
 //! fans them out and journals them as a vote's own delivery does
 //! (`delivery`, `journal`). From landing on, background tracking owns the
 //! shares as it owns a cast vote's (`tracking`): it tops up a short share,
-//! records the hand-off, confirms the reveal and resends a share no helper
-//! reveals.
+//! confirms the reveal and resends a share no helper reveals.
 //!
 //! The planning, secrets, delivery, hand-off and completion rules
 //! are specified in `docs/helper_submission_invariants.md`, "Delegation
@@ -25,8 +24,6 @@ use zcash_vote_delegate::DcShareLayout;
 use crate::share_policy::VOTE_COMMITMENT_SHARE_COUNT;
 
 pub(crate) use delivery::{deliver_dc_shares, plan_landed_dcs, DcPlanning};
-#[cfg(test)]
-pub(crate) use journal::DcShareJournal;
 pub(crate) use journal::{landed_dc_shares_on, landed_dcs_from};
 #[cfg(test)]
 pub(crate) use payloads::{derive_dc_share_payloads, load_landed_dc};
@@ -55,19 +52,17 @@ pub(crate) struct DcShareRecord {
     pub(crate) attempting_urls: Vec<String>,
     /// The configured helper quorum observed the share's reveal.
     pub(crate) confirmed: bool,
-    /// A delivery or tracking pass found the share held by its reachable
-    /// target of configured helpers (see `journal::placed_at_reachable_target`).
-    pub(crate) handed_off_to_reachable_target: bool,
     /// When the share was planned.
     pub(crate) created_at: u64,
 }
 
 impl DcShareRecord {
-    /// Whether the share is handed off: its reveal is confirmed, or a pass
-    /// recorded its reachable target holding it. `sent_to_urls` alone never
-    /// counts, since it may name helpers no longer configured.
+    /// Whether the share is handed off: its reveal is confirmed, or some
+    /// helper definitely accepted it, as a vote's delivery is judged
+    /// (`share_tracking::delivery_progress`). A helper that has since left
+    /// the fleet still counts, as it does for a vote share.
     pub(crate) fn handed_off(&self) -> bool {
-        self.confirmed || self.handed_off_to_reachable_target
+        self.confirmed || !self.sent_to_urls.is_empty()
     }
 
     /// Whether some helper accepted the share or may hold it, as stored. A

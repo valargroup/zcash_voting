@@ -13,9 +13,8 @@ use crate::session::{NextStep, ProxyBatchStage, RoundPlanAction};
 use crate::share_policy::ImmediateShareKey;
 use crate::share_tracking::{CommitmentRef, ShareKey};
 
-/// A planned DC share that `accepted` configured helpers definitely hold,
-/// out of a target of 2, revealed `at` (0 for at once); once both hold it, a
-/// delivery pass recorded it handed off, as passes do.
+/// A planned DC share that `accepted` helpers definitely hold, out of a
+/// target of 2, revealed `at` (0 for at once).
 fn share(share_index: u32, accepted: usize, at: u64) -> DcShareRecord {
     DcShareRecord {
         share_index,
@@ -29,7 +28,6 @@ fn share(share_index: u32, accepted: usize, at: u64) -> DcShareRecord {
         ambiguous_urls: Vec::new(),
         attempting_urls: Vec::new(),
         confirmed: false,
-        handed_off_to_reachable_target: accepted >= 2,
         created_at: 0,
     }
 }
@@ -201,10 +199,11 @@ fn a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking() {
     }
 }
 
-/// A DC no helper holds at its target keeps `has_proxy_work` though only
-/// background tracking is left, as when every helper's tree lagged its
-/// landing, so a host never completes a round whose delegated weight no
-/// helper holds. Reveals don't hold it (see the handed-off case above).
+/// A DC with a share only ambiguous helpers may hold keeps `has_proxy_work`
+/// though only background tracking is left, as when every helper's tree
+/// lagged its landing, so a host never completes a round whose delegated
+/// weight no helper holds. Reveals don't hold it (see the handed-off case
+/// above).
 #[test]
 fn a_dc_not_handed_off_keeps_the_round_s_proxy_work_open() {
     let shares: Vec<_> = (0..16)

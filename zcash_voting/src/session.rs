@@ -551,8 +551,8 @@ pub enum NextStep {
     /// Confirm one submitted helper share, or deliver it again from its
     /// durable plan when no helper has reached it.
     ///
-    /// A delegation commitment's share is listed once handed off, and is
-    /// background work like a share a helper accepted.
+    /// A delegation commitment's share is listed once a helper accepted it
+    /// or may hold it, and is background work like such a vote share.
     ConfirmShare {
         bundle_index: u32,
         /// The commitment the share belongs to.
@@ -887,7 +887,7 @@ pub struct RoundPlan {
     pub nothing_left_to_vote: bool,
     /// True until every proxy delegation is handed off: while a
     /// `ProxyDelegate` or `AdvanceProxyBatch` step is owed, or a landed DC
-    /// has a share no configured helpers hold at its target, whether a DC
+    /// has an unconfirmed share no helper definitely accepted, whether a DC
     /// `SubmitShares` step or background tracking places it. Reveals don't
     /// hold it, so a host completes a round only once it is false.
     pub has_proxy_work: bool,

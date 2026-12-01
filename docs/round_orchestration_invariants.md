@@ -611,9 +611,9 @@ source of truth:
   proposal: they rank ahead of every proposal's within their tier, by bundle
   and then slot and share, and are not `recovered_vote_work`. Its
   `SubmitShares` makes the primary action `Delegate` and keeps
-  `blocking_recovery` true; its `ConfirmShare`, planned only for a handed-off
-  share, is background work like an accepted vote share's, which the round
-  driver hands to background tracking
+  `blocking_recovery` true; its `ConfirmShare`, planned for a share a helper
+  accepted or may hold, is background work like an accepted vote share's,
+  which the round driver hands to background tracking
   (`dc_share_steps_rank_ahead_of_every_proposal_s_shares_slot_by_slot`,
   `a_handed_off_dc_share_is_left_to_background_tracking`);
 - `blocking_prerequisite` answers from the obligation's prerequisite;

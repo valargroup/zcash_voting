@@ -99,7 +99,7 @@ pub(crate) enum Obligation {
         signs_registration: bool,
     },
     /// A confirmed vote owes these helper shares: they have no row yet. A
-    /// landed DC owes every share not yet handed off.
+    /// landed DC owes every share no helper has reached.
     Deliver {
         bundle_index: u32,
         /// The commitment whose shares are owed.
@@ -703,7 +703,7 @@ pub(crate) fn classify(
                 bundle_index,
                 commitment,
                 share_index: share.share_index,
-                accepted: share.handed_off() || !share.sent_to_urls.is_empty(),
+                accepted: share.handed_off(),
                 outcome_unknown: !share.ambiguous_urls.is_empty()
                     || !share.attempting_urls.is_empty(),
                 prerequisite: None,

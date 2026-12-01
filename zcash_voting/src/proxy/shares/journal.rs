@@ -3,9 +3,9 @@
 //!
 //! A DC's share rows, each with its planned helpers, are written once,
 //! together. After that only a share's helper lists (under
-//! `share::ShareDeliveryState`'s precedence), confirmation and hand-off
-//! change, and every write requires the nullifier the caller loaded, so it
-//! never lands on another share.
+//! `share::ShareDeliveryState`'s precedence) and confirmation change, and
+//! every write requires the nullifier the caller loaded, so it never lands
+//! on another share.
 
 use std::collections::BTreeMap;
 
@@ -18,8 +18,8 @@ use crate::{
         ShareAttemptCapacityPolicy, ShareDeliveryAttemptOutcome, ShareDeliveryState,
         ShareOperationScope,
     },
-    share_policy::{effective_share_submission_target_count, ShareSubmissionPlan},
-    share_tracking::{ConfiguredHelperFleet, ShareAttemptJournal, ShareKey},
+    share_policy::ShareSubmissionPlan,
+    share_tracking::{ShareAttemptJournal, ShareKey},
     storage::{
         queries::{ShareAttemptReservation, PROXY_BATCH_SUBMISSION_KIND},
         VotingDb,
@@ -250,30 +250,6 @@ pub(crate) struct DcShareJournal<'a> {
     pub(crate) share_index: u32,
     /// The share's reveal nullifier, as loaded.
     pub(crate) nullifier: [u8; 32],
-    /// The configured fleet an acceptance judges the share's hand-off by
-    /// ([`placed_at_reachable_target`]), or `None` for a journal that
-    /// records no POST.
-    pub(crate) configured: Option<&'a ConfiguredHelperFleet>,
-    /// The pass's clock, which a hand-off is recorded at.
-    pub(crate) now_seconds: u64,
-}
-
-/// Whether `accepted` holds a share planned for `target_count` helpers at
-/// its reachable target: `effective_share_submission_target_count` of that
-/// target and the `configured` fleet's size, counting only configured
-/// helpers, as a vote share's placement is judged. Short of a confirmed
-/// reveal this is a DC share's only hand-off, so a share on its full target
-/// is handed off too, since round planning holds no fleet to judge it by.
-pub(super) fn placed_at_reachable_target(
-    accepted: &[String],
-    target_count: u32,
-    configured: &ConfiguredHelperFleet,
-) -> bool {
-    accepted
-        .iter()
-        .filter(|url| configured.contains(url))
-        .count()
-        >= effective_share_submission_target_count(target_count, configured.len())
 }
 
 impl DcShareJournal<'_> {
@@ -294,35 +270,6 @@ impl DcShareJournal<'_> {
             self.share_index,
         )?
         .filter(|record| record.nullifier == self.nullifier))
-    }
-
-    /// Records the share as handed off at the pass's clock on `conn`. A
-    /// share keeps its first hand-off.
-    fn stamp_hand_off(&self, conn: &Connection) -> Result<(), VotingError> {
-        conn.execute(
-            "UPDATE proxy_dc_shares SET handed_off_at = :now
-              WHERE round_id = :round_id AND wallet_id = :wallet_id
-                AND bundle_index = :bundle_index AND dc_slot = :dc_slot
-                AND share_index = :share_index AND nullifier = :nullifier
-                AND handed_off_at IS NULL",
-            named_params! {
-                ":now": i64::try_from(self.now_seconds).unwrap_or(i64::MAX),
-                ":round_id": self.round_id,
-                ":wallet_id": self.scope.wallet_id(),
-                ":bundle_index": i64::from(self.bundle_index),
-                ":dc_slot": i64::from(self.dc_slot),
-                ":share_index": i64::from(self.share_index),
-                ":nullifier": self.nullifier.as_slice(),
-            },
-        )
-        .map(|_| ())
-        .map_err(|error| VotingError::from_sqlite("record DC share hand-off", &error))
-    }
-
-    /// [`Self::stamp_hand_off`] in its own transaction.
-    pub(super) fn record_hand_off(&self) -> Result<(), VotingError> {
-        self.db
-            .write_transaction("record DC share hand-off", |tx| self.stamp_hand_off(tx))
     }
 
     /// Stores `state` as the share's helper lists.
@@ -402,9 +349,7 @@ impl ShareAttemptJournal for DcShareJournal<'_> {
 
     /// Ignores `reset_submit_at`: a DC share keeps its planned `submit_at`
     /// (`proxy_dc_shares_plan_immutable`). That changes no timing, since an
-    /// overdue share stays overdue whichever base time it is judged by. An
-    /// acceptance that places the share at its reachable target records its
-    /// hand-off in the same transaction.
+    /// overdue share stays overdue whichever base time it is judged by.
     fn resolve_attempt(
         &self,
         server_url: &str,
@@ -431,17 +376,6 @@ impl ShareAttemptJournal for DcShareJournal<'_> {
                     }
                 }
                 self.write_state(tx, &state)?;
-                if !record.handed_off()
-                    && self.configured.is_some_and(|configured| {
-                        placed_at_reachable_target(
-                            state.accepted_urls(),
-                            record.target_count,
-                            configured,
-                        )
-                    })
-                {
-                    self.stamp_hand_off(tx)?;
-                }
                 Ok(true)
             })
     }
@@ -449,8 +383,7 @@ impl ShareAttemptJournal for DcShareJournal<'_> {
 
 /// The `proxy_dc_shares` columns [`share_record`] reads, in its order.
 const SHARE_COLUMNS: &str = "share_index, nullifier, target_count, submit_at, target_servers, \
-                             sent_to_urls, ambiguous_urls, attempting_urls, confirmed, \
-                             handed_off_at IS NOT NULL, created_at";
+                             sent_to_urls, ambiguous_urls, attempting_urls, confirmed, created_at";
 
 /// One row selected as [`SHARE_COLUMNS`] as a record. A stored value the
 /// record cannot hold fails as corrupt.
@@ -475,7 +408,6 @@ fn share_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<DcShareRecord> {
         ambiguous_urls: urls(6)?,
         attempting_urls: urls(7)?,
         confirmed: row.get(8)?,
-        handed_off_to_reachable_target: row.get(9)?,
-        created_at: row.get(10)?,
+        created_at: row.get(9)?,
     })
 }

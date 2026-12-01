@@ -509,8 +509,8 @@ pub struct RoundPlanView {
     #[serde(default)]
     pub nothing_left_to_vote: bool,
     /// Some proxy delegation is not handed off yet: a batch is still proved
-    /// or submitted, or a landed DC's shares are not yet held at their
-    /// target, by delivery or background tracking.
+    /// or submitted, or a landed DC has a share no helper definitely
+    /// accepted yet.
     #[serde(default)]
     pub has_proxy_work: bool,
     /// A proxy batch the plan proves or submits has not landed.
@@ -836,11 +836,8 @@ pub struct ShareTrackingPassReportView {
     pub unconfirmed_at_entry: Option<u32>,
     #[serde(default)]
     pub confirmed: Vec<ShareKeyView>,
-    /// DC shares the pass recorded as handed off. The last one can clear the
-    /// plan's `has_proxy_work` with nothing confirmed, so a host reloads its
-    /// plan on these as on `confirmed`.
-    #[serde(default)]
-    pub handed_off: Vec<ShareKeyView>,
+    /// A host reloads its plan on a DC share here, as on `confirmed` (see
+    /// `ShareTrackingReport::resubmitted`).
     #[serde(default)]
     pub resubmitted: Vec<ResubmittedShareView>,
     #[serde(default)]

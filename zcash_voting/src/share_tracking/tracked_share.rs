@@ -52,14 +52,6 @@ pub(crate) trait TrackedShare: ShareAttemptJournal {
     /// Durably confirms the share; `false` once it was replaced or deleted.
     fn mark_confirmed(&self) -> Result<bool, VotingError>;
 
-    /// Records that the share's reachable target of configured helpers
-    /// holds it, for a share that awaits its hand-off
-    /// ([`StoredShare::awaits_hand_off`](super::StoredShare::awaits_hand_off)).
-    /// A vote share records nothing.
-    fn record_placed(&self) -> Result<(), VotingError> {
-        Ok(())
-    }
-
     /// Whether a pass re-posts a short share to helpers with an unknown
     /// outcome before the share is overdue, keeping its `submit_at`. A vote
     /// share waits until it is overdue.

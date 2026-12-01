@@ -2427,25 +2427,15 @@ round closes the status view shows it not counted (see Status)
 `a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking`).
 
 **Hand-off and completion** (LIV-2). A DC share is handed off once its reveal
-is confirmed, or once a delivery or tracking pass recorded that its
-reachable target holds it; a DC is handed off once every planned share is.
-The pass judges the share by its reachable target: the effective target a
-vote share's placement keeps (see Configuration and migration),
-`effective_share_submission_target_count` of the stored target and the
-current fleet's size, and at least one. It counts only configured helpers
-toward it, as a vote share's placement does, and records
-`proxy_dc_shares.handed_off_at` once that many hold the share, including a
-share placed on its full target, since round planning has no fleet to judge
-it by. The acceptance that brings the share there records it in the same
-transaction, so no stop between the two loses a hand-off the round's close
-would count, and a delivery or tracking pass records a share the fleet's
-change placed.
-A raw count of `sent_to_urls` never hands a share off: helpers removed
-from the fleet may fill it. The record is written once, so the hand-off
-stands if the fleet grows back
-(`the_acceptance_that_places_a_share_records_its_hand_off`,
-`delivery_hands_off_a_share_the_shrunk_fleet_already_holds`,
-`tracking_hands_a_short_share_off_at_its_reachable_target`). Round planning
+is confirmed or at least one helper definitely accepted it, as a vote's
+delivery is judged (`delivery_progress`); a DC is handed off once every
+planned share is. It is read from the share's row, so nothing records it: the
+acceptance's own write hands the share off, and a helper that later leaves
+the fleet still counts, as it does for a vote share. A share only ambiguous
+helpers may hold is not handed off. Background tracking still tops each
+share up to its target and confirms its reveal
+(`one_definite_acceptance_hands_a_share_off_and_unknown_outcomes_do_not`,
+`a_handed_off_share_stays_handed_off_after_the_fleet_shrinks`). Round planning
 owes `Deliver` only for a share no helper has reached; it lists every other
 unconfirmed share as a `ConfirmShare`, accepted or with an unknown outcome as
 its helper lists say, which `RoundQuiescence::BackgroundShareWorkOnly` hands
@@ -2492,13 +2482,12 @@ cannot derive is left to its delivery step to report, as a resend's is
 (`tracking_walks_the_shares_it_holds_before_probing_to_plan_a_dc`,
 `a_cancelled_pass_probes_nothing_to_plan_a_dc`,
 `a_pass_that_cannot_store_a_dc_s_plan_fails`). Three
-rules are the DC's own. A pass records a DC share's hand-off once its reachable
-target holds it, as delivery does, and lists it in
-`ShareTrackingReport::handed_off`: the last one can clear the plan's
-`has_proxy_work` with no reveal confirmed, so a host reloads its plan on
-it as on a confirmation
-(`a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking`,
-`tracking_hands_a_short_share_off_at_its_reachable_target`). It tries a DC share's planned helpers
+rules are the DC's own. A pass that brings a DC share its first definite
+acceptance hands it off and lists it in `ShareTrackingReport::resubmitted`:
+the last one can clear the plan's `has_proxy_work` with no reveal
+confirmed, so a host reloads its plan on a DC share there as on a
+confirmation (`a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking`).
+It tries a DC share's planned helpers
 before the rest of the fleet, as delivery does, so a share it delivers
 keeps the plan's per-helper spread
 (`tracking_delivers_an_untouched_share_to_its_planned_helpers`). And a

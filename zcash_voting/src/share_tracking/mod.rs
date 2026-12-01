@@ -447,12 +447,10 @@ pub struct ShareTrackingReport {
     pub unconfirmed_at_entry: Option<u32>,
     /// Shares durably marked confirmed during this pass.
     pub confirmed: Vec<ShareKey>,
-    /// DC shares this pass recorded as handed off: their reachable target
-    /// of configured helpers now holds them. The last one of a round can
-    /// clear `RoundPlan::has_proxy_work` with no reveal confirmed, so a
-    /// host reloads its plan on these too.
-    pub handed_off: Vec<ShareKey>,
-    /// Shares that reached a new helper during this pass.
+    /// Shares that reached a new helper during this pass. A DC share's first
+    /// definite acceptance hands it off, which can clear
+    /// `RoundPlan::has_proxy_work` with nothing confirmed, so a host reloads
+    /// its plan on a DC share here as on `confirmed`.
     pub resubmitted: Vec<ResubmittedShare>,
     /// Recovery attempts whose helper acceptance outcome remains unknown.
     pub ambiguous: Vec<ResubmittedShare>,
@@ -772,12 +770,6 @@ pub(crate) trait StoredShare: ShareSchedule {
     /// keep the plan's per-helper spread. A vote share names none.
     fn planned_helpers(&self) -> &[String] {
         &[]
-    }
-    /// Whether a pass records the share's hand-off once its reachable
-    /// target holds it: a DC share not yet handed off. A vote share has no
-    /// hand-off.
-    fn awaits_hand_off(&self) -> bool {
-        false
     }
 }
 
@@ -1116,13 +1108,7 @@ async fn walk_pending_shares(
     };
 
     let pending_shares = share::unconfirmed_for_scope(db, scope, params.round_id)?;
-    let pending_dc_shares = crate::proxy::shares::tracked_dc_shares(
-        db,
-        scope,
-        params.round_id,
-        &configured_fleet,
-        params.now_seconds,
-    )?;
+    let pending_dc_shares = crate::proxy::shares::tracked_dc_shares(db, scope, params.round_id)?;
     report.unconfirmed_at_entry =
         Some(u32::try_from(pending_shares.len() + pending_dc_shares.len()).unwrap_or(u32::MAX));
 
@@ -1177,16 +1163,13 @@ async fn walk_pending_shares(
             Err(_) => Vec::new(),
         };
         if !planned.is_empty() {
-            let planned_shares: Vec<_> = crate::proxy::shares::tracked_dc_shares(
-                db,
-                scope,
-                params.round_id,
-                &configured_fleet,
-                params.now_seconds,
-            )?
-            .into_iter()
-            .filter(|(tracked, _)| planned.contains(&(tracked.bundle_index, tracked.dc_slot)))
-            .collect();
+            let planned_shares: Vec<_> =
+                crate::proxy::shares::tracked_dc_shares(db, scope, params.round_id)?
+                    .into_iter()
+                    .filter(|(tracked, _)| {
+                        planned.contains(&(tracked.bundle_index, tracked.dc_slot))
+                    })
+                    .collect();
             report.unconfirmed_at_entry = report.unconfirmed_at_entry.map(|count| {
                 count.saturating_add(u32::try_from(planned_shares.len()).unwrap_or(u32::MAX))
             });
@@ -1206,13 +1189,7 @@ async fn walk_pending_shares(
     // during this pass do not remain in the next-delay calculation.
     let current_time = params.now_seconds.saturating_add(elapsed_seconds());
     let vote_shares = share::unconfirmed_for_scope(db, scope, params.round_id)?;
-    let dc_shares = crate::proxy::shares::tracked_dc_shares(
-        db,
-        scope,
-        params.round_id,
-        &configured_fleet,
-        params.now_seconds,
-    )?;
+    let dc_shares = crate::proxy::shares::tracked_dc_shares(db, scope, params.round_id)?;
     report.next_delay_seconds = next_tracking_delay_seconds(
         vote_shares
             .iter()
@@ -1309,14 +1286,6 @@ async fn track_share<S: TrackedShare>(
         effective_share_submission_target_count(share.target_count(), configured_fleet.len());
     let planned_urls = configured_fleet.filter(share.planned_helpers());
     let mut current_time = params.now_seconds.saturating_add(elapsed_seconds());
-    // An acceptance records its own hand-off; this one is for a share the
-    // fleet's change placed.
-    let mut awaits_hand_off = share.awaits_hand_off();
-    if awaits_hand_off && delivery_state.accepted_urls().len() >= target_count {
-        tracked.record_placed()?;
-        report.handed_off.push(key);
-        awaits_hand_off = false;
-    }
     let mut flags = share_tracking_flags(
         &share,
         current_time,
@@ -1472,10 +1441,6 @@ async fn track_share<S: TrackedShare>(
                 break;
             }
         }
-    }
-    // The acceptance that placed the share recorded its hand-off.
-    if awaits_hand_off && delivery_state.accepted_urls().len() >= target_count {
-        report.handed_off.push(key);
     }
     Ok(!report.cancelled)
 }
