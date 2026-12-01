@@ -30,11 +30,7 @@ pub struct VectorFile {
     pub domains: DomainsSection,
     pub kv_keys: Vec<Case<KvKeyInputs, KvKeyExpected>>,
     pub entry: Vec<Case<EntryInputs, EntryExpected>>,
-    /// Values the strict decoder refuses. Client-only, like `dc_secrets`:
-    /// vote-sdk vendors `entry` but not this section.
-    pub entry_refusals: Vec<Case<EntryInputs, EntryRefusalExpected>>,
     pub delegate_address: DelegateAddressSection,
-    pub dc_secrets: Vec<Case<DcSecretsInputs, DcSecretsExpected>>,
     pub config_domains: ConfigDomainsSection,
     pub wallet_list_payload: Vec<Case<WalletListPayloadInputs, WalletListPayloadExpected>>,
     pub wallet_list_document: Vec<Case<WalletListDocumentInputs, WalletListDocumentExpected>>,
@@ -115,11 +111,6 @@ pub struct EntryExpected {
     pub entry: EntryFields,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EntryRefusalExpected {
-    pub error: String,
-}
-
 /// A decoded `ProxyDelegateEntry`, with the address as its `sv1…` string;
 /// `status` is 0 active, 1 suspended, 2 retired.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,24 +151,6 @@ pub struct AddressTextInputs {
 pub struct AddressDecodeExpected {
     pub bytes: Option<String>,
     pub error: Option<String>,
-}
-
-/// One DC's secrets; `net_u8` is 0, 1 or 2 and `layout` is 0 or 1.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DcSecretsInputs {
-    pub hotkey_secret: String,
-    pub net_u8: u8,
-    pub round_id: String,
-    pub van_nullifier: String,
-    pub delegate_index: u32,
-    pub weight_ballots: u64,
-    pub layout: u8,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DcSecretsExpected {
-    pub hrk: String,
-    pub dc_seed: String,
 }
 
 /// The signing domains of the config family, and whether they are

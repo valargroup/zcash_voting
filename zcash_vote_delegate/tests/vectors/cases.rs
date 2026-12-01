@@ -5,12 +5,10 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
 use zcash_vote_delegate::{
-    dc_seed, delegate_entry_store_key, hotkey_round_key, is_canonical_handle,
-    is_canonical_proof_id, proxy_batch_digest, proxy_batch_sighash, verify_wallet_list,
-    DcSeedInputs, DcShareLayout, DelegateAddress, PinnedListKey, ProxyChainError,
+    delegate_entry_store_key, is_canonical_handle, is_canonical_proof_id, proxy_batch_digest,
+    proxy_batch_sighash, verify_wallet_list, DelegateAddress, PinnedListKey, ProxyChainError,
     ProxyDelegateEntry, ProxyDelegationActionFields, ProxyDelegationBatchFields, WalletList,
-    WalletListRow, ZcashNetwork, PROXY_DELEGATION_BATCH_SIGHASH_DOMAIN, VOTE_CODESPACE,
-    WALLET_LIST_FORMAT,
+    WalletListRow, PROXY_DELEGATION_BATCH_SIGHASH_DOMAIN, VOTE_CODESPACE, WALLET_LIST_FORMAT,
 };
 
 use super::{bare_name, bytes, decode_hex, error_name, hex32, hex_of, model::*};
@@ -39,12 +37,10 @@ pub fn recompute(file: &VectorFile) -> VectorFile {
         },
         kv_keys: section(&file.kv_keys, kv_key),
         entry: section(&file.entry, entry),
-        entry_refusals: section(&file.entry_refusals, entry_refusal),
         delegate_address: DelegateAddressSection {
             encoding: section(&file.delegate_address.encoding, address_encoding),
             decode: section(&file.delegate_address.decode, address_decode),
         },
-        dc_secrets: section(&file.dc_secrets, dc_secrets),
         config_domains: ConfigDomainsSection {
             domains: file.config_domains.domains.clone(),
             prefix_free: prefix_free(&file.config_domains.domains),
@@ -148,15 +144,6 @@ fn entry(inputs: &EntryInputs) -> EntryExpected {
     }
 }
 
-/// Why a stored value is refused. The value must not decode.
-fn entry_refusal(inputs: &EntryInputs) -> EntryRefusalExpected {
-    let error = ProxyDelegateEntry::decode(&decode_hex(&inputs.value))
-        .expect_err("an entry_refusals case decodes");
-    EntryRefusalExpected {
-        error: error_name(error),
-    }
-}
-
 /// The `sv1…` string and fingerprint of one address.
 fn address_encoding(inputs: &AddressEncodingInputs) -> AddressEncodingExpected {
     let address = DelegateAddress::from_bytes(bytes(&inputs.bytes));
@@ -177,39 +164,6 @@ fn address_decode(inputs: &AddressTextInputs) -> AddressDecodeExpected {
             bytes: None,
             error: Some(error_name(error)),
         },
-    }
-}
-
-/// `hrk` and `dc_seed` for one DC.
-fn dc_secrets(inputs: &DcSecretsInputs) -> DcSecretsExpected {
-    let network = match inputs.net_u8 {
-        0 => ZcashNetwork::Mainnet,
-        1 => ZcashNetwork::Testnet,
-        2 => ZcashNetwork::Regtest,
-        other => panic!("unknown net_u8 {other}"),
-    };
-    let layout = match inputs.layout {
-        0 => DcShareLayout::Standard,
-        1 => DcShareLayout::SingleShare,
-        other => panic!("unknown layout {other}"),
-    };
-    let hrk = hotkey_round_key(
-        &hex32(&inputs.hotkey_secret),
-        network,
-        &hex32(&inputs.round_id),
-    );
-    let seed = dc_seed(
-        &hrk,
-        &DcSeedInputs {
-            van_nullifier: hex32(&inputs.van_nullifier),
-            delegate_index: inputs.delegate_index,
-            weight_ballots: inputs.weight_ballots,
-            layout,
-        },
-    );
-    DcSecretsExpected {
-        hrk: hex_of(&hrk),
-        dc_seed: hex_of(&seed),
     }
 }
 

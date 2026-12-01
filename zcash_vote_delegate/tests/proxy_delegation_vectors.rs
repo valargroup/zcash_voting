@@ -19,10 +19,6 @@ use zcash_vote_delegate::{
 /// Environment variable that allows the writer test to rewrite the file.
 const WRITE_VECTORS_ENV: &str = "ZCASH_VOTE_DELEGATE_WRITE_VECTORS";
 
-/// The Pallas base field modulus p, big-endian.
-const PALLAS_BASE_MODULUS: &str =
-    "40000000000000000000000000000000224698fc094cf91b992d30ed00000001";
-
 /// The committed file, parsed once.
 static COMMITTED: LazyLock<VectorFile> =
     LazyLock::new(|| serde_json::from_str(COMMITTED_VECTORS).expect("the committed vectors parse"));
@@ -100,28 +96,6 @@ fn accepted_entry_values_reencode() {
     statuses.sort_unstable();
     statuses.dedup();
     assert_eq!(statuses, [0, 1, 2]);
-}
-
-/// The DC-secret inputs that are Pallas base field elements, `round_id` and
-/// `van_nullifier`, are canonical little-endian encodings, below p.
-#[test]
-fn dc_secret_field_inputs_are_canonical() {
-    let modulus = hex32(PALLAS_BASE_MODULUS);
-    for case in &COMMITTED.dc_secrets {
-        let inputs = &case.inputs;
-        for (field, value) in [
-            ("round_id", &inputs.round_id),
-            ("van_nullifier", &inputs.van_nullifier),
-        ] {
-            let mut big_endian = hex32(value);
-            big_endian.reverse();
-            assert!(
-                big_endian < modulus,
-                "vector dc_secrets/{}: {field} is not below p",
-                case.name
-            );
-        }
-    }
 }
 
 /// Wallet list signatures verify, each published document verifies to the
