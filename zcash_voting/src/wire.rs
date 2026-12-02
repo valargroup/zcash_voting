@@ -84,7 +84,11 @@ pub use crate::vote::VanWitness;
 
 mod proxy_delegator;
 mod proxy_registry;
-pub use proxy_delegator::{ProxyAllocationRequest, ProxyDelegateChoice};
+pub use proxy_delegator::{
+    GovNullifierProof, ProxyAllocationPreview, ProxyAllocationRequest, ProxyAvailability,
+    ProxyAvailabilityKind, ProxyDelegateChoice, ProxyDelegationError, ProxyDelegationErrorKind,
+    ProxyPreviewDelegation,
+};
 pub use proxy_registry::{
     ConfirmedDelegate, DelegateCheck, DelegateEntryStatus, DelegateLookup, DelegateLookupKind,
     ProxyDelegateListing,
@@ -314,6 +318,10 @@ pub enum NextStepKind {
     AdvanceVoteBatch,
     SubmitShares,
     ConfirmShare,
+    /// Plan and prove a bundle's proxy delegation batch.
+    ProxyDelegate,
+    /// Submit and confirm a bundle's proved proxy delegation batch.
+    AdvanceProxyBatch,
 }
 
 /// High-level work area a wallet should show or resume for a round.
@@ -492,6 +500,27 @@ pub struct CompletedVoteDisplayView {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoundPlanView {
+    /// The round has a committed proxy allocation, so some bundle carries a
+    /// proxy batch, whatever its stage.
+    #[serde(default)]
+    pub has_proxy_allocation: bool,
+    /// Every bundle is fully delegated, so no ballot is owed.
+    #[serde(default)]
+    pub nothing_left_to_vote: bool,
+    /// The plan owes proxy delegation work.
+    #[serde(default)]
+    pub has_proxy_work: bool,
+    /// A proxy batch the plan proves or submits has not landed.
+    #[serde(default)]
+    pub has_unlanded_proxy_batch: bool,
+    /// An unlanded proxy batch's last attempt was refused (the chain paused
+    /// DCs, rejected it, or found its nullifiers spent with no landing) and
+    /// waits to be sent again. False in a round without a proxy allocation.
+    #[serde(default)]
+    pub has_refused_proxy_batch: bool,
+    /// A proxy batch still proves its bundle's registration (ZKP1).
+    #[serde(default)]
+    pub proxy_needs_registration_proof: bool,
     pub round_id: String,
     pub pending_recovery: bool,
     pub blocking_recovery: bool,
@@ -578,6 +607,7 @@ pub enum VotingErrorKindView {
     PirUnavailable,
     DelegationTargetMismatch,
     DelegationAlreadyBroadcast,
+    DelegationSetupFrozen,
     /// Any category this host does not know. Serde deserializes unknown
     /// category strings into it, so a newer crate can add kinds without
     /// breaking an older host's view.
@@ -676,6 +706,12 @@ pub enum ChainDiagnosticKindView {
     StorageFailure,
     EndpointUnsupported,
     RouteAnswerReplaced,
+    /// See [`crate::ChainSubmissionDiagnosticKind::ProxyBatchPaused`].
+    ProxyBatchPaused,
+    /// See [`crate::ChainSubmissionDiagnosticKind::ProxyBatchExpired`].
+    ProxyBatchExpired,
+    /// See [`crate::ChainSubmissionDiagnosticKind::ProxyRegistrationLanded`].
+    ProxyRegistrationLanded,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -997,6 +1033,11 @@ pub enum RoundStepProgressKind {
     /// The signed combined delegation-and-cast envelope is durable. New with
     /// atomic casting; hosts must treat unknown kinds as opaque progress.
     DelegateAndVoteBatchPersisted,
+    /// A bundle's proxy delegation batch is proved and stored, unsigned.
+    ProxyBatchProved,
+    /// A new attempt of a bundle's proxy delegation batch is signed and
+    /// durable.
+    ProxyBatchSigned,
     HelperPlansPrepared,
     ChainOutcome,
     ShareOutcome,

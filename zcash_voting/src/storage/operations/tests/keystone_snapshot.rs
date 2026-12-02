@@ -40,7 +40,7 @@ fn keystone_snapshot_keeps_the_validated_transaction_during_setup_replacement() 
                 nu6_3_branch_id(),
             )?;
             let after = delegation_pczt::load(tx, &identity, &notes, &first_keys)?;
-            Ok((before, after, replacement))
+            Ok::<_, VotingError>((before, after, replacement))
         })
         .unwrap();
 

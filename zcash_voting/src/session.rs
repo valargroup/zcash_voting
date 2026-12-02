@@ -202,17 +202,7 @@ impl VotingDb {
         expected_network: crate::types::Network,
         intents: &[(u32, Decision, u32)],
     ) -> Result<(), VotingError> {
-        let mut seen = BTreeSet::new();
-        for &(proposal_id, decision, num_options) in intents {
-            validate_proposal_id(proposal_id)?;
-            validate_ballot_intent_decision(decision, num_options)?;
-            if !seen.insert(proposal_id) {
-                return Err(VotingError::InvalidInput {
-                    message: format!("ballot intent batch decides proposal {proposal_id} twice"),
-                });
-            }
-        }
-
+        validate_ballot_intents(intents)?;
         let now = now_secs();
         let wallet_id = self.wallet_id();
         self.write_transaction("set_ballot_intents transaction failed", |tx| {
@@ -260,11 +250,29 @@ impl VotingDb {
     }
 }
 
+/// Refuses a batch of `(proposal_id, decision, num_options)` intents that
+/// [`VotingDb::set_ballot_intents`] would refuse before writing: an
+/// out-of-range proposal id, a decision that does not fit its option count,
+/// or a proposal named twice.
+pub(crate) fn validate_ballot_intents(intents: &[(u32, Decision, u32)]) -> Result<(), VotingError> {
+    let mut seen = BTreeSet::new();
+    for &(proposal_id, decision, num_options) in intents {
+        validate_proposal_id(proposal_id)?;
+        validate_ballot_intent_decision(decision, num_options)?;
+        if !seen.insert(proposal_id) {
+            return Err(VotingError::InvalidInput {
+                message: format!("ballot intent batch decides proposal {proposal_id} twice"),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Writes one durable ballot intent inside a caller-owned transaction.
 ///
 /// Resolves the conflicting-vote and stale-share side effects of the decision
 /// alongside the intent row, so a batch of intents can commit atomically.
-fn write_ballot_intent_in_tx(
+pub(crate) fn write_ballot_intent_in_tx(
     tx: &rusqlite::Transaction<'_>,
     wallet_id: &str,
     round_id: &str,
@@ -441,7 +449,8 @@ fn validate_ballot_intent_decision(
     }
 }
 
-fn now_secs() -> i64 {
+/// The current Unix time in seconds, or 0 if the clock is before 1970.
+pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -545,6 +554,20 @@ pub enum NextStep {
         commitment: CommitmentRef,
         share_index: u32,
     },
+    /// Plan and prove the bundle's proxy delegation batch.
+    ///
+    /// Planned once the committed proxy allocation places DCs on the bundle
+    /// and its delegation is unregistered or confirmed. It proves ZKP1 when
+    /// the batch carries the registration, then every ZKP4, and never signs
+    /// or broadcasts. See `docs/round_orchestration_invariants.md`, "Proxy
+    /// delegation batches".
+    ProxyDelegate { bundle_index: u32 },
+    /// Submit and confirm the bundle's proved proxy delegation batch.
+    ///
+    /// It signs and persists an attempt before each POST and holds the bundle
+    /// from casts until the batch lands. See
+    /// `docs/chain_submission_invariants.md`, "Proxy delegation batches".
+    AdvanceProxyBatch { bundle_index: u32 },
 }
 
 impl NextStep {
@@ -568,6 +591,8 @@ impl NextStep {
             Self::AdvanceVoteBatch { .. } => Kind::AdvanceVoteBatch,
             Self::SubmitShares { .. } => Kind::SubmitShares,
             Self::ConfirmShare { .. } => Kind::ConfirmShare,
+            Self::ProxyDelegate { .. } => Kind::ProxyDelegate,
+            Self::AdvanceProxyBatch { .. } => Kind::AdvanceProxyBatch,
         }
     }
 }
@@ -832,6 +857,51 @@ pub struct RoundPlan {
     pub recovered_delegation_work: Vec<DelegationRecoveryWork>,
     /// Vote recovery work grouped from `next_steps` for wallet orchestration.
     pub recovered_vote_work: Vec<VoteRecoveryWork>,
+    /// Each bundle the committed proxy allocation places DCs on, in bundle
+    /// order, with where its batch stands.
+    pub proxy_batches: Vec<ProxyBatchPlanStatus>,
+    /// Bundles whose dispatched or landed proxy DCs took their whole weight,
+    /// ascending. Such a bundle plans no `CastVote` and owes no ballot.
+    pub fully_delegated_bundles: Vec<u32>,
+    /// True when the round has bundles and every one is in
+    /// `fully_delegated_bundles`. Then `open_proposals` and
+    /// `unrostered_intents` are empty and ballot intents are kept but ignored.
+    pub nothing_left_to_vote: bool,
+    /// True while the plan owes proxy delegation work: a `ProxyDelegate` or
+    /// `AdvanceProxyBatch` step.
+    pub has_proxy_work: bool,
+    /// True while a proxy batch the plan proves or submits has not landed,
+    /// refused or not. Its bundle casts nothing until it lands, and sending
+    /// it can need the account's signer.
+    pub has_unlanded_proxy_batch: bool,
+    /// True when a `ProxyDelegate` step's bundle has a `Prepared` or
+    /// `PcztBuilt` delegation, so its batch proves the registration (ZKP1)
+    /// from the round's PIR snapshot. A `Proved` one reuses its saved proof.
+    pub proxy_needs_registration_proof: bool,
+}
+
+/// Where one bundle's proxy delegation batch stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ProxyBatchStage {
+    /// Committed and not yet proved.
+    Planned,
+    /// Proved and waiting to be submitted.
+    Proved,
+    /// Submitted and not yet resolved.
+    Dispatched,
+    /// Submitted, and the chain refused its last attempt. It is sent again
+    /// until it lands or voting ends.
+    Refused,
+    /// Landed.
+    Landed,
+}
+
+/// One bundle's proxy delegation batch in a [`RoundPlan`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProxyBatchPlanStatus {
+    pub bundle_index: u32,
+    pub stage: ProxyBatchStage,
 }
 
 /// Build the resume plan for `round_id`.

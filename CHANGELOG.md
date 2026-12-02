@@ -27,18 +27,59 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   - The voting database moves to schema version 25, which adds one nullable
     column. Existing rounds and proofs are preserved; a proof saved by an
     earlier version is sent without a fingerprint.
-- Proxy delegation (contracts v1), not yet usable. `zcash_voting::proxy`
-  adds the registry client (`proxy::registry`: registry cache, X handle
-  search, active delegates, paste and scan by `sv1…` delegate address,
-  the pre-proving check of each chosen delegate's proven entry). Host types
-  live in `zcash_voting::wire`, and
-  `zcash_vote_delegate` holds the shared formats. No existing flow calls it.
+- Proxy delegation (contracts v1), for rounds created with the proxy flag.
+  `zcash_voting::proxy` adds the delegator calls (`availability`, `preview`,
+  `commit`, which read only the round timing of
+  `RoundHostContext::timing_only`) and the registry client
+  (`proxy::registry`: registry cache, X handle search, active delegates,
+  paste and scan by `sv1…` delegate address, the pre-proving check of each
+  chosen delegate's proven entry). A commit runs that check itself on the
+  proven entries the host passes. It takes the round hotkey, which every DC
+  derives from, and either delegates the whole weight or takes the kept
+  share's ballot answers, which it records with the allocation in one
+  transaction. A wallet first runs
+  `DelegationPipeline::ensure_delegation_setups`, which builds each bundle's
+  delegation setup, without PIR or proving, for preview and commit to read.
+  Once a vote of the round has a saved share plan, preview and commit refuse
+  with `AlreadyVoted` and `availability` reports it. `offered` makes the
+  round and wallet checks without a fetch, so a host fetches the chain's
+  answers for `availability` only once it holds. A committed delegation is
+  final: a batch the chain refuses is sent again until it lands or voting
+  ends. Host types live in `zcash_voting::wire`, and `zcash_vote_delegate`
+  holds the shared formats.
+- New round steps `NextStep::ProxyDelegate` and
+  `NextStep::AdvanceProxyBatch` and the `proxy_delegation_batch`
+  chain-submission kind. `RoundPlan` gains `proxy_batches`,
+  `fully_delegated_bundles`, `nothing_left_to_vote`, `has_proxy_work`,
+  `has_unlanded_proxy_batch` and `proxy_needs_registration_proof`.
+  `RoundPlanView` reports the first two as `has_proxy_allocation`, and
+  `has_refused_proxy_batch` while a batch the chain refused waits to be sent
+  again. A bundle whose batch carries its registration is in
+  `delegation_bundles_needing_signing` from the start, so a wallet signs it
+  with the round's other delegations before any proving.
+- `WalletCapabilities::proxy_delegation`, which offers `"v1"`.
 
 ### Changed
 
-- **Breaking:** Share steps and `ShareKey` name their commitment with
+- **Database compatibility:** schema version 26 adds the proxy delegation
+  tables. The upgrade is one-way, and earlier builds refuse the database.
+- **Breaking:** `ChainSubmissionTarget`, `ChainSubmissionDiagnosticKind`
+  and `VotingError` gain variants, and `WalletCapabilities` gains a field.
+  Share steps and `ShareKey` name their commitment with
   `share_tracking::CommitmentRef` in place of `proposal_id`. A vote step's
   JSON is unchanged.
+- A proxy batch's submission and lookups send `X-Svote-Codespace: 1`, and
+  its rejections are classified on (codespace, code). A host's
+  `ChainTransport` must forward the header. Delegations and votes are sent
+  and read as before.
+- Proxy batch signing and its code 2 recovery read the chain height from
+  `/shielded-vote/v1/height`, falling back to the validator-set route, whose
+  `block_height` names the next block, so the client takes one less.
+- The round's immediate share now goes to the highest bundle that still
+  votes, so a host no longer waits for a share that never exists.
+- Builds against voting-circuits and voting-crypto-deps from one git
+  revision of the voting-circuits ZKP4 branch, patched over the 0.15.0 and
+  0.5.0 requirements, until a voting-circuits release ships ZKP4.
 - Keep voting with the existing Ironwood V3 format independent of later
   consensus branch IDs. Eligibility uses NU6.3 activation at the stored
   snapshot height, and TX1 retains its fixed V6 / NU6.3 signing profile.

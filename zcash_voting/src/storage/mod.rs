@@ -347,11 +347,11 @@ impl VotingDb {
     /// [`VotingError::DbBusy`] so hosts can retry later instead of parsing
     /// text. `body` must be pure over the database: it must not perform
     /// network I/O or proof work while the lock is held.
-    pub(crate) fn write_transaction<T>(
+    pub(crate) fn write_transaction<T, E: From<VotingError>>(
         &self,
         context: &str,
-        body: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T, VotingError>,
-    ) -> Result<T, VotingError> {
+        body: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
         let mut conn = self.conn();
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -370,11 +370,11 @@ impl VotingDb {
     /// other processes. `body` receives only the transaction, so it cannot
     /// re-enter the (non-reentrant) connection mutex, and it must not write:
     /// the transaction ends with a rollback whatever `body` did.
-    pub(crate) fn read_transaction<T>(
+    pub(crate) fn read_transaction<T, E: From<VotingError>>(
         &self,
         context: &str,
-        body: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T, VotingError>,
-    ) -> Result<T, VotingError> {
+        body: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
         let mut conn = self.conn();
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Deferred)
@@ -412,6 +412,7 @@ impl VotingDb {
 
 #[cfg(test)]
 mod tests {
+    mod remaining_weight;
     mod tree_confirmed_completion;
 
     use super::*;
@@ -440,7 +441,7 @@ mod tests {
         let version: u32 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 25);
+        assert_eq!(version, 26);
     }
 
     #[test]
@@ -527,7 +528,7 @@ mod tests {
             .write_transaction("busy probe", |tx| {
                 tx.execute("INSERT INTO busy_probe (value) VALUES (1)", [])
                     .map_err(|e| VotingError::from_sqlite("insert", &e))?;
-                Ok(())
+                Ok::<_, VotingError>(())
             })
             .unwrap_err();
         assert_eq!(error.kind(), crate::VotingErrorKind::DbBusy, "{error}");
@@ -538,7 +539,7 @@ mod tests {
         db.write_transaction("busy probe", |tx| {
             tx.execute("INSERT INTO busy_probe (value) VALUES (1)", [])
                 .map_err(|e| VotingError::from_sqlite("insert", &e))?;
-            Ok(())
+            Ok::<_, VotingError>(())
         })
         .unwrap();
 

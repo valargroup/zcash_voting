@@ -7,6 +7,7 @@ use crate::{
         PrepareDelegationBundleParams, PreparedDelegationBundle, PreparedDelegationReport,
         SignedDelegationBundle,
     },
+    phases::DelegationPhase,
     pir::{PirFleet, PirProofSource},
     types::{DelegationProgressReporter, DelegationSetupField, NoopProgressReporter, VotingError},
 };
@@ -168,6 +169,30 @@ impl<W: WalletDbOpener> DelegationPipeline<W> {
             }
             Err(error) => Err(error),
         }
+    }
+
+    /// Persists the round's bundle plan if it has none, then builds and
+    /// persists the delegation setup of every bundle still without one, with
+    /// no PIR and no proving. A proxy preview reads each bundle's weight from
+    /// that setup and a commit its registration VAN, so a wallet runs this
+    /// before [`crate::proxy::preview`]. A bundle already set up keeps its
+    /// setup, and the bundle's delegation later reuses what this persists.
+    pub fn ensure_delegation_setups(&self) -> Result<(), VotingError> {
+        let observations = crate::ObservationScope::disabled();
+        let bundle_count = self.execute_setup_bundles(&observations)?.bundle_count;
+        let db = self.scoped_voting_db()?;
+        for bundle_index in 0..bundle_count {
+            if db.delegation_phase(self.round_id(), bundle_index)? != DelegationPhase::Prepared {
+                continue;
+            }
+            let prepared = self.execute_prepare(bundle_index, &observations)?;
+            match prepared.observe_setup(db, &NoopProgressReporter, &observations) {
+                // A concurrent call set the bundle up first.
+                Ok(_) | Err(VotingError::SetupAlreadyPersisted { .. }) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
     }
 
     /// Whether the bundle's persisted proof can still be used by this

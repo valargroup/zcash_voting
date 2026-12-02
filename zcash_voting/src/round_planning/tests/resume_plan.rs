@@ -72,6 +72,9 @@ fn record_rejected_submission_fixture(
             None,
             Some(ordered_batch_digest.to_vec()),
         ),
+        ChainSubmissionTarget::ProxyDelegationBatch { batch_digest } => {
+            ("proxy_delegation_batch", None, Some(batch_digest.to_vec()))
+        }
     };
     db.conn()
         .execute(
@@ -881,6 +884,9 @@ fn answered_but_uncast_proposal_yields_cast_then_delegate_prereq() {
             tx_hash: None,
         }]
     );
+    // A round without a proxy allocation owes no proxy work.
+    let view = crate::wire::RoundPlanView::try_from(plan).unwrap();
+    assert!(!view.has_proxy_allocation && !view.has_proxy_work && !view.has_refused_proxy_batch);
 }
 
 #[test]

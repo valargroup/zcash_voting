@@ -57,7 +57,7 @@ fn a_write_on_another_connection_does_not_fall_between_two_reads_of_one_snapshot
             release_writer.send(()).unwrap();
             writer_thread.join().unwrap();
             let after = load_round_snapshot(tx, WALLET, ROUND)?;
-            Ok((before, after))
+            Ok::<_, crate::types::VotingError>((before, after))
         })
         .unwrap();
 

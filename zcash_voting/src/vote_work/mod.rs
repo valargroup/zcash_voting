@@ -5,12 +5,15 @@
 //! durable round plan and the ordering between helper-plan persistence, chain
 //! advancement, confirmation, and helper-share delivery.
 
+mod advance_proxy_batch;
 mod cast_vote;
 mod delegate_and_vote_batch;
 mod delegation_steps;
+mod proxy_delegate;
 pub(crate) mod round_lock;
 mod share_confirmation;
 mod step_control;
+mod step_guards;
 mod step_ledger;
 pub(crate) mod step_outcomes;
 mod step_scope;
@@ -114,6 +117,26 @@ pub struct RoundHostContext {
 }
 
 impl RoundHostContext {
+    /// A context carrying only the round's timing, for the calls that read
+    /// nothing else: the proxy `availability`, `preview` and `commit`. It
+    /// configures no helper, vote-tree node or delegation input.
+    pub fn timing_only(
+        now_seconds: u64,
+        ceremony_start_seconds: Option<u64>,
+        vote_end_time_seconds: Option<u64>,
+    ) -> Self {
+        Self {
+            configured_helper_urls: Vec::new(),
+            now_seconds,
+            ceremony_start_seconds,
+            vote_end_time_seconds,
+            vote_tree_node_urls: Vec::new(),
+            delegation: None,
+            chain_policy: ChainAdvancePolicy::default(),
+            max_proof_concurrency: 1,
+        }
+    }
+
     /// Last-moment buffer derived by the SDK timing policy, or `None` without
     /// authenticated timing.
     pub fn last_moment_buffer_seconds(&self) -> Option<u64> {
@@ -158,6 +181,11 @@ pub enum RoundStepProgress {
     VoteCommit(VoteCommitStage),
     /// A combined delegation and all signed vote recoveries are durable.
     DelegateAndVoteBatchPersisted { bundle_index: u32 },
+    /// The bundle's proxy delegation batch is proved and stored, unsigned.
+    ProxyBatchProved { bundle_index: u32 },
+    /// A new attempt of the bundle's proxy delegation batch is signed and
+    /// durable.
+    ProxyBatchSigned { bundle_index: u32 },
     /// Complete delivery plans are durable for all listed votes.
     HelperPlansPrepared(Vec<VoteRecoveryKey>),
     /// One bounded chain advancement episode produced this outcome.

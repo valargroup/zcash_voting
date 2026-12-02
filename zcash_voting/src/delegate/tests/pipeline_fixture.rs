@@ -3,8 +3,7 @@ use crate::delegation_pipeline::{DelegationPipeline, SqliteWalletDbOpener};
 use std::sync::Arc;
 
 /// Keeps the wallet database alive alongside a pipeline with two eligible notes and saved witnesses.
-pub(in crate::delegate) fn pipeline_with_wallet(
-) -> (DelegationPipeline<SqliteWalletDbOpener>, Connection) {
+pub(crate) fn pipeline_with_wallet() -> (DelegationPipeline<SqliteWalletDbOpener>, Connection) {
     let (db, round_params, hotkey, prepared) = prepared_wallet_delegation_fixture();
     let db = Arc::new(db);
     {

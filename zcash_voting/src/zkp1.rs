@@ -583,7 +583,7 @@ pub(crate) fn observe_build_and_prove_delegation(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Arc;
@@ -611,6 +611,105 @@ mod tests {
                 self.count.fetch_add(1, Ordering::Relaxed);
             }
         }
+    }
+
+    /// One full note-slot bundle of synthetic mainnet wallet notes of
+    /// `note_value` zatoshi each, with the note commitment tree witnesses
+    /// and IMT non-membership proofs ZKP1 takes. Every note slot is filled,
+    /// so no padding or PIR server is needed.
+    pub(crate) struct RegistrationNotes {
+        pub(crate) notes: Vec<NoteInfo>,
+        pub(crate) witnesses: Vec<WitnessData>,
+        pub(crate) imt_proofs: Vec<ImtProofData>,
+    }
+
+    /// Builds [`RegistrationNotes`] of `note_value` zatoshi each. The notes
+    /// are Ironwood V3, which `reconstruct_note` and the circuits require,
+    /// and their viewing key is mainnet encoded.
+    pub(crate) fn registration_notes(note_value: u64) -> RegistrationNotes {
+        use crate::backend::zcash_keys::keys::UnifiedSpendingKey;
+        use voting_crypto_deps::zip32::AccountId;
+
+        let usk =
+            UnifiedSpendingKey::from_seed(&Network::Mainnet, &[0x42; 32], AccountId::ZERO).unwrap();
+        let ufvk = usk.to_unified_full_viewing_key();
+        let ufvk_str = crate::backend::encode_full_viewing_key(&ufvk, &Network::Mainnet).unwrap();
+        let fvk = ufvk.orchard().unwrap().clone();
+        let address = fvk.address_at(0u32, Scope::External);
+        let mut rng = OsRng;
+        let notes: Vec<orchard::Note> = (0..BUNDLE_NOTE_SLOTS)
+            .map(|_| {
+                let (_, _, parent) =
+                    voting_crypto_deps::dummy_note(&mut rng, None, NoteVersion::V3);
+                voting_crypto_deps::new_note(
+                    address,
+                    NoteValue::from_raw(note_value),
+                    voting_crypto_deps::rho_from_nullifier(parent.nullifier(&fvk)),
+                    NoteVersion::V3,
+                    &mut rng,
+                )
+            })
+            .collect();
+
+        // Eight leaves under one subtree, then empty siblings to the root.
+        let mut leaves = [MerkleHashOrchard::empty_leaf(); 8];
+        for (leaf, note) in leaves.iter_mut().zip(&notes) {
+            *leaf = MerkleHashOrchard::from_cmx(&ExtractedNoteCommitment::from(note.commitment()));
+        }
+        let level_one: Vec<_> = leaves
+            .chunks(2)
+            .map(|pair| MerkleHashOrchard::combine(Level::from(0), &pair[0], &pair[1]))
+            .collect();
+        let level_two: Vec<_> = level_one
+            .chunks(2)
+            .map(|pair| MerkleHashOrchard::combine(Level::from(1), &pair[0], &pair[1]))
+            .collect();
+        let mut root = MerkleHashOrchard::combine(Level::from(2), &level_two[0], &level_two[1]);
+        for level in 3..TEST_TREE_DEPTH {
+            let sibling = MerkleHashOrchard::empty_root(Level::from(level as u8));
+            root = MerkleHashOrchard::combine(Level::from(level as u8), &root, &sibling);
+        }
+        let root = root.to_bytes().to_vec();
+
+        let imt = SpacedLeafImtProvider::new();
+        let mut registration = RegistrationNotes {
+            notes: Vec::new(),
+            witnesses: Vec::new(),
+            imt_proofs: Vec::new(),
+        };
+        for (index, note) in notes.iter().enumerate() {
+            let mut path = [MerkleHashOrchard::empty_leaf(); TEST_TREE_DEPTH];
+            path[0] = leaves[index ^ 1];
+            path[1] = level_one[(index >> 1) ^ 1];
+            path[2] = level_two[(index >> 2) ^ 1];
+            for (level, sibling) in path.iter_mut().enumerate().skip(3) {
+                *sibling = MerkleHashOrchard::empty_root(Level::from(level as u8));
+            }
+            let cmx = ExtractedNoteCommitment::from(note.commitment());
+            registration.witnesses.push(WitnessData {
+                note_commitment: MerkleHashOrchard::from_cmx(&cmx).to_bytes().to_vec(),
+                position: index as u64,
+                root: root.clone(),
+                auth_path: path.iter().map(|hash| hash.to_bytes().to_vec()).collect(),
+            });
+            let nullifier = note.nullifier(&fvk).to_bytes();
+            registration.imt_proofs.push(
+                imt.non_membership_proof(pallas::Base::from_repr(nullifier).unwrap())
+                    .unwrap(),
+            );
+            registration.notes.push(NoteInfo {
+                commitment: cmx.to_bytes().to_vec(),
+                nullifier: nullifier.to_vec(),
+                value: note_value,
+                position: index as u64,
+                diversifier: note.recipient().diversifier().as_array().to_vec(),
+                rho: note.rho().to_bytes().to_vec(),
+                rseed: note.rseed().as_bytes().to_vec(),
+                scope: 0,
+                ufvk_str: ufvk_str.clone(),
+            });
+        }
+        registration
     }
 
     fn raw_pir_proof(proof: ImtProofData) -> pir_client::ImtProofData {
@@ -868,15 +967,8 @@ mod tests {
         println!("=== Real Delegation Proof Test ===");
         println!("Setting up test keys...");
 
-        // 1. Deterministic test keys
-        let seed = [0x42u8; 32];
+        // 1. Hotkey (output note recipient)
         let account = AccountId::try_from(0u32).unwrap();
-        let usk = UnifiedSpendingKey::from_seed(&MAIN_NETWORK, &seed, account).unwrap();
-        let ufvk = usk.to_unified_full_viewing_key();
-        let ufvk_str = crate::backend::encode_full_viewing_key(&ufvk, &MAIN_NETWORK).unwrap();
-        let fvk = ufvk.orchard().unwrap().clone();
-
-        // 2. Hotkey (output note recipient)
         let hotkey_seed = [0x43u8; 32];
         let hotkey_usk =
             UnifiedSpendingKey::from_seed(&MAIN_NETWORK, &hotkey_seed, account).unwrap();
@@ -888,126 +980,15 @@ mod tests {
         let hotkey_addr = hotkey_fvk.address_at(0u32, Scope::External);
         let hotkey_raw_address = hotkey_addr.to_raw_address_bytes().to_vec();
 
-        // 3. Fill all note slots so no padding or IMT server is needed.
+        // 2. A full note-slot bundle, its tree witnesses and IMT proofs.
+        let RegistrationNotes {
+            notes: full_notes,
+            witnesses: merkle_witnesses,
+            imt_proofs,
+        } = registration_notes((crate::governance::BALLOT_DIVISOR / BUNDLE_NOTE_SLOTS as u64) + 1);
         let mut rng = OsRng;
-        let note_values = vec![
-            (crate::governance::BALLOT_DIVISOR / BUNDLE_NOTE_SLOTS as u64) + 1;
-            BUNDLE_NOTE_SLOTS
-        ];
-        let address = fvk.address_at(0u32, Scope::External);
 
-        let mut notes = Vec::new();
-        for &v in &note_values {
-            // Voting notes are Ironwood/V3: `reconstruct_note` accepts no other
-            // version, and `voting-circuits` rejects non-V3 real notes.
-            let (_, _, dummy_parent) =
-                voting_crypto_deps::dummy_note(&mut rng, None, NoteVersion::V3);
-            let note = voting_crypto_deps::new_note(
-                address,
-                NoteValue::from_raw(v),
-                voting_crypto_deps::rho_from_nullifier(dummy_parent.nullifier(&fvk)),
-                NoteVersion::V3,
-                &mut rng,
-            );
-            notes.push(note);
-        }
-
-        println!(
-            "Created {} notes, total value: {} zatoshis",
-            notes.len(),
-            note_values.iter().sum::<u64>()
-        );
-        println!("Building Merkle tree...");
-
-        // 4. Build Merkle tree (5 leaves in a 32-level tree)
-        // Layout: 8-leaf subtree with 5 real leaves and 3 empty padding leaves.
-        let empty_leaf = MerkleHashOrchard::empty_leaf();
-        let mut leaves = [empty_leaf; 8];
-        for (i, note) in notes.iter().enumerate() {
-            let cmx = ExtractedNoteCommitment::from(note.commitment());
-            leaves[i] = MerkleHashOrchard::from_cmx(&cmx);
-        }
-
-        // Level 0 pairs
-        let l1_0 = MerkleHashOrchard::combine(Level::from(0), &leaves[0], &leaves[1]);
-        let l1_1 = MerkleHashOrchard::combine(Level::from(0), &leaves[2], &leaves[3]);
-        let l1_2 = MerkleHashOrchard::combine(Level::from(0), &leaves[4], &leaves[5]);
-        let l1_3 = MerkleHashOrchard::combine(Level::from(0), &leaves[6], &leaves[7]);
-        // Level 1 pairs
-        let l2_0 = MerkleHashOrchard::combine(Level::from(1), &l1_0, &l1_1);
-        let l2_1 = MerkleHashOrchard::combine(Level::from(1), &l1_2, &l1_3);
-        // Level 2
-        let l3_0 = MerkleHashOrchard::combine(Level::from(2), &l2_0, &l2_1);
-
-        let mut current = l3_0;
-        for level in 3..TEST_TREE_DEPTH {
-            let sibling = MerkleHashOrchard::empty_root(Level::from(level as u8));
-            current = MerkleHashOrchard::combine(Level::from(level as u8), &current, &sibling);
-        }
-        let nc_root_bytes = current.to_bytes().to_vec();
-
-        // Build auth paths for each note
-        let l1 = [l1_0, l1_1, l1_2, l1_3];
-        let l2 = [l2_0, l2_1];
-        let mut merkle_witnesses = Vec::new();
-        for (i, note) in notes.iter().enumerate() {
-            let mut auth_path_hashes = [MerkleHashOrchard::empty_leaf(); TEST_TREE_DEPTH];
-            // Level 0 sibling: XOR bit 0
-            auth_path_hashes[0] = leaves[i ^ 1];
-            // Level 1 sibling: XOR bit 1
-            auth_path_hashes[1] = l1[(i >> 1) ^ 1];
-            // Level 2 sibling: XOR bit 2
-            auth_path_hashes[2] = l2[(i >> 2) ^ 1];
-            for level in 3..TEST_TREE_DEPTH {
-                auth_path_hashes[level] = MerkleHashOrchard::empty_root(Level::from(level as u8));
-            }
-
-            let cmx = ExtractedNoteCommitment::from(note.commitment());
-            merkle_witnesses.push(WitnessData {
-                note_commitment: MerkleHashOrchard::from_cmx(&cmx).to_bytes().to_vec(),
-                position: i as u64,
-                root: nc_root_bytes.clone(),
-                auth_path: auth_path_hashes
-                    .iter()
-                    .map(|h| h.to_bytes().to_vec())
-                    .collect(),
-            });
-        }
-
-        println!("Building IMT proofs...");
-
-        // 5. Build IMT non-membership proofs
-        let imt = SpacedLeafImtProvider::new();
-        let imt_proofs: Vec<ImtProofData> = notes
-            .iter()
-            .map(|note| {
-                let nf_bytes = note.nullifier(&fvk).to_bytes();
-                let nf_base: pallas::Base = pallas::Base::from_repr(nf_bytes).unwrap();
-                imt.non_membership_proof(nf_base).unwrap()
-            })
-            .collect();
-
-        // 6. Serialize notes into NoteInfo
-        let full_notes: Vec<NoteInfo> = notes
-            .iter()
-            .enumerate()
-            .map(|(i, note)| {
-                let cmx: orchard::note::ExtractedNoteCommitment = note.commitment().into();
-                NoteInfo {
-                    commitment: cmx.to_bytes().to_vec(),
-                    diversifier: note.recipient().diversifier().as_array().to_vec(),
-                    value: note_values[i],
-                    rho: note.rho().to_bytes().to_vec(),
-                    rseed: note.rseed().as_bytes().to_vec(),
-                    nullifier: note.nullifier(&fvk).to_bytes().to_vec(),
-                    position: i as u64,
-                    scope: 0,
-                    ufvk_str: ufvk_str.clone(),
-                }
-            })
-            .collect();
-
-        // 7. Generate random parameters
+        // 3. Generate random parameters
         let alpha = pallas::Scalar::random(&mut rng);
         let van_comm_rand = pallas::Base::random(&mut rng);
         let vote_round_id = pallas::Base::random(&mut rng);
@@ -1039,7 +1020,7 @@ mod tests {
 
         println!("Proof generated in {:.1}s", elapsed.as_secs_f64());
 
-        // 8. Verify result structure
+        // 4. Verify result structure
         assert!(!result.proof.is_empty(), "proof bytes should be non-empty");
         assert_eq!(
             result.public_inputs.len(),

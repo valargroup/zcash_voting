@@ -1876,7 +1876,9 @@ fn pending() -> ChainHttpResponse {
     ChainHttpResponse::json(404, br#"{"error":"tx not found"}"#.to_vec())
 }
 
-fn tree_responses(leaves: &[[u8; 32]]) -> Vec<ChainHttpResponse> {
+/// One exact-tree pass over a tree holding `leaves`: its snapshot, then its
+/// one leaf page unless it is empty.
+pub(in crate::chain_submission) fn tree_responses(leaves: &[[u8; 32]]) -> Vec<ChainHttpResponse> {
     if leaves.is_empty() {
         return vec![ChainHttpResponse::json(
             200,

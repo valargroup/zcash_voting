@@ -208,7 +208,7 @@ pub(crate) fn validate_hotkey_address_for_bundle(
 
 /// Rebuilds the target-bound VAN commitment that a delegation of
 /// `total_note_value` makes for `hotkey_raw_address` in this round.
-fn expected_target_van(
+pub(crate) fn expected_target_van(
     params: &VotingRoundParams,
     hotkey_raw_address: &[u8; 43],
     total_note_value: u64,
@@ -2174,8 +2174,9 @@ impl VotingDb {
 
     /// Capture vote state, release SQLite, then build vote commitment + ZKP #2.
     ///
-    /// Loads ZKP #2 inputs (gov_comm_rand, total_note_value, address_index, ea_pk,
-    /// voting_round_id) from the DB, derives the SpendingKey from hotkey_seed
+    /// Loads ZKP #2 inputs (gov_comm_rand, the VAN weight from the
+    /// remaining-weight loader, address_index, ea_pk, voting_round_id) from the
+    /// DB, derives the SpendingKey from hotkey_seed
     /// using the stored round network after checking it against the vote signer,
     /// and generates a real Halo2 vote proof.
     ///
@@ -2250,7 +2251,7 @@ impl VotingDb {
             hotkey_seed,
             state.network,
             state.zkp2.address_index,
-            state.zkp2.total_note_value,
+            state.zkp2.van_ballots,
             &state.zkp2.gov_comm_rand,
             &voting_round_id_bytes,
             &state.zkp2.ea_pk,
