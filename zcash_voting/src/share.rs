@@ -164,6 +164,41 @@ impl ShareDeliveryState {
         Ok(true)
     }
 
+    /// Reserves the canonical helper `url` for a POST, unless the share is
+    /// `confirmed`, `url` already has a state, or, under
+    /// [`ShareAttemptCapacityPolicy::EnforcePlacementTarget`], the accepted
+    /// and in-flight helpers among `candidates` already reach
+    /// `target_count`. Vote and DC shares both reserve through this.
+    pub(crate) fn reserve(
+        &mut self,
+        url: &str,
+        confirmed: bool,
+        candidates: &[String],
+        target_count: usize,
+        capacity: ShareAttemptCapacityPolicy,
+    ) -> Result<crate::storage::queries::ShareAttemptReservation, VotingError> {
+        use crate::storage::queries::ShareAttemptReservation;
+        if confirmed || self.contains(url) {
+            return Ok(ShareAttemptReservation::AlreadyRecorded);
+        }
+        let reserved = self
+            .accepted_urls
+            .iter()
+            .chain(&self.in_flight_urls)
+            .filter(|reserved| candidates.contains(reserved))
+            .count();
+        if capacity == ShareAttemptCapacityPolicy::EnforcePlacementTarget
+            && reserved >= target_count
+        {
+            return Ok(ShareAttemptReservation::PlacementCapacityReached);
+        }
+        // Called unconditionally: the reservation is this call's only effect,
+        // so it must never sit inside a `debug_assert!`, which release builds
+        // compile out.
+        self.begin(url)?;
+        Ok(ShareAttemptReservation::Started)
+    }
+
     pub(crate) fn mark_accepted(&mut self, url: &str) -> Result<(), VotingError> {
         let url = crate::helper::url::canonicalize_helper_base_url(url)?;
         self.mark_accepted_canonical(url);
@@ -546,34 +581,6 @@ pub fn confirm_fixture(
     }
 }
 
-/// Writes an `attempting` marker before a helper POST may be dispatched.
-///
-/// The helper must belong to `placement_server_urls`. A reservation starts
-/// only while the number of accepted plus in-flight configured helpers is
-/// below `params.target_count`; an existing helper state, a satisfied capacity,
-/// or a stale generation is reported without writing a marker. The marker is
-/// persisted before `Started` is returned, so dispatch can safely occur only
-/// afterward.
-pub(crate) fn begin_delivery_attempt_for_generation(
-    db: &VotingDb,
-    params: &ShareDeliveryAttemptParams<'_>,
-    generation: ShareGeneration<'_>,
-    placement_server_urls: &[String],
-) -> Result<crate::storage::queries::ShareAttemptReservation, VotingError> {
-    db.add_attempting_server_for_generation(
-        generation.scope().wallet_id(),
-        params.round_id,
-        params.bundle_index,
-        params.proposal_id,
-        params.share_index,
-        params.server_url,
-        placement_server_urls,
-        params.target_count,
-        ShareAttemptCapacityPolicy::EnforcePlacementTarget,
-        Some(generation.nullifier()),
-    )
-}
-
 /// Journals a POST for a share record that recovery has already loaded.
 ///
 /// Returns `false` if the helper already has delivery state or the configured
@@ -595,10 +602,16 @@ pub(crate) fn begin_existing_delivery_attempt(
     )
 }
 
-/// Journals a recovery POST under the caller-selected placement-capacity policy.
+/// Writes an `attempting` marker before a helper POST may be dispatched.
 ///
-/// The durable target remains `params.target_count` even when overdue or
-/// interrupted recovery is explicitly allowed to reserve beyond it.
+/// The helper must belong to `placement_server_urls`. Under
+/// [`ShareAttemptCapacityPolicy::EnforcePlacementTarget`] a reservation
+/// starts only while the number of accepted plus in-flight configured helpers
+/// is below `params.target_count`; overdue or interrupted recovery may
+/// explicitly reserve beyond it, and the durable target stays unchanged. An
+/// existing helper state, a satisfied capacity, or a stale generation is
+/// reported without writing a marker. The marker is persisted before
+/// `Started` is returned, so dispatch can safely occur only afterward.
 pub(crate) fn begin_existing_delivery_attempt_for_generation(
     db: &VotingDb,
     params: &ShareDeliveryAttemptParams<'_>,
@@ -854,6 +867,7 @@ pub fn pending_rounds_for_accounts(
 }
 
 /// Re-reads whether one helper-share record is durably confirmed.
+#[cfg(test)]
 pub(crate) fn is_confirmed_for_generation(
     db: &VotingDb,
     params: &ShareDeliveryAttemptParams<'_>,
@@ -867,26 +881,6 @@ pub(crate) fn is_confirmed_for_generation(
         params.share_index,
         Some(generation.nullifier()),
     )
-}
-
-/// Re-reads whether the exact helper-share generation still owns its durable key.
-pub(crate) fn is_current_generation(
-    db: &VotingDb,
-    round_id: &str,
-    bundle_index: u32,
-    proposal_id: u32,
-    share_index: u32,
-    generation: ShareGeneration<'_>,
-) -> Result<bool, VotingError> {
-    db.share_is_confirmed_for_generation(
-        generation.scope().wallet_id(),
-        round_id,
-        bundle_index,
-        proposal_id,
-        share_index,
-        Some(generation.nullifier()),
-    )
-    .map(|confirmed| confirmed.is_some())
 }
 
 /// Marks one helper-share record confirmed.

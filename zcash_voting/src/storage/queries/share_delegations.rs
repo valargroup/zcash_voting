@@ -197,36 +197,16 @@ pub(crate) fn add_attempting_server_for_generation(
             &outcome_unknown_urls,
             &in_flight_urls,
         )?;
-        if confirmed
-            || state.accepted_urls().contains(&server_url)
-            || state.outcome_unknown_urls().contains(&server_url)
-            || state.in_flight_urls().contains(&server_url)
-        {
-            return Ok(ShareAttemptReservation::AlreadyRecorded);
+        let reservation = state.reserve(
+            &server_url,
+            confirmed,
+            &placement_server_urls,
+            target_count,
+            capacity_policy,
+        )?;
+        if reservation != ShareAttemptReservation::Started {
+            return Ok(reservation);
         }
-        let reserved_placements = state
-            .accepted_urls()
-            .iter()
-            .chain(state.in_flight_urls())
-            .filter(|url| placement_server_urls.contains(url))
-            .count();
-        let placement_capacity_reached = match capacity_policy {
-            ShareAttemptCapacityPolicy::EnforcePlacementTarget => {
-                reserved_placements >= target_count
-            }
-            ShareAttemptCapacityPolicy::AllowRecoveryBeyondPlacementTarget => false,
-        };
-        if placement_capacity_reached {
-            return Ok(ShareAttemptReservation::PlacementCapacityReached);
-        }
-        // Called unconditionally: `begin` is what puts the helper in the
-        // in-flight set, and `debug_assert!` compiles its argument out of
-        // release builds entirely. Inside the assertion, a release build wrote
-        // `attempting_urls = []` and still reported `Started`, so the marker
-        // this reservation exists to create was never recorded — while every
-        // test, running with debug assertions on, saw it work.
-        let began = state.begin(&server_url)?;
-        debug_assert!(began, "a reserved helper must not already be in flight");
         let updated_attempting_json = serialize_url_list(
             state.in_flight_urls(),
             &preserved_legacy_in_flight_urls,
