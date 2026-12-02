@@ -513,6 +513,11 @@ pub struct RoundPlanView {
     /// A proxy batch the plan proves or submits has not landed.
     #[serde(default)]
     pub has_unlanded_proxy_batch: bool,
+    /// An unlanded proxy batch's last attempt was refused (the chain paused
+    /// DCs, rejected it, or found its nullifiers spent with no landing) and
+    /// waits to be sent again. False in a round without a proxy allocation.
+    #[serde(default)]
+    pub has_refused_proxy_batch: bool,
     /// A proxy batch still proves its bundle's registration (ZKP1).
     #[serde(default)]
     pub proxy_needs_registration_proof: bool,

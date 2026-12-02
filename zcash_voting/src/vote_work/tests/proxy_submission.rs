@@ -29,6 +29,7 @@ use crate::{
     round::VotingDb,
     session::{Decision, NextStep, ProxyBatchStage},
     types::DelegationProgressReporter,
+    wire::RoundPlanView,
     BallotIntent, ChainSubmissionControl, DelegationStepInputs, HelperClient, HelperHealth,
     HyperTransport, RoundExecutor, RoundHostContext, RoundStepDisposition, RoundStepFailureKind,
     RoundStepProgress, VotingError, VotingHotkey,
@@ -173,6 +174,13 @@ impl Round {
 
     fn stage(&self) -> ProxyBatchStage {
         self.executor.plan().unwrap().proxy_batches[0].stage
+    }
+
+    /// Whether the host's plan view reports a refused batch.
+    fn refused_in_view(&self) -> bool {
+        RoundPlanView::try_from(self.executor.plan().unwrap())
+            .unwrap()
+            .has_refused_proxy_batch
     }
 
     fn expiry(&self) -> i64 {
@@ -448,7 +456,8 @@ async fn a_new_attempt_after_the_vote_end_is_refused() {
 /// again until it lands. That includes spent nullifiers the tree shows
 /// nowhere. A paused batch that carries the registration stays recovering
 /// between the steps. Which (codespace, code) pairs are "other" is the
-/// protocol's classification, tested with it.
+/// protocol's classification, tested with it. The plan view reports the
+/// refusal until the batch lands.
 #[tokio::test]
 async fn a_refused_batch_stays_pending_and_is_sent_again() {
     for (code, kind, anchor) in [
@@ -488,6 +497,7 @@ async fn a_refused_batch_stays_pending_and_is_sent_again() {
         assert_eq!(diagnostic_kind(outcomes.last().unwrap()), kind, "{code}");
 
         assert_eq!(round.stage(), ProxyBatchStage::Refused);
+        assert!(round.refused_in_view(), "{code}");
         assert!(round.executor.plan().unwrap().next_steps.contains(&STEP));
         if code == 51 {
             assert_eq!(
@@ -514,6 +524,7 @@ async fn a_refused_batch_stays_pending_and_is_sent_again() {
         round.chain.assert_drained();
         assert_eq!(round.chain.posts(), 2);
         assert_eq!(round.stage(), ProxyBatchStage::Landed);
+        assert!(!round.refused_in_view(), "{code}");
     }
 }
 

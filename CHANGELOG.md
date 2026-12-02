@@ -46,14 +46,16 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   final: a batch the chain refuses is sent again until it lands or voting
   ends. Host types live in `zcash_voting::wire`, and `zcash_vote_delegate`
   holds the shared formats.
-- New round steps `NextStep::ProxyDelegate` and `NextStep::AdvanceProxyBatch`
-  and the `proxy_delegation_batch` chain-submission kind. `RoundPlan` gains
-  `proxy_batches`, `fully_delegated_bundles`, `nothing_left_to_vote`,
-  `has_proxy_work`, `has_unlanded_proxy_batch` and
-  `proxy_needs_registration_proof`. `RoundPlanView` reports the first two
-  as `has_proxy_allocation`. A bundle whose batch carries its registration
-  is in `delegation_bundles_needing_signing` from the start, so a wallet
-  signs it with the round's other delegations before any proving.
+- New round steps `NextStep::ProxyDelegate` and
+  `NextStep::AdvanceProxyBatch` and the `proxy_delegation_batch`
+  chain-submission kind. `RoundPlan` gains `proxy_batches`,
+  `fully_delegated_bundles`, `nothing_left_to_vote`, `has_proxy_work`,
+  `has_unlanded_proxy_batch` and `proxy_needs_registration_proof`.
+  `RoundPlanView` reports the first two as `has_proxy_allocation`, and
+  `has_refused_proxy_batch` while a batch the chain refused waits to be sent
+  again. A bundle whose batch carries its registration is in
+  `delegation_bundles_needing_signing` from the start, so a wallet signs it
+  with the round's other delegations before any proving.
 - `WalletCapabilities::proxy_delegation`, which offers `"v1"`.
 
 ### Changed

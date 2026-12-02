@@ -893,6 +893,10 @@ impl TryFrom<session::RoundPlan> for RoundPlanView {
             nothing_left_to_vote: plan.nothing_left_to_vote,
             has_proxy_work: plan.has_proxy_work,
             has_unlanded_proxy_batch: plan.has_unlanded_proxy_batch,
+            has_refused_proxy_batch: plan
+                .proxy_batches
+                .iter()
+                .any(|batch| batch.stage == session::ProxyBatchStage::Refused),
             proxy_needs_registration_proof: plan.proxy_needs_registration_proof,
             round_id: plan.round_id,
             pending_recovery: plan.pending_recovery,
