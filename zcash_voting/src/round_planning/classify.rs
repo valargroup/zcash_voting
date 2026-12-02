@@ -98,7 +98,8 @@ pub(crate) enum Obligation {
         /// carried registration.
         signs_registration: bool,
     },
-    /// A confirmed vote owes these helper shares: they have no row yet.
+    /// A confirmed vote owes these helper shares: they have no row yet. A
+    /// landed DC owes every share no helper has reached.
     Deliver {
         bundle_index: u32,
         /// The commitment whose shares are owed.
@@ -110,7 +111,8 @@ pub(crate) enum Obligation {
     /// A submitted helper share awaits confirmation. One no helper has
     /// accepted yet blocks the foreground; one no helper has even reached
     /// (no acceptance, no ambiguous attempt, nothing in flight) cannot be
-    /// confirmed by polling and is delivered again instead.
+    /// confirmed by polling and is delivered again instead. A handed-off DC
+    /// share awaits its reveal here too.
     Confirm {
         bundle_index: u32,
         /// The commitment the share belongs to.
@@ -664,6 +666,51 @@ pub(crate) fn classify(
                 obligations.push(advance(false))
             }
             ProxyBatchStage::Landed => {}
+        }
+    }
+
+    // DC shares. Only a landed batch's DCs owe shares, whatever the ballot
+    // says (see the invariants' "Share obligations").
+    for (&(bundle_index, dc_slot), dc) in &snapshot.proxy_dc_shares {
+        let landed = snapshot
+            .proxy_batches
+            .get(&bundle_index)
+            .is_some_and(|status| status.progress == ProxyBatchStage::Landed);
+        if !landed {
+            continue;
+        }
+        let commitment = CommitmentRef::Proxy { dc_slot };
+        let deliver = |share_indexes| Obligation::Deliver {
+            bundle_index,
+            commitment,
+            vc_tree_position: dc.tree_position,
+            share_indexes,
+            prerequisite: None,
+        };
+        if dc.shares.is_none() {
+            obligations.push(deliver(dc.delivered_share_indexes()));
+            continue;
+        }
+        // As a cast vote's: a share no helper has reached is owed delivery,
+        // and background tracking owns every other until its reveal.
+        let mut owed = Vec::new();
+        for share in dc.tracked_shares() {
+            if !share.reached() {
+                owed.push(share.share_index);
+                continue;
+            }
+            obligations.push(Obligation::Confirm {
+                bundle_index,
+                commitment,
+                share_index: share.share_index,
+                accepted: share.handed_off(),
+                outcome_unknown: !share.ambiguous_urls.is_empty()
+                    || !share.attempting_urls.is_empty(),
+                prerequisite: None,
+            });
+        }
+        if !owed.is_empty() {
+            obligations.push(deliver(owed));
         }
     }
 

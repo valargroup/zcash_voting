@@ -560,6 +560,8 @@ fn params<'a>(
         now_seconds,
         vote_end_time_seconds: Some(VOTE_END),
         policy: ShareTimingPolicy::default(),
+        round_hotkey_seed: None,
+        last_moment_buffer_seconds: None,
         random_bytes,
     }
 }

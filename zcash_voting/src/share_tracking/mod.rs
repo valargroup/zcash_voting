@@ -447,7 +447,10 @@ pub struct ShareTrackingReport {
     pub unconfirmed_at_entry: Option<u32>,
     /// Shares durably marked confirmed during this pass.
     pub confirmed: Vec<ShareKey>,
-    /// Shares that reached a new helper during this pass.
+    /// Shares that reached a new helper during this pass. A DC share's first
+    /// definite acceptance hands it off, which can clear
+    /// `RoundPlan::has_proxy_work` with nothing confirmed, so a host reloads
+    /// its plan on a DC share here as on `confirmed`.
     pub resubmitted: Vec<ResubmittedShare>,
     /// Recovery attempts whose helper acceptance outcome remains unknown.
     pub ambiguous: Vec<ResubmittedShare>,
@@ -523,6 +526,19 @@ pub struct ShareTrackingParams<'a> {
     pub vote_end_time_seconds: Option<u64>,
     /// Timing thresholds used for polling, retry, and cutoff decisions.
     pub policy: ShareTimingPolicy,
+    /// The round voting hotkey's stored secret, which a DC share is derived
+    /// from again to be planned, delivered or resent.
+    ///
+    /// Without it the pass still polls and confirms DC shares but never
+    /// plans or sends one. Vote shares are rebuilt from their stored
+    /// recovery material and need no secret.
+    pub round_hotkey_seed: Option<&'a [u8]>,
+    /// The round's last-moment buffer when its timing is authenticated
+    /// ([`last_moment_buffer_seconds`](crate::share::policy::last_moment_buffer_seconds)).
+    /// With the hotkey, a pass plans a landed DC that has no plan yet, as
+    /// its batch's step would have, and this schedules its shares; without
+    /// it they are all sent at once.
+    pub last_moment_buffer_seconds: Option<u64>,
     #[cfg(test)]
     pub(crate) random_bytes: &'a (dyn Fn(usize) -> Vec<u8> + Send + Sync),
 }
@@ -534,6 +550,43 @@ pub(crate) fn os_random_bytes(len: usize) -> Vec<u8> {
     let mut bytes = vec![0u8; len];
     rand::rngs::OsRng.fill_bytes(&mut bytes);
     bytes
+}
+
+/// Plans `share_count` shares across `fleet`'s ranked helpers, preferring
+/// its ready ones (see `plan_share_submissions_with_preferred_servers`).
+/// It draws the `submit_at` bytes and then the server order bytes from
+/// [`os_random_bytes`], each exactly as many as the plan needs.
+pub(crate) fn plan_shares_with_os_entropy(
+    share_count: usize,
+    fleet: &HelperFleetPreflight,
+    now_seconds: u64,
+    vote_end_time_seconds: u64,
+    last_moment_buffer_seconds: Option<u64>,
+    single_share: bool,
+    immediate_share_index: Option<u32>,
+) -> Result<Vec<ShareSubmissionPlan>, VotingError> {
+    let required = crate::share_policy::share_submission_random_bytes_required(
+        share_count,
+        fleet.ranked_server_urls().len(),
+        now_seconds,
+        vote_end_time_seconds,
+        last_moment_buffer_seconds,
+        single_share,
+    );
+    let submit_at_random_bytes = os_random_bytes(required.submit_at_random_bytes);
+    let server_random_bytes = os_random_bytes(required.server_random_bytes);
+    crate::share_policy::plan_share_submissions_with_preferred_servers(
+        share_count,
+        fleet.ranked_server_urls(),
+        fleet.ready_server_count(),
+        now_seconds,
+        vote_end_time_seconds,
+        last_moment_buffer_seconds,
+        single_share,
+        immediate_share_index,
+        &submit_at_random_bytes,
+        &server_random_bytes,
+    )
 }
 
 mod configured_fleet;
@@ -552,15 +605,18 @@ pub(crate) use delivery_plan::{
 };
 pub(crate) use delivery_progress::{delivery_progress, DeliveryProgress};
 
-use configured_fleet::ConfiguredHelperFleet;
+pub(crate) use configured_fleet::ConfiguredHelperFleet;
 #[cfg(test)]
 use confirmation::{finish_expired_polls, poll_share_helpers_with_budget};
 use confirmation::{poll_share_helpers, ShareStatusOutcome};
 pub(crate) use immediate_designation::round_immediate_share;
-pub(crate) use initial_delivery::submit_committed_share_to_helpers;
 #[cfg(test)]
 use initial_delivery::submit_share_to_helpers;
-use initial_delivery::{ShareAttemptJournal, VoteShareJournal};
+use initial_delivery::VoteShareJournal;
+pub(crate) use initial_delivery::{
+    dispatch_share_to_canonical_helpers, submit_committed_share_to_helpers, ShareAttemptJournal,
+    ShareFanOut,
+};
 use recovery::{
     resubmit_to_next_helper, ResubmissionCandidates, ResubmissionSchedule, ResubmitOutcome,
     ResubmitRequest,
@@ -644,9 +700,18 @@ pub(crate) async fn observe_confirm_pending_share(
                 )
                 .await
             }
-            CommitmentRef::Proxy { .. } => Err(VotingError::InvalidInput {
-                message: "this build tracks no delegation commitment shares".to_string(),
-            }),
+            CommitmentRef::Proxy { dc_slot } => {
+                let tracked = crate::proxy::shares::stored_dc_share(db, &scope, params, dc_slot)?;
+                confirm_stored_share(
+                    &scope,
+                    params,
+                    configured_fleet.urls(),
+                    client,
+                    cancel,
+                    &tracked,
+                )
+                .await
+            }
         }
     }
     .await;
@@ -700,6 +765,12 @@ pub(crate) trait StoredShare: ShareSchedule {
     fn ambiguous_urls(&self) -> &[String];
     /// Helpers reserved before a POST whose outcome is not yet recorded.
     fn attempting_urls(&self) -> &[String];
+    /// The helpers a pass tries before the rest of the fleet, as the
+    /// share's initial delivery does: a DC share's planned helpers, which
+    /// keep the plan's per-helper spread. A vote share names none.
+    fn planned_helpers(&self) -> &[String] {
+        &[]
+    }
 }
 
 impl StoredShare for ShareDelegationRecord {
@@ -848,7 +919,8 @@ async fn poll_and_confirm_share(
     }
 }
 
-/// Runs one confirm-or-retry pass over a round's unconfirmed shares.
+/// Runs one confirm-or-retry pass over a round's unconfirmed shares: its
+/// vote shares, then the handed-off shares of its landed DCs.
 ///
 /// For each unconfirmed share, in persisted order:
 ///
@@ -1036,7 +1108,9 @@ async fn walk_pending_shares(
     };
 
     let pending_shares = share::unconfirmed_for_scope(db, scope, params.round_id)?;
-    report.unconfirmed_at_entry = Some(u32::try_from(pending_shares.len()).unwrap_or(u32::MAX));
+    let pending_dc_shares = crate::proxy::shares::tracked_dc_shares(db, scope, params.round_id)?;
+    report.unconfirmed_at_entry =
+        Some(u32::try_from(pending_shares.len() + pending_dc_shares.len()).unwrap_or(u32::MAX));
 
     for loaded_share in pending_shares {
         let tracked = VoteShareJournal::new(db, scope, params.round_id, loaded_share);
@@ -1044,12 +1118,87 @@ async fn walk_pending_shares(
             break;
         }
     }
+    if !report.cancelled {
+        for (tracked, _) in &pending_dc_shares {
+            if !track_share(&pass, tracked, report).await? {
+                break;
+            }
+        }
+    }
+    // A landed DC without rows, as a wallet that stopped while its landing
+    // step probed the fleet leaves, needs a pass holding the hotkey to plan
+    // it. It is planned last, so no share the round already holds waits on
+    // the probe, and its shares are walked in this pass.
+    let mut planning_failure = None;
+    if let (Some(hotkey_seed), false) = (params.round_hotkey_seed, report.cancelled) {
+        let planned = match crate::proxy::shares::plan_landed_dcs(
+            db,
+            scope,
+            &observed_client,
+            crate::proxy::shares::DcPlanning {
+                round_id: params.round_id,
+                hotkey_seed,
+                configured_server_urls: params.configured_server_urls,
+                now_seconds: params.now_seconds.saturating_add(elapsed_seconds()),
+                vote_end_time_seconds: params.vote_end_time_seconds,
+                last_moment_buffer_seconds: params.last_moment_buffer_seconds,
+            },
+            cancel,
+        )
+        .await
+        {
+            Ok(Some(planned)) => planned,
+            Ok(None) => {
+                report.cancelled = true;
+                Vec::new()
+            }
+            // A storage failure fails the pass once the rest is walked, so
+            // the driver retries it. A DC the hotkey cannot derive is left to
+            // its delivery step to report, as a resend's is
+            // (`ResendPayload::Unrecoverable`), and tracks nothing here.
+            Err(error @ (VotingError::Storage { .. } | VotingError::DbBusy { .. })) => {
+                planning_failure = Some(error);
+                Vec::new()
+            }
+            Err(_) => Vec::new(),
+        };
+        if !planned.is_empty() {
+            let planned_shares: Vec<_> =
+                crate::proxy::shares::tracked_dc_shares(db, scope, params.round_id)?
+                    .into_iter()
+                    .filter(|(tracked, _)| {
+                        planned.contains(&(tracked.bundle_index, tracked.dc_slot))
+                    })
+                    .collect();
+            report.unconfirmed_at_entry = report.unconfirmed_at_entry.map(|count| {
+                count.saturating_add(u32::try_from(planned_shares.len()).unwrap_or(u32::MAX))
+            });
+            for (tracked, _) in &planned_shares {
+                if !track_share(&pass, tracked, report).await? {
+                    break;
+                }
+            }
+        }
+    }
+
+    if let Some(error) = planning_failure {
+        return Err(error);
+    }
 
     // Recompute from storage so explicit confirmations made by another task
     // during this pass do not remain in the next-delay calculation.
     let current_time = params.now_seconds.saturating_add(elapsed_seconds());
+    let vote_shares = share::unconfirmed_for_scope(db, scope, params.round_id)?;
+    let dc_shares = crate::proxy::shares::tracked_dc_shares(db, scope, params.round_id)?;
     report.next_delay_seconds = next_tracking_delay_seconds(
-        &share::unconfirmed_for_scope(db, scope, params.round_id)?,
+        vote_shares
+            .iter()
+            .map(|share| share as &dyn ShareSchedule)
+            .chain(
+                dc_shares
+                    .iter()
+                    .map(|(_, share)| share as &dyn ShareSchedule),
+            ),
         current_time,
         params.policy,
     );
@@ -1135,6 +1284,7 @@ async fn track_share<S: TrackedShare>(
     let mut attempted_urls_this_pass = Vec::new();
     let target_count =
         effective_share_submission_target_count(share.target_count(), configured_fleet.len());
+    let planned_urls = configured_fleet.filter(share.planned_helpers());
     let mut current_time = params.now_seconds.saturating_add(elapsed_seconds());
     let mut flags = share_tracking_flags(
         &share,
@@ -1199,23 +1349,26 @@ async fn track_share<S: TrackedShare>(
     } else {
         ResubmissionSchedule::PreserveScheduledSubmitAt(share.submit_at())
     };
-    let share_wire_json =
-        match tracked.resend_payload(schedule.submit_at(), &client.observation_scope())? {
-            ResendPayload::Ready(share_wire_json) => share_wire_json,
-            ResendPayload::AwaitingVcPosition => return Ok(true),
-            ResendPayload::Unrecoverable => {
+    let share_wire_json = match tracked.resend_payload(
+        schedule.submit_at(),
+        params.round_hotkey_seed,
+        &client.observation_scope(),
+    )? {
+        ResendPayload::Ready(share_wire_json) => share_wire_json,
+        ResendPayload::Unavailable => return Ok(true),
+        ResendPayload::Unrecoverable => {
+            report.unrecoverable.push(key);
+            return Ok(true);
+        }
+        // The same generation makes the mismatch persistent; a replaced
+        // or deleted share is left to the operation that changed it.
+        ResendPayload::NullifierMismatch => {
+            if tracked.stored_confirmation()?.is_some() {
                 report.unrecoverable.push(key);
-                return Ok(true);
             }
-            // The same generation makes the mismatch persistent; a replaced
-            // or deleted share is left to the operation that changed it.
-            ResendPayload::NullifierMismatch => {
-                if tracked.stored_confirmation()?.is_some() {
-                    report.unrecoverable.push(key);
-                }
-                return Ok(true);
-            }
-        };
+            return Ok(true);
+        }
+    };
     loop {
         let resubmission = resubmit_to_next_helper(
             tracked,
@@ -1227,6 +1380,7 @@ async fn track_share<S: TrackedShare>(
                 definite_acceptance_urls: delivery_state.accepted_urls(),
                 ambiguous_urls: &configured_outcome_unknown_urls,
                 interrupted_attempt_urls: &configured_interrupted_attempt_urls,
+                planned_urls: &planned_urls,
                 target_count,
                 schedule,
                 candidates: if reconcile_interrupted_only {

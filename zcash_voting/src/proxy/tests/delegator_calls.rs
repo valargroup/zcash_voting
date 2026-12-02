@@ -7,20 +7,21 @@
 use zcash_vote_delegate::{DelegateAddress, DelegateStatus, ProxyDelegateEntry};
 
 use super::fixtures::{
-    answered_db_with_bundle_weights, choice, db_with_bundle_weights, FIXTURE_ROSTER, HOTKEY_SECRET,
-    ROUND_ID,
+    answered_db_with_bundle_weights, choice, db_with_bundle_weights, load_allocation,
+    FIXTURE_ROSTER, HOTKEY_SECRET, ROUND_ID,
 };
 use crate::{
     proxy::{
-        batch_layout, commit, load_allocation, preview, preview_allocation,
+        batch_layout, commit, preview, preview_allocation,
         registry::{ProvenRecord, ProvenValue, RegistryProofRequest},
+        status, DelegateBallotList,
     },
     session::Decision,
     storage::VotingDb,
     vote_work::RoundHostContext,
     wire::{
         ProxyAllocationPreview, ProxyAllocationRequest, ProxyDelegateChoice, ProxyDelegationError,
-        ProxyDelegationErrorKind,
+        ProxyDelegationErrorKind, ProxyDelegationStage, ProxyRoundPhase,
     },
 };
 
@@ -280,6 +281,14 @@ fn a_commit_records_the_previewed_plan() {
             .sum()
     };
     assert_eq!((delegated(3), delegated(4)), (75, 38));
+    let view = status(&db, ROUND_ID, None, ProxyRoundPhase::Active)
+        .unwrap()
+        .unwrap();
+    assert_eq!(view.kept_ballots, previewed.kept_ballots);
+    assert!(view
+        .delegations
+        .iter()
+        .all(|view| view.stage == ProxyDelegationStage::Preparing && view.ballot.is_none()));
 }
 
 /// A commit checks every choice against the proven records itself and
@@ -423,5 +432,25 @@ fn a_request_the_wallet_cannot_fund_or_read_is_refused() {
     assert_eq!(
         kind(preview(&db, &misnamed, &early())),
         ProxyDelegationErrorKind::Other
+    );
+}
+
+#[test]
+fn the_status_view_refuses_another_round_s_ballot_list() {
+    let db = answered_db_with_bundle_weights(&[100, 50]);
+    let other_round = DelegateBallotList::from_response(&"02".repeat(32), b"{}").unwrap();
+    assert_eq!(
+        kind(status(
+            &db,
+            ROUND_ID,
+            Some(&other_round),
+            ProxyRoundPhase::Active
+        )),
+        ProxyDelegationErrorKind::Other
+    );
+    assert_eq!(
+        status(&db, ROUND_ID, None, ProxyRoundPhase::Active).unwrap(),
+        None,
+        "no allocation yet"
     );
 }

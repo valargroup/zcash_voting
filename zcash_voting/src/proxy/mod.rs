@@ -7,9 +7,9 @@
 //! commits an allocation.
 //!
 //! A delegator's round runs in this order.
-//! 1. **Allocate.** [`preview_allocation`] packs 1 to [`MAX_PROXY_DELEGATES`]
-//!    percentage choices into the wallet's bundles, and [`commit_allocation`]
-//!    stores that plan once, with every DC's slot. From then on each bundle
+//! 1. **Allocate.** [`preview`] packs 1 to [`MAX_PROXY_DELEGATES`]
+//!    percentage choices into the wallet's bundles, and [`commit`] stores
+//!    that plan once, with every DC's slot. From then on each bundle
 //!    with slots is frozen and held from casts until its batch lands.
 //! 2. **Derive secrets.** Each DC's seed comes from the round hotkey
 //!    (`proxy_round_key`), never from wallet keys.
@@ -21,11 +21,15 @@
 //!    refuses stays pending and is sent again until it lands or voting ends,
 //!    so a committed delegation is final. The bundle casts its remainder once
 //!    the batch lands.
+//! 5. **Deliver shares.** The `SubmitShares` step delivers each landed DC's
+//!    shares. Background tracking then confirms each handed-off share's
+//!    reveal and resends one no helper reveals, as it does a vote share's
+//!    (module `shares`).
 //!
 //! [`registry`] reads the delegate lists and checks each chosen delegate's
 //! proven entry before step 1 commits. The client
-//! API calls [`availability`], [`preview`] and [`commit`] take and return
-//! the [`crate::wire`] types.
+//! API calls [`availability`], [`preview`], [`commit`] and [`status`] take
+//! and return the [`crate::wire`] types.
 //!
 //! Preview and commit read every bundle's delegation setup, which only
 //! delegation work writes. So a wallet first runs
@@ -36,6 +40,7 @@ pub(crate) mod batch;
 mod delegator;
 mod planner;
 pub mod registry;
+pub(crate) mod shares;
 
 /// Most delegates one allocation may name, and so the most DCs one bundle's
 /// batch carries (packing never gives a bundle two DCs to one delegate).
@@ -110,13 +115,14 @@ pub(in crate::proxy) fn blob_array<const N: usize, E>(
 }
 
 pub use delegator::{
-    availability, commit, offered, preview, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS,
-    PROXY_DELEGATION_CHAIN_VERSION, PROXY_DELEGATION_WALLET_VERSION,
+    availability, commit, offered, preview, status, DelegateBallotList, ProxyAvailabilityInputs,
+    CIRCUIT_FINGERPRINTS, PROXY_DELEGATION_CHAIN_VERSION, PROXY_DELEGATION_WALLET_VERSION,
 };
-pub use planner::{
-    batch_layout, commit_allocation, load_allocation, plan_allocation, preview_allocation,
-    AllocationPlan, BundleBallots, CommittedAllocation, PlannedDc, ProxySlot,
+#[cfg(test)]
+pub(crate) use planner::{
+    batch_layout, commit_allocation, plan_allocation, preview_allocation, BundleBallots,
 };
+pub(crate) use planner::{AllocationPlan, CommittedAllocation, ProxySlot};
 pub use zcash_vote_delegate::{DcSeedInputs, DcShareLayout, DelegateAddress, POOL_PROPOSAL_ID};
 
 #[cfg(test)]

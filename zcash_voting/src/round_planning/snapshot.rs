@@ -12,6 +12,7 @@ use crate::phases::{
     DelegationSubmissionStatus, SharePhase, VotePhase,
 };
 use crate::proxy::batch::{proxy_batch_statuses_on, ProxyBatchStatus};
+use crate::proxy::shares::{landed_dc_shares_on, LandedDcShares};
 use crate::session::{load_ballot_intents, Decision};
 use crate::share_policy::ImmediateShareKey;
 use crate::share_tracking::round_immediate_share;
@@ -75,6 +76,9 @@ pub(crate) struct RoundSnapshot {
     /// Bundles the committed proxy allocation places DCs on, with how far
     /// each batch has come.
     pub(crate) proxy_batches: BTreeMap<u32, ProxyBatchStatus>,
+    /// Every DC whose batch landed, with its planned shares, by `(bundle,
+    /// dc_slot)`.
+    pub(crate) proxy_dc_shares: BTreeMap<(u32, u8), LandedDcShares>,
 }
 
 /// Reads the round's durable state on `tx`.
@@ -89,13 +93,16 @@ pub(crate) fn load_round_snapshot(
     let delegations = delegation_submission_statuses_on(tx, wallet_id, round_id)?;
     let rejection_blocked_bundles = rejection_blocked_bundles(tx, wallet_id, round_id)?;
     // A round without committed slots, as every direct-vote round is, has no
-    // delegated weight, so it skips the remaining-weight loader.
+    // delegated weight and no landed DC, so it skips the remaining-weight
+    // loader and the DC share read.
     let proxy_batches = proxy_batch_statuses_on(tx, wallet_id, round_id)?;
     let mut fully_delegated = BTreeMap::new();
+    let mut proxy_dc_shares = BTreeMap::new();
     if !proxy_batches.is_empty() {
         for van in queries::load_van_states(tx, round_id, wallet_id)? {
             fully_delegated.insert(van.bundle_index, van.fully_delegated()?);
         }
+        proxy_dc_shares = landed_dc_shares_on(tx, wallet_id, round_id)?;
     }
     let bundles = queries::bundle_planning_rows(tx, round_id, wallet_id)?
         .into_iter()
@@ -165,6 +172,7 @@ pub(crate) fn load_round_snapshot(
         persisted_immediate_share,
         rejection_blocked_bundles,
         proxy_batches,
+        proxy_dc_shares,
     })
 }
 

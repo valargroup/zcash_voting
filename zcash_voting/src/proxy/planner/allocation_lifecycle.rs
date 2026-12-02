@@ -15,7 +15,7 @@ use zcash_vote_delegate::DcShareLayout;
 
 use super::{
     allocation_store, assign_dc_slots, batch_layout, plan_allocation, AllocationPlan,
-    BundleBallots, CommittedAllocation, ProxySlot,
+    BundleBallots, ProxySlot,
 };
 use crate::{
     proxy::{
@@ -92,8 +92,7 @@ pub fn commit(
         kept_answers,
         hotkey_secret,
         &mut OsRng,
-    )?;
-    Ok(())
+    )
 }
 
 /// Refuses a malformed round id, missing timing or an ended vote.
@@ -172,7 +171,7 @@ pub fn preview_allocation(
 /// [`ProxyDelegationErrorKind::PlanChanged`] unless the plan previews as
 /// `expected`, the preview the delegator confirmed, plans the slots
 /// (`plan_slots`) and writes the allocation and slots. Refusals are as in
-/// `plan_uncommitted`. Returns what [`load_allocation`] reads back.
+/// `plan_uncommitted`.
 ///
 /// The same transaction then records `kept_answers` as ballot intents,
 /// validated as [`VotingDb::set_ballot_intents`] validates them and each
@@ -193,7 +192,7 @@ pub fn commit_allocation<R: RngCore + CryptoRng>(
     kept_answers: &[(u32, Decision, u32)],
     hotkey_secret: &[u8],
     rng: &mut R,
-) -> Result<CommittedAllocation, ProxyDelegationError> {
+) -> Result<(), ProxyDelegationError> {
     validate_ballot_intents(kept_answers)?;
     if let Some((proposal_id, ..)) = kept_answers
         .iter()
@@ -218,22 +217,7 @@ pub fn commit_allocation<R: RngCore + CryptoRng>(
         }
         require_kept_share_answered(tx, round_id, &wallet_id, &plan, roster)?;
         let slots = plan_slots(tx, round_id, &wallet_id, &plan, hotkey_secret, rng)?;
-        allocation_store::insert_allocation(tx, round_id, &wallet_id, choices, &slots)?;
-        Ok(CommittedAllocation {
-            choices: choices.to_vec(),
-            slots: slots.into_iter().map(|(slot, _)| slot).collect(),
-        })
-    })
-}
-
-/// The current wallet's committed allocation for `round_id`, if any.
-pub fn load_allocation(
-    db: &VotingDb,
-    round_id: &str,
-) -> Result<Option<CommittedAllocation>, ProxyDelegationError> {
-    let wallet_id = db.wallet_id();
-    db.read_transaction("load proxy allocation", |tx| {
-        allocation_store::load_allocation(tx, round_id, &wallet_id)
+        allocation_store::insert_allocation(tx, round_id, &wallet_id, choices, &slots)
     })
 }
 

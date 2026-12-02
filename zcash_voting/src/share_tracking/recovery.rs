@@ -63,6 +63,9 @@ pub(super) struct ResubmitRequest<'a> {
     pub(super) ambiguous_urls: &'a [String],
     /// Helpers left in flight by an interrupted process.
     pub(super) interrupted_attempt_urls: &'a [String],
+    /// The share's configured planned helpers
+    /// ([`StoredShare::planned_helpers`](super::StoredShare::planned_helpers)).
+    pub(super) planned_urls: &'a [String],
     pub(super) target_count: usize,
     pub(super) schedule: ResubmissionSchedule,
     pub(super) candidates: ResubmissionCandidates,
@@ -95,11 +98,14 @@ impl ResubmissionSchedule {
 
 /// Walks the randomized resubmission order until one helper accepts.
 ///
-/// Untried helpers come first. An interrupted attempt follows them even during
+/// Untried helpers come first, the share's planned helpers among them before
+/// the rest. An interrupted attempt follows them even during
 /// early recovery so a crash marker cannot strand a share when vote-end timing
-/// is unavailable. Completed ambiguous attempts and accepted fallbacks remain
-/// overdue-only. Helper-side duplicate detection makes every replay converge
-/// instead of double-counting.
+/// is unavailable. Completed ambiguous attempts remain overdue-only unless
+/// the share retries them early
+/// ([`TrackedShare::retries_unknown_outcomes_early`]), and accepted
+/// fallbacks remain overdue-only. Helper-side duplicate detection makes
+/// every replay converge instead of double-counting.
 ///
 /// Randomization is preserved within the untried and previously attempted
 /// groups; interrupted and ambiguous retry groups are deterministic last
@@ -166,7 +172,17 @@ pub(super) async fn resubmit_to_next_helper<S: TrackedShare>(
         .count();
     let (untried, previously_attempted) = randomized.split_at(untried_count);
     let ordering_time = params.now_seconds.saturating_add(elapsed_seconds());
-    let mut order = client.health().candidate_servers(untried, ordering_time);
+    let mut order = if request.planned_urls.is_empty() {
+        client.health().candidate_servers(untried, ordering_time)
+    } else {
+        let (planned, unplanned): (Vec<String>, Vec<String>) = untried
+            .iter()
+            .cloned()
+            .partition(|url| request.planned_urls.contains(url));
+        let mut order = client.health().candidate_servers(&planned, ordering_time);
+        order.extend(client.health().candidate_servers(&unplanned, ordering_time));
+        order
+    };
     let interrupted_retry_urls = request
         .interrupted_attempt_urls
         .iter()
@@ -179,8 +195,9 @@ pub(super) async fn resubmit_to_next_helper<S: TrackedShare>(
             .health()
             .candidate_servers(&interrupted_retry_urls, ordering_time),
     );
-    if request.schedule.reset_submit_at()
-        && request.candidates == ResubmissionCandidates::FullRecoveryOrder
+    let full_order = request.candidates == ResubmissionCandidates::FullRecoveryOrder;
+    if full_order
+        && (request.schedule.reset_submit_at() || tracked.retries_unknown_outcomes_early())
     {
         let ambiguous_retry_urls: Vec<String> = request
             .ambiguous_urls
@@ -194,6 +211,8 @@ pub(super) async fn resubmit_to_next_helper<S: TrackedShare>(
                 .health()
                 .candidate_servers(&ambiguous_retry_urls, ordering_time),
         );
+    }
+    if full_order && request.schedule.reset_submit_at() {
         order.extend(
             client
                 .health()

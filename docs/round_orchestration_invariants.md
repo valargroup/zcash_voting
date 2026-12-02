@@ -121,7 +121,7 @@ canonical obligations are:
 | `Retire` | vote unit | unit id and every member; an undispatched unit a member of which left the roster |
 | `Cast` | bundle | every draft `(proposal_id, choice)` the bundle must cast, the units to retire first, the delegation prerequisite if any |
 | `ReconcileChain` | vote unit | unit id, ordered member proposals, phase, tx hash, the delegation prerequisite if any |
-| `Deliver` | confirmed vote | bundle, commitment (`CommitmentRef`), tree position, the share indexes owed, whether a durable helper plan already exists |
+| `Deliver` | confirmed vote, or landed DC | bundle, commitment (`CommitmentRef`), tree position, the share indexes owed, whether a durable helper plan already exists |
 | `Confirm` | share | share key with its commitment; whether a helper accepted it; whether an attempt's outcome is unknown or still in flight |
 | `Blocked` | bundle cast | the reason the host must resolve: an open ballot, or unrostered intents to clear |
 
@@ -335,6 +335,14 @@ them.
   `ProxyDelegate` bundle's delegation is `Prepared` or `PcztBuilt` (a
   `Proved` one reuses its saved proof)
   (`a_proxy_only_round_plans_its_batch_without_a_ballot`).
+  `has_proxy_work` also holds until every landed DC is handed off, whether
+  a DC `SubmitShares` step or background tracking places its shares, and
+  no reveal holds it, so a host completing from the plan never finishes a
+  round whose delegated weight no helper holds. A DC share's
+  `ConfirmShare` leaves `pending_recovery` false, since background tracking
+  alone finishes it
+  (`a_dc_not_handed_off_keeps_the_round_s_proxy_work_open`,
+  `a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking`).
 - **The two-way hold.** A pending batch spends its bundle's VAN at full
   authority, so it holds the bundle from every fresh cast and from dispatching
   an undispatched unit: neither `Cast`, `Delegate` nor `ReconcileChain` of a
@@ -390,6 +398,16 @@ them.
 - **A refused batch.** A pause or any other refusal leaves the batch
   `Refused` and the step `Pending`, so the next step sends it again until it
   lands or voting ends (`a_refused_batch_stays_pending_and_is_sent_again`).
+- **Status view.** `proxy::status` reads the batch progress round planning
+  reads, plus each landed DC's delivery, in one read transaction, and plans
+  nothing; `proxy::delegator::status` maps them to contracts-v1 §15.1's
+  stages. A refused batch shows as submitting, and the status flags it. Once
+  the round closes a batch that never landed is not counted. The status's
+  `outcome` reads the job's state from it: complete, not counted, expired,
+  refused, then the least advanced step
+  (`a_refused_batch_stays_pending_and_is_sent_again`,
+  `a_delegation_is_as_far_as_its_least_advanced_dc`,
+  `the_job_outcome_takes_the_first_that_applies`).
 - **The persisted batch layout.** The share layout is chosen once, from the
   last-moment window, when the allocation is committed: single share if and
   only if `RoundHostContext::is_last_moment()`, the call casts use, and the
@@ -500,8 +518,9 @@ exactly as before
   spends the dead VAN even if a batch was dispatched after the cast was
   planned (`a_fully_delegated_van_proves_no_vote`).
 - End to end, a landed batch that took the bundle's whole weight leaves a run
-  that stops with `NoWorkLeft`, before and after
-  the ballot is recorded, with no vote POST and no share sent; a kept
+  that delivers the DC's shares and stops with `BackgroundShareWorkOnly`,
+  leaving their reveals to background tracking, before and after
+  the ballot is recorded, with no vote POST and no vote share sent; a kept
   remainder plans its cast from the answers recorded before the commit once
   the batch lands, and the planner still owes the ballot for kept weight
   without answers
@@ -540,6 +559,31 @@ exactly as before
   being polled or recovered
   (`a_committed_vote_never_dispatched_prepares_its_plan_before_the_chain`,
   `a_dispatched_vote_is_reconciled_before_its_ballot_is_terminal`).
+- **DC shares.** Only a `Landed` batch's DCs owe shares, whatever the ballot
+  says; a DC of a batch that is planned, proved or on the wire owes none
+  (`dc_shares_are_owed_only_once_their_batch_landed`). A landed DC owes
+  `Deliver`, with `CommitmentRef::Proxy { dc_slot }` and its own tree
+  position, for every share its layout delivers until it is planned, and
+  then, as a cast vote's shares do, for every share no helper has reached
+  (`a_landed_dc_owes_every_share_its_layout_delivers`,
+  `only_shares_no_helper_reached_are_owed`). Every other unconfirmed share
+  owes `Confirm`, accepted or with an unknown outcome as its helper lists
+  say, so background tracking owns it from the batch's landing on
+  (`a_handed_off_dc_s_unconfirmed_shares_are_left_to_background_tracking`).
+  The step is refused with `VoteEnded` once the host clock reaches the
+  authenticated vote end, as `Cast` is
+  (`a_dc_delivery_step_at_the_vote_end_is_refused`). The executor delivers
+  the DC's unreached shares for any of its `SubmitShares` steps, with the
+  shares derived from the bound hotkey, and reads the pass as a vote's
+  delivery: it advances once each share it posted has a definite
+  acceptance, is `Pending` while one only may have reached a helper (a lost
+  answer or a 5xx such as `leaf_not_found`), and otherwise fails
+  `HelperDeliveryIncomplete`; a helper's refusal only sends the share to the
+  other helpers (`a_refusing_helper_is_replaced_and_the_share_handed_off`,
+  `a_share_no_helper_took_is_owed_again`,
+  `a_dc_not_yet_in_the_helpers_trees_is_re_posted_by_tracking`).
+  `docs/helper_submission_invariants.md` ("Delegation commitment shares") owns
+  the planner, payload and hand-off rules.
 
 ### Projection
 
@@ -565,7 +609,13 @@ source of truth:
   when its first attempt carries the registration; it is a prerequisite of
   the bundle's vote and share steps. A DC's share steps belong to no
   proposal: they rank ahead of every proposal's within their tier, by bundle
-  and then slot and share, and are not `recovered_vote_work`;
+  and then slot and share, and are not `recovered_vote_work`. Its
+  `SubmitShares` makes the primary action `Delegate` and keeps
+  `blocking_recovery` true; its `ConfirmShare`, planned for a share a helper
+  accepted or may hold, is background work like an accepted vote share's,
+  which the round driver hands to background tracking
+  (`dc_share_steps_rank_ahead_of_every_proposal_s_shares_slot_by_slot`,
+  `a_handed_off_dc_share_is_left_to_background_tracking`);
 - `blocking_prerequisite` answers from the obligation's prerequisite;
 - the derived flags (`has_unconfirmed_shares`, `blocking_share_work`,
   `has_recoverable_vote_or_share_work`, `immediate_share_key`,
@@ -1112,6 +1162,10 @@ Conformance is demonstrated by behavior. Tests cover:
 - `AdvanceProxyBatch` is planned once every batch is proved and for every
   batch on the wire; the hold lifts only on landing
   (`round_planning/tests/proxy_submission.rs`);
+- a landed DC owes delivery of every share not handed off until the vote
+  ends, and each handed-off share's reveal as background work; nothing is
+  owed before landing, and no DC share is the immediate share
+  (`round_planning/tests/proxy_shares.rs`);
 - a fully delegated bundle plans no cast and dispatches no undispatched unit
   whatever the intents say, a round of nothing else owes no ballot and
   reports `nothing_left_to_vote`, a mixed round casts only from the bundles
@@ -1129,7 +1183,8 @@ Conformance is demonstrated by behavior. Tests cover:
   `the_snapshot_reads_each_batch_s_submission_state`), and whether each
   bundle is fully delegated through the remaining-weight loader
   (`delegating_everything_never_asks_for_a_ballot_or_casts`). A round with
-  no committed slot has no delegated weight and skips that loader.
+  no committed slot has no delegated weight and no landed DC, so it skips
+  that loader and the DC share read.
 
 ### Projection and plans
 

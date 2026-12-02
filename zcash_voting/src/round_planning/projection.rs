@@ -5,13 +5,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::phases::{DelegationPhase, VotePhase};
+use crate::proxy::shares::DcDeliveryProgress;
 use crate::session::{
     CompletedVoteChoice, CompletedVoteDisplay, Decision, DelegationRecoveryWork,
     DelegationRecoveryWorkKind, DelegationStatus, NextStep, ProxyBatchPlanStatus, RoundPlan,
     RoundPlanAction, VoteRecoveryWork, VoteRecoveryWorkKind,
 };
 use crate::share_policy::{
-    immediate_share_bundle, round_immediate_share_key, VOTE_COMMITMENT_SHARE_COUNT,
+    immediate_share_bundle, round_immediate_share_key, ImmediateShareKey,
+    VOTE_COMMITMENT_SHARE_COUNT,
 };
 use crate::share_tracking::{CommitmentRef, ShareKey};
 use crate::types::VotingError;
@@ -186,8 +188,19 @@ pub(crate) fn project(
         )
     });
     // `SubmittedWithoutHash` and `SubmissionRejected` are terminal: they block
-    // the foreground above but are not pending recovery work.
-    let pending_recovery = submission_managed || !steps.is_empty();
+    // the foreground above but are not pending recovery work. A DC share's
+    // reveal is background tracking's alone, so a delegated round whose own
+    // ballot is done is not left in progress until delayed reveals confirm.
+    let pending_recovery = submission_managed
+        || steps.iter().any(|step| {
+            !matches!(
+                step,
+                NextStep::ConfirmShare {
+                    commitment: CommitmentRef::Proxy { .. },
+                    ..
+                }
+            )
+        });
     let needs_draft_setup =
         !blocking_recovery && !all_decided && !obligations.open_proposals.is_empty();
     // Bundle setup is the only thing that can unblock the round, and it is
@@ -305,12 +318,18 @@ pub(crate) fn project(
             ))
         });
 
-    let has_unconfirmed_shares = snapshot.shares.iter().any(|share| !share.confirmed);
+    // A landed DC without a plan counts too: a tracking pass holding the
+    // hotkey plans it, so the host must start one.
+    let has_unconfirmed_shares = snapshot.shares.iter().any(|share| !share.confirmed)
+        || snapshot
+            .proxy_dc_shares
+            .values()
+            .any(|dc| dc.shares.is_none() || dc.tracked_shares().next().is_some());
 
     // Once a persisted plan carries the designation it is what will be
     // executed, whatever the current roster derives; report that marker, and
     // derive from the current choices only while no plan exists.
-    let immediate_share_key = snapshot.persisted_immediate_share.or_else(|| {
+    let mut immediate_share_key = snapshot.persisted_immediate_share.or_else(|| {
         let bundle_index = immediate_share_bundle(bundles.iter().map(|&bundle_index| {
             (
                 bundle_index,
@@ -319,7 +338,7 @@ pub(crate) fn project(
         }));
         round_immediate_share_key(bundle_index, &obligations.choice_proposals)
     });
-    let immediate_share_confirmed = immediate_share_key.as_ref().is_some_and(|key| {
+    let mut immediate_share_confirmed = immediate_share_key.as_ref().is_some_and(|key| {
         snapshot.shares.iter().any(|share| {
             share.bundle_index == key.bundle_index
                 && share.proposal_id == key.proposal_id
@@ -327,6 +346,41 @@ pub(crate) fn project(
                 && share.confirmed
         })
     });
+    // The DC shares sent at once still awaiting their reveals. A round the
+    // delegates took whole has no vote share, so its completion waits on
+    // them instead: the plan names the pool of the first one as the round's
+    // immediate share.
+    let at_once_dc_shares: Vec<(ShareKey, bool)> = snapshot
+        .proxy_dc_shares
+        .values()
+        .filter_map(|dc| {
+            let share = dc.immediate_share()?;
+            Some((
+                ShareKey::proxy(dc.bundle_index, dc.dc_slot, share.share_index),
+                share.confirmed,
+            ))
+        })
+        .collect();
+    let immediate_dc_shares: Vec<ShareKey> = at_once_dc_shares
+        .iter()
+        .filter(|(_, confirmed)| !confirmed)
+        .map(|(key, _)| *key)
+        .collect();
+    let first_at_once = immediate_dc_shares
+        .first()
+        .or(at_once_dc_shares.first().map(|(key, _)| key));
+    if let (None, true, Some(first)) = (
+        immediate_share_key,
+        obligations.nothing_left_to_vote,
+        first_at_once,
+    ) {
+        immediate_share_key = Some(ImmediateShareKey {
+            bundle_index: first.bundle_index,
+            proposal_id: crate::proxy::POOL_PROPOSAL_ID,
+            share_index: first.share_index,
+        });
+        immediate_share_confirmed = immediate_dc_shares.is_empty();
+    }
 
     Ok(RoundPlan {
         round_id: round_id.to_string(),
@@ -336,6 +390,7 @@ pub(crate) fn project(
         unrostered_intents: obligations.unrostered_intents.clone(),
         immediate_share_key,
         immediate_share_confirmed,
+        immediate_dc_shares,
         all_decided,
         delegation_statuses,
         blocking_recovery,
@@ -371,7 +426,15 @@ pub(crate) fn project(
             .copied()
             .collect(),
         nothing_left_to_vote: obligations.nothing_left_to_vote,
-        has_proxy_work: has_unlanded_proxy_batch,
+        // A DC counts until it is handed off, whichever of its delivery
+        // step and background tracking places it, so a host never completes
+        // a round whose delegated weight no helper holds. Reveals don't
+        // hold it.
+        has_proxy_work: has_unlanded_proxy_batch
+            || snapshot
+                .proxy_dc_shares
+                .values()
+                .any(|dc| dc.progress() != DcDeliveryProgress::Complete),
         has_unlanded_proxy_batch,
         proxy_needs_registration_proof,
     })
@@ -678,6 +741,10 @@ fn select_primary_action(
                 | NextStep::AdvanceImportedDelegation { .. }
                 | NextStep::ProxyDelegate { .. }
                 | NextStep::AdvanceProxyBatch { .. }
+                | NextStep::SubmitShares {
+                    commitment: CommitmentRef::Proxy { .. },
+                    ..
+                }
         )
     }) {
         return RoundPlanAction::Delegate;

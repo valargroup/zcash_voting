@@ -326,7 +326,7 @@ impl<T: ChainTransport> RoundExecutor<T> {
             }
             Obligation::Confirm {
                 bundle_index,
-                commitment: CommitmentRef::Vote { proposal_id },
+                commitment,
                 share_index,
                 accepted,
                 outcome_unknown,
@@ -339,13 +339,12 @@ impl<T: ChainTransport> RoundExecutor<T> {
                 // (an ambiguous attempt, or one still in flight) is polled:
                 // redelivery excludes those helpers, so only tracking can
                 // classify them and make progress. Delivery also waits while
-                // the vote's own chain work is pending.
-                let chain_pending =
-                    classified
-                        .obligations
-                        .obligations
-                        .iter()
-                        .any(|candidate| match candidate {
+                // the vote's own chain work is pending. A DC share no helper
+                // has reached is owed `SubmitShares` instead, so one planned
+                // here is always polled.
+                if let CommitmentRef::Vote { proposal_id } = commitment {
+                    let chain_pending = classified.obligations.obligations.iter().any(
+                        |candidate| match candidate {
                             &Obligation::ReconcileChain {
                                 bundle_index: pending_bundle,
                                 ref ordered_proposal_ids,
@@ -355,35 +354,34 @@ impl<T: ChainTransport> RoundExecutor<T> {
                                     && ordered_proposal_ids.contains(&proposal_id)
                             }
                             _ => false,
-                        });
-                let never_reached = !accepted && !outcome_unknown;
-                if never_reached && !chain_pending {
-                    return self
-                        .run_deliver(&scope, bundle_index, proposal_id, progress)
-                        .await;
+                        },
+                    );
+                    let never_reached = !accepted && !outcome_unknown;
+                    if never_reached && !chain_pending {
+                        return self
+                            .run_deliver(&scope, bundle_index, proposal_id, progress)
+                            .await;
+                    }
                 }
                 self.run_confirm_share(
                     &scope,
-                    ShareKey::vote(bundle_index, proposal_id, share_index),
+                    ShareKey {
+                        bundle_index,
+                        commitment,
+                        share_index,
+                    },
                     progress,
                 )
                 .await
             }
-            // This build plans no DC share work.
             Obligation::Deliver {
-                commitment: CommitmentRef::Proxy { .. },
+                bundle_index,
+                commitment: CommitmentRef::Proxy { dc_slot },
                 ..
+            } => {
+                self.run_deliver_dc_shares(&scope, bundle_index, dc_slot)
+                    .await
             }
-            | Obligation::Confirm {
-                commitment: CommitmentRef::Proxy { .. },
-                ..
-            } => Err(self.step_failure(
-                RoundStepFailureKind::InvariantViolation,
-                Some(&scope.step),
-                None,
-                &ledger,
-                "this build plans no delegation commitment share work",
-            )),
             // Never projected as a step, so never resolved from one.
             Obligation::Retire { .. } | Obligation::Blocked { .. } => {
                 Ok(self.no_work(Some(scope.step), classified.plan))

@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::chain_submission::ChainSubmissionDiagnostic;
 use crate::phases::DelegationPhase;
 use crate::share_policy::ImmediateShareKey;
-use crate::share_tracking::CommitmentRef;
+use crate::share_tracking::{CommitmentRef, ShareKey};
 use crate::storage::{queries, VotingDb};
 use crate::types::{
     validate_proposal_id, validate_vote_decision, validate_vote_options, VotingError,
@@ -538,6 +538,9 @@ pub enum NextStep {
     /// fleet, contacts only current helpers, validates the whole batch before
     /// network I/O, journals every attempt and outcome, and resumes only the
     /// remaining definite-delivery deficits.
+    ///
+    /// For a delegation commitment (`CommitmentRef::Proxy`) the SDK alone
+    /// plans and delivers the shares once the DC's batch landed.
     SubmitShares {
         bundle_index: u32,
         /// The commitment whose share is owed.
@@ -547,6 +550,9 @@ pub enum NextStep {
     },
     /// Confirm one submitted helper share, or deliver it again from its
     /// durable plan when no helper has reached it.
+    ///
+    /// A delegation commitment's share is listed once a helper accepted it
+    /// or may hold it, and is background work like such a vote share.
     ConfirmShare {
         bundle_index: u32,
         /// The commitment the share belongs to.
@@ -748,7 +754,9 @@ pub struct CompletedVoteDisplay {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoundPlan {
     pub round_id: String,
-    /// True iff any recovery step remains (`!next_steps.is_empty()`).
+    /// True iff a submission is lifecycle-managed or any recovery step
+    /// remains other than a DC share's `ConfirmShare`, which background
+    /// tracking owns as it owns a tracked vote share's reveal.
     pub pending_recovery: bool,
     /// Ordered remaining recovery work.
     pub next_steps: Vec<NextStep>,
@@ -770,10 +778,18 @@ pub struct RoundPlan {
     ///
     /// Reports the round's durable designation whenever one exists, since
     /// that is what delivery executes; only while none exists is it derived
-    /// from the current ballot choices.
+    /// from the current ballot choices. A round the delegates took whole
+    /// (`nothing_left_to_vote`) has no vote share, so it names the pool
+    /// (proposal 0) of its first DC share sent at once, if any, still
+    /// awaiting its reveal; `immediate_dc_shares` holds their exact keys.
     pub immediate_share_key: Option<ImmediateShareKey>,
-    /// True when the designated immediate share has durable helper-quorum confirmation.
+    /// True when the designated immediate share has durable helper-quorum
+    /// confirmation; in a round the delegates took whole, when every DC share
+    /// sent at once has.
     pub immediate_share_confirmed: bool,
+    /// The landed DCs' shares sent at once (share 0 planned with
+    /// `submit_at = 0`) whose reveal is not confirmed yet.
+    pub immediate_dc_shares: Vec<ShareKey>,
     /// Informational: every proposal is either a confirmed Choice or Skipped.
     pub all_decided: bool,
     /// Durable delegation status for every eligible bundle in the round.
@@ -790,6 +806,8 @@ pub struct RoundPlan {
     pub blocking_share_work: bool,
     /// True when any helper-share row is still unconfirmed, whether or not a
     /// helper has accepted it or may hold it after an outcome-unknown attempt.
+    /// A landed DC counts from its landing, before its shares are planned,
+    /// since background tracking plans and owns them.
     ///
     /// Hosts schedule background share tracking from this rather than holding
     /// share rows themselves; `blocking_share_work` is the stricter subset
@@ -867,8 +885,11 @@ pub struct RoundPlan {
     /// `fully_delegated_bundles`. Then `open_proposals` and
     /// `unrostered_intents` are empty and ballot intents are kept but ignored.
     pub nothing_left_to_vote: bool,
-    /// True while the plan owes proxy delegation work: a `ProxyDelegate` or
-    /// `AdvanceProxyBatch` step.
+    /// True until every proxy delegation is handed off: while a
+    /// `ProxyDelegate` or `AdvanceProxyBatch` step is owed, or a landed DC
+    /// has an unconfirmed share no helper definitely accepted, whether a DC
+    /// `SubmitShares` step or background tracking places it. Reveals don't
+    /// hold it, so a host completes a round only once it is false.
     pub has_proxy_work: bool,
     /// True while a proxy batch the plan proves or submits has not landed,
     /// refused or not. Its bundle casts nothing until it lands, and sending

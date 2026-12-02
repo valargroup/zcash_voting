@@ -749,25 +749,48 @@ pub fn get_unconfirmed_delegations(
     )
 }
 
-/// Load each round with at least one unconfirmed helper share once.
+/// Load each round with at least one unconfirmed helper share background
+/// tracking owns once: a vote share, or a share of a landed DC
+/// (`proxy::shares::tracked_dc_shares`), which a landed DC without a plan
+/// yet stands for until a pass plans it.
 pub fn pending_share_rounds(
     conn: &Connection,
     wallet_id: &str,
 ) -> Result<Vec<(String, Option<String>)>, VotingError> {
     let mut stmt = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT rounds.round_id, rounds.session_json
              FROM rounds
              WHERE rounds.wallet_id = :wallet_id
-               AND EXISTS (
+               AND (EXISTS (
                    SELECT 1
                    FROM share_delegations
                    WHERE share_delegations.round_id = rounds.round_id
                      AND share_delegations.wallet_id = rounds.wallet_id
                      AND share_delegations.confirmed = 0
-               )
+               ) OR EXISTS (
+                   SELECT 1
+                   FROM proxy_dc_shares share
+                   WHERE share.round_id = rounds.round_id
+                     AND share.wallet_id = rounds.wallet_id
+                     AND share.confirmed = 0
+               ) OR EXISTS (
+                   SELECT 1
+                   FROM {}
+                   WHERE dc.round_id = rounds.round_id
+                     AND dc.wallet_id = rounds.wallet_id
+                     AND NOT EXISTS (
+                         SELECT 1
+                         FROM proxy_dc_shares share
+                         WHERE share.round_id = dc.round_id
+                           AND share.wallet_id = dc.wallet_id
+                           AND share.bundle_index = dc.bundle_index
+                           AND share.dc_slot = dc.dc_slot
+                     )
+               ))
              ORDER BY rounds.created_at DESC, rounds.round_id",
-        )
+            crate::proxy::shares::landed_dcs_from()
+        ))
         .map_err(|e| VotingError::Internal {
             message: format!("failed to prepare pending share round query: {e}"),
         })?;

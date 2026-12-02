@@ -28,9 +28,9 @@ impl<T: ChainTransport> RoundExecutor<T> {
     /// A batch with nothing on the wire is signed first (see
     /// `sign_attempt`). An attempt answered expired is re-signed up to
     /// [`MAX_RESIGNS_PER_STEP`] times. Landing and a split-off registration
-    /// landing (the batch is proved again) advance. Any other refusal leaves
-    /// the batch pending, and a later step sends it again until it lands or
-    /// voting ends.
+    /// landing (the batch is proved again) advance, and a landing plans the
+    /// round's landed DCs' shares. Any other refusal leaves the batch pending, and a
+    /// later step sends it again until it lands or voting ends.
     #[allow(
         clippy::result_large_err,
         reason = "a step fails with the executor's RoundStepFailure, as every step does"
@@ -104,6 +104,9 @@ impl<T: ChainTransport> RoundExecutor<T> {
             }
         };
 
+        if matches!(outcome, ChainAdvanceOutcome::Confirmed(_)) {
+            self.plan_landed_dc_shares(scope).await;
+        }
         self.chain_step_outcome(scope, outcome, ledger, progress)
     }
 

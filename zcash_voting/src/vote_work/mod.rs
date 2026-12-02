@@ -10,6 +10,7 @@ mod cast_vote;
 mod delegate_and_vote_batch;
 mod delegation_steps;
 mod proxy_delegate;
+mod proxy_shares;
 pub(crate) mod round_lock;
 mod share_confirmation;
 mod step_control;

@@ -102,6 +102,113 @@ pub struct ProxyAllocationPreview {
     pub single_share: bool,
 }
 
+/// Where one delegation stands. The DC share rules behind these stages are
+/// in `docs/helper_submission_invariants.md`, "Delegation commitment shares".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProxyDelegationStage {
+    /// Committed, and its batch is not submitted yet.
+    Preparing,
+    /// Its batch is submitted and has not landed.
+    Submitting,
+    /// Its batch landed, and some share is not handed off yet.
+    Included,
+    /// Every share is handed off to the helpers. It stays here after the vote
+    /// end, whether or not an immediate share 0's reveal was confirmed.
+    HandedOff,
+    /// The delegation will not count: voting ended before it was handed off.
+    NotCounted,
+}
+
+/// Where the round stands on chain, from the status the host last read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProxyRoundPhase {
+    /// `PENDING` or `ACTIVE`: ballots and shares may still land.
+    Active,
+    /// `TALLYING` or `FINALIZED`. Each pool was counted or dropped.
+    Closed,
+}
+
+/// Which view of a chosen delegate's published ballot applies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DelegateBallotKind {
+    /// The round is active and no ballot landed.
+    NoBallotYet,
+    /// The round is active and the ballot landed.
+    Submitted,
+    /// The tally transition counted the delegate's pool into this ballot.
+    Counted,
+    /// No ballot landed before the tally, so the pool was not counted.
+    NotCounted,
+}
+
+/// A chosen delegate's ballot as published for the round.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DelegateBallotView {
+    /// Which view applies.
+    pub kind: DelegateBallotKind,
+    /// `Submitted` and `Counted`: one option per proposal, in proposal
+    /// order. Empty for the other kinds.
+    pub options: Vec<u32>,
+}
+
+/// One chosen delegate's delegation.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ProxyDelegationView {
+    /// The delegate's registry index.
+    pub delegate_index: u32,
+    /// The delegate's X handle, without `@`.
+    pub handle: String,
+    /// The ballots in its DCs.
+    pub ballots: u64,
+    /// Where the delegation stands.
+    pub stage: ProxyDelegationStage,
+    /// The delegate's ballot as published, or `None` when the status was
+    /// read without the round's ballot list.
+    pub ballot: Option<DelegateBallotView>,
+}
+
+/// The round's committed allocation, from one snapshot.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ProxyAllocationStatus {
+    /// One view per chosen delegate, in request order.
+    pub delegations: Vec<ProxyDelegationView>,
+    /// The ballots the wallet votes itself.
+    pub kept_ballots: u64,
+    /// The chain refused a sent batch's last attempt. The job keeps sending
+    /// it until it lands or voting ends.
+    pub refused_by_chain: bool,
+    /// Every landed DC's share sent at once (share 0 planned with
+    /// `submit_at = 0`) has its reveal confirmed; true when none was sent at
+    /// once.
+    pub immediate_reveals_confirmed: bool,
+}
+
+/// What a committed allocation's status means for its delegation job, the
+/// first that applies in this order (see `ProxyAllocationStatus::outcome`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProxyAllocationOutcome {
+    /// Every delegation is handed off and every share sent at once is
+    /// revealed.
+    Complete,
+    /// The round closed with a delegation not handed off.
+    NotCounted,
+    /// The vote end passed first.
+    Expired,
+    /// The chain refused a sent batch; the job sends it again until it lands
+    /// or voting ends.
+    Refused,
+    /// The least advanced delegation is still being proved.
+    Preparing,
+    /// The least advanced delegation's batch is on the wire.
+    Submitting,
+    /// Every batch landed and shares are being handed off or revealed.
+    HandingOff,
+}
+
 /// The failures the delegator's screens tell apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

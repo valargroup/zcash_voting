@@ -85,9 +85,10 @@ pub use crate::vote::VanWitness;
 mod proxy_delegator;
 mod proxy_registry;
 pub use proxy_delegator::{
-    GovNullifierProof, ProxyAllocationPreview, ProxyAllocationRequest, ProxyAvailability,
+    DelegateBallotKind, DelegateBallotView, GovNullifierProof, ProxyAllocationOutcome,
+    ProxyAllocationPreview, ProxyAllocationRequest, ProxyAllocationStatus, ProxyAvailability,
     ProxyAvailabilityKind, ProxyDelegateChoice, ProxyDelegationError, ProxyDelegationErrorKind,
-    ProxyPreviewDelegation,
+    ProxyDelegationStage, ProxyDelegationView, ProxyPreviewDelegation, ProxyRoundPhase,
 };
 pub use proxy_registry::{
     ConfirmedDelegate, DelegateCheck, DelegateEntryStatus, DelegateLookup, DelegateLookupKind,
@@ -507,7 +508,9 @@ pub struct RoundPlanView {
     /// Every bundle is fully delegated, so no ballot is owed.
     #[serde(default)]
     pub nothing_left_to_vote: bool,
-    /// The plan owes proxy delegation work.
+    /// Some proxy delegation is not handed off yet: a batch is still proved
+    /// or submitted, or a landed DC has a share no helper definitely
+    /// accepted yet.
     #[serde(default)]
     pub has_proxy_work: bool,
     /// A proxy batch the plan proves or submits has not landed.
@@ -525,8 +528,9 @@ pub struct RoundPlanView {
     pub pending_recovery: bool,
     pub blocking_recovery: bool,
     pub blocking_share_work: bool,
-    /// True when any helper-share row is still unconfirmed. Schedule
-    /// background share tracking from this instead of holding share rows.
+    /// True when any helper-share row is still unconfirmed, or a landed DC
+    /// has no rows yet. Schedule background share tracking from this
+    /// instead of holding share rows.
     pub has_unconfirmed_shares: bool,
     pub hotkey_bound: bool,
     pub completed_vote_artifact: bool,
@@ -583,6 +587,9 @@ pub struct RoundPlanView {
     /// The round's single immediate helper-share submission, if designated.
     pub immediate_share_key: Option<ImmediateShareKey>,
     pub immediate_share_confirmed: bool,
+    /// The landed DCs' shares sent at once whose reveal is not confirmed.
+    #[serde(default)]
+    pub immediate_dc_shares: Vec<ShareKeyView>,
     pub all_decided: bool,
 }
 
@@ -829,6 +836,8 @@ pub struct ShareTrackingPassReportView {
     pub unconfirmed_at_entry: Option<u32>,
     #[serde(default)]
     pub confirmed: Vec<ShareKeyView>,
+    /// A host reloads its plan on a DC share here, as on `confirmed` (see
+    /// `ShareTrackingReport::resubmitted`).
     #[serde(default)]
     pub resubmitted: Vec<ResubmittedShareView>,
     #[serde(default)]

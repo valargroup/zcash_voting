@@ -303,14 +303,25 @@ impl VoteShareWire {
     fn validate(&self) -> Result<(), VotingError> {
         validate_vote_round_id_hex(&self.vote_round_id)?;
         validate_canonical_field_b64_32(&self.shares_hash, "shares_hash")?;
-        validate_proposal_id(self.proposal_id)?;
-        if self.vote_decision >= MAX_VOTE_OPTIONS {
-            return Err(VotingError::InvalidInput {
-                message: format!(
-                    "vote_decision must be in [0, {MAX_VOTE_OPTIONS}), got {}",
-                    self.vote_decision
-                ),
-            });
+        if self.proposal_id == crate::proxy::POOL_PROPOSAL_ID {
+            // A delegation commitment's share names its delegate, at least 1,
+            // with no option bound, as the helper checks it (contract §11.8).
+            if self.vote_decision == 0 {
+                return Err(VotingError::InvalidInput {
+                    message: "a pool share's vote_decision names a delegate, at least 1"
+                        .to_string(),
+                });
+            }
+        } else {
+            validate_proposal_id(self.proposal_id)?;
+            if self.vote_decision >= MAX_VOTE_OPTIONS {
+                return Err(VotingError::InvalidInput {
+                    message: format!(
+                        "vote_decision must be in [0, {MAX_VOTE_OPTIONS}), got {}",
+                        self.vote_decision
+                    ),
+                });
+            }
         }
         validate_encrypted_shares(std::slice::from_ref(&self.encrypted_share))?;
         validate_share_index(self.share_index)?;
@@ -941,6 +952,11 @@ impl TryFrom<session::RoundPlan> for RoundPlanView {
             unrostered_intents: plan.unrostered_intents,
             immediate_share_key: plan.immediate_share_key,
             immediate_share_confirmed: plan.immediate_share_confirmed,
+            immediate_dc_shares: plan
+                .immediate_dc_shares
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             all_decided: plan.all_decided,
         })
     }
@@ -2994,6 +3010,7 @@ mod tests {
                 share_index: 0,
             }),
             immediate_share_confirmed: false,
+            immediate_dc_shares: vec![crate::share_tracking::ShareKey::proxy(11, 2, 0)],
             all_decided: false,
             proxy_batches: vec![session::ProxyBatchPlanStatus {
                 bundle_index: 11,
@@ -3072,6 +3089,7 @@ mod tests {
         assert!(view.has_proxy_allocation && view.nothing_left_to_vote);
         assert!(view.has_proxy_work && view.has_unlanded_proxy_batch);
         assert!(!view.proxy_needs_registration_proof);
+        assert_eq!(view.immediate_dc_shares[0].dc_slot, Some(2));
         assert_eq!(view.next_steps[0].bundle_index, 1);
         assert_eq!(view.next_steps[2].proposal_id, 11);
         assert_eq!(view.next_steps[2].choice, 1);

@@ -30,28 +30,39 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 - Proxy delegation (contracts v1), for rounds created with the proxy flag.
   `zcash_voting::proxy` adds the delegator calls (`availability`, `preview`,
   `commit`, which read only the round timing of
-  `RoundHostContext::timing_only`) and the registry client
-  (`proxy::registry`: registry cache, X handle search, active delegates,
-  paste and scan by `sv1…` delegate address, the pre-proving check of each
-  chosen delegate's proven entry). A commit runs that check itself on the
-  proven entries the host passes. It takes the round hotkey, which every DC
-  derives from, and either delegates the whole weight or takes the kept
-  share's ballot answers, which it records with the allocation in one
-  transaction. A wallet first runs
-  `DelegationPipeline::ensure_delegation_setups`, which builds each bundle's
-  delegation setup, without PIR or proving, for preview and commit to read.
-  Once a vote of the round has a saved share plan, preview and commit refuse
-  with `AlreadyVoted` and `availability` reports it. `offered` makes the
-  round and wallet checks without a fetch, so a host fetches the chain's
-  answers for `availability` only once it holds. A committed delegation is
-  final: a batch the chain refuses is sent again until it lands or voting
-  ends. Host types live in `zcash_voting::wire`, and `zcash_vote_delegate`
-  holds the shared formats.
+  `RoundHostContext::timing_only`, then `status`, whose `outcome` gives the
+  delegation job's state) and the registry client (`proxy::registry`:
+  registry cache, X handle search, active delegates, paste and scan by
+  `sv1…` delegate address, the pre-proving check of each chosen delegate's
+  proven entry). A commit runs that check itself on the proven entries the
+  host passes. It takes the round hotkey, which every DC derives from, and
+  either delegates the whole weight or takes the kept share's ballot
+  answers, which it records with the allocation in one transaction. A
+  wallet first runs `DelegationPipeline::ensure_delegation_setups`, which
+  builds each bundle's delegation setup, without PIR or proving, for preview
+  and commit to read. Once a vote of the round has a saved share plan,
+  preview and commit refuse with `AlreadyVoted` and `availability` reports
+  it. `offered` makes the round and wallet checks without a fetch, so a host
+  fetches the chain's answers for `availability` only once it holds. A
+  committed delegation is final: a batch the chain refuses is sent again
+  until it lands or voting ends. Host types live in `zcash_voting::wire`,
+  and `zcash_vote_delegate` holds the shared formats.
 - New round steps `NextStep::ProxyDelegate` and
-  `NextStep::AdvanceProxyBatch` and the `proxy_delegation_batch`
-  chain-submission kind. `RoundPlan` gains `proxy_batches`,
-  `fully_delegated_bundles`, `nothing_left_to_vote`, `has_proxy_work`,
-  `has_unlanded_proxy_batch` and `proxy_needs_registration_proof`.
+  `NextStep::AdvanceProxyBatch`, the `proxy_delegation_batch`
+  chain-submission kind, and DC share delivery through `SubmitShares`. From
+  the batch's landing, background tracking owns DC shares as it owns a cast
+  vote's, given the round hotkey (`ShareTrackingParams::round_hotkey_seed`,
+  `ShareTrackingDriver::with_round_hotkey_seed`): it plans a landed DC left
+  without a plan, on the schedule the round's last-moment buffer sets
+  (`ShareTrackingParams::last_moment_buffer_seconds`,
+  `ShareTrackingDriver::with_last_moment_buffer_seconds`), tops shares up,
+  confirms their reveals and resends them. A DC share is handed off once a
+  helper definitely accepted it, as a vote's delivery is judged. `RoundPlan`
+  gains `proxy_batches`, `fully_delegated_bundles`, `nothing_left_to_vote`,
+  `has_proxy_work`, `has_unlanded_proxy_batch`,
+  `proxy_needs_registration_proof` and `immediate_dc_shares`; in a round the
+  delegates took whole, `immediate_share_key` and
+  `immediate_share_confirmed` follow the DC shares sent at once.
   `RoundPlanView` reports the first two as `has_proxy_allocation`, and
   `has_refused_proxy_batch` while a batch the chain refused waits to be sent
   again. A bundle whose batch carries its registration is in
@@ -64,8 +75,8 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 - **Database compatibility:** schema version 26 adds the proxy delegation
   tables. The upgrade is one-way, and earlier builds refuse the database.
 - **Breaking:** `ChainSubmissionTarget`, `ChainSubmissionDiagnosticKind`
-  and `VotingError` gain variants, and `WalletCapabilities` gains a field.
-  Share steps and `ShareKey` name their commitment with
+  and `VotingError` gain variants, and `WalletCapabilities` and
+  `ShareTrackingParams` gain a field. Share steps and `ShareKey` name their commitment with
   `share_tracking::CommitmentRef` in place of `proposal_id`. A vote step's
   JSON is unchanged.
 - A proxy batch's submission and lookups send `X-Svote-Codespace: 1`, and

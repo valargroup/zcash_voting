@@ -275,7 +275,7 @@ pub(super) fn hotkey_van(ballots: u64, van_comm_rand: &[u8; 32]) -> Vec<u8> {
 }
 
 /// Previews and commits `request` with `layout`, slots drawn from a seeded
-/// CSPRNG.
+/// CSPRNG, and returns the allocation as stored.
 pub(crate) fn commit(
     db: &VotingDb,
     request: &[ProxyDelegateChoice],
@@ -283,7 +283,19 @@ pub(crate) fn commit(
 ) -> CommittedAllocation {
     answer_roster(db, &db.wallet_id());
     let plan = preview_allocation(db, ROUND_ID, request, layout).unwrap();
-    commit_confirmed(db, request, layout, &plan, 7).unwrap()
+    commit_confirmed(db, request, layout, &plan, 7).unwrap();
+    load_allocation(db, ROUND_ID).unwrap().unwrap()
+}
+
+/// The current wallet's committed allocation for `round_id`, if any.
+pub(super) fn load_allocation(
+    db: &VotingDb,
+    round_id: &str,
+) -> Result<Option<CommittedAllocation>, ProxyDelegationError> {
+    let wallet_id = db.wallet_id();
+    db.read_transaction("load proxy allocation", |tx| {
+        crate::proxy::planner::load_allocation_on(tx, round_id, &wallet_id)
+    })
 }
 
 /// Commits `request` under `layout` as the delegator confirmed `plan`, with
@@ -296,7 +308,7 @@ pub(super) fn commit_confirmed(
     layout: DcShareLayout,
     plan: &AllocationPlan,
     seed: u64,
-) -> Result<CommittedAllocation, ProxyDelegationError> {
+) -> Result<(), ProxyDelegationError> {
     commit_allocation(
         db,
         ROUND_ID,
