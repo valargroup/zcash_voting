@@ -10,7 +10,6 @@ use serde::Deserialize;
 
 use crate::{
     config::WalletCapabilities,
-    proxy::PROXY_DELEGATION_ENABLED,
     round_planning::vote_phase_holds_proxy_batch,
     share_tracking::lowest_bundle_with_vote_share_plan,
     storage::VotingDb,
@@ -68,41 +67,26 @@ pub struct ProxyAvailabilityInputs<'a> {
     pub gov_nullifiers: GovNullifierProof,
 }
 
-/// Whether this build and the round offer proxy delegation: the checks of
-/// [`availability`] that need no fetch, of `wallet_capabilities` and of
-/// `vote_round`, the round JSON as [`ProxyAvailabilityInputs::vote_round`]
-/// takes it. While it is false, [`availability`] answers `Unsupported` for
-/// any chain answers, so a host fetches the protocol capabilities and the
-/// proxy params only once it is true. Fails for a malformed round, or one
-/// about another round, as [`availability`] does.
+/// Whether the round and this wallet offer proxy delegation: the checks of
+/// [`availability`] that need no fetch, of `vote_round`, the round JSON as
+/// [`ProxyAvailabilityInputs::vote_round`] takes it, and of
+/// `wallet_capabilities`. While it is false, [`availability`] answers
+/// `Unsupported` for any chain answers, so a host fetches the protocol
+/// capabilities and the proxy params only once it is true. Fails for a
+/// malformed round, or one about another round, as [`availability`] does.
 pub fn offered(
     wallet_capabilities: &WalletCapabilities,
     vote_round: &[u8],
     round_id: &str,
 ) -> Result<bool, ProxyDelegationError> {
-    offered_in(
-        PROXY_DELEGATION_ENABLED,
-        wallet_capabilities,
-        vote_round,
-        round_id,
-    )
-}
-
-/// [`offered`] for a build where the feature is `build_enabled`.
-pub(crate) fn offered_in(
-    build_enabled: bool,
-    wallet_capabilities: &WalletCapabilities,
-    vote_round: &[u8],
-    round_id: &str,
-) -> Result<bool, ProxyDelegationError> {
     validate_vote_round_id_hex(round_id)?;
-    Ok(wallet_supports(build_enabled, wallet_capabilities) && round_offers(vote_round, round_id)?)
+    Ok(round_offers(vote_round, round_id)? && wallet_supports(wallet_capabilities))
 }
 
 /// Whether the current wallet may preview and commit a new allocation in
 /// `round_id`: the first contract §11.4 result that applies, in the order
-/// `Unsupported` (build, chain fields 4 and 5, or round flag), `Paused`,
-/// `AlreadyVoted`, `TimingUnavailable`, `VoteEnded`, `Available`.
+/// `Unsupported` (round flag, wallet capabilities, or chain fields 4 and 5),
+/// `Paused`, `AlreadyVoted`, `TimingUnavailable`, `VoteEnded`, `Available`.
 ///
 /// `AlreadyVoted` has `used_elsewhere = false` for a cast on the wire,
 /// hashless or confirmed, or a saved vote share plan (not an undispatched
@@ -117,21 +101,10 @@ pub fn availability(
     inputs: &ProxyAvailabilityInputs<'_>,
     host: &RoundHostContext,
 ) -> Result<ProxyAvailability, ProxyDelegationError> {
-    evaluate_availability(PROXY_DELEGATION_ENABLED, db, round_id, inputs, host)
-}
-
-/// [`availability`] for a build where the feature is `build_enabled`.
-pub(crate) fn evaluate_availability(
-    build_enabled: bool,
-    db: &VotingDb,
-    round_id: &str,
-    inputs: &ProxyAvailabilityInputs<'_>,
-    host: &RoundHostContext,
-) -> Result<ProxyAvailability, ProxyDelegationError> {
     validate_vote_round_id_hex(round_id)?;
-    if !wallet_supports(build_enabled, inputs.wallet_capabilities)
+    if !round_offers(inputs.vote_round, round_id)?
+        || !wallet_supports(inputs.wallet_capabilities)
         || !chain_supports(inputs.protocol_capabilities)?
-        || !round_offers(inputs.vote_round, round_id)?
     {
         return Ok(ProxyAvailabilityKind::Unsupported.into());
     }
@@ -154,14 +127,12 @@ pub(crate) fn evaluate_availability(
     Ok(ProxyAvailabilityKind::Available.into())
 }
 
-/// Whether a build where the feature is `build_enabled` offers it with
-/// `wallet_capabilities`.
-fn wallet_supports(build_enabled: bool, wallet_capabilities: &WalletCapabilities) -> bool {
-    build_enabled
-        && wallet_capabilities
-            .proxy_delegation
-            .iter()
-            .any(|version| version == PROXY_DELEGATION_WALLET_VERSION)
+/// Whether `wallet_capabilities` offer the version this build implements.
+fn wallet_supports(wallet_capabilities: &WalletCapabilities) -> bool {
+    wallet_capabilities
+        .proxy_delegation
+        .iter()
+        .any(|version| version == PROXY_DELEGATION_WALLET_VERSION)
 }
 
 /// Whether the chain's capabilities offer the proxy delegation version and

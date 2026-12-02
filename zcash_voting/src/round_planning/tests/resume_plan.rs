@@ -884,6 +884,9 @@ fn answered_but_uncast_proposal_yields_cast_then_delegate_prereq() {
             tx_hash: None,
         }]
     );
+    // A round without a proxy allocation owes no proxy work.
+    let view = crate::wire::RoundPlanView::try_from(plan).unwrap();
+    assert!(!view.has_proxy_allocation && !view.has_proxy_work);
 }
 
 #[test]

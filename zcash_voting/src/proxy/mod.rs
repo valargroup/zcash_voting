@@ -2,8 +2,9 @@
 //! delegates through delegation commitments (DCs), per proxy delegation
 //! contracts-v1.
 //!
-//! The feature is dormant (see [`PROXY_DELEGATION_ENABLED`]), so the schema
-//! version 26 tables stay empty until a wallet commits an allocation.
+//! A round offers it only when created with the proxy flag (see
+//! [`offered`]). The schema version 26 tables stay empty until a wallet
+//! commits an allocation.
 //!
 //! A delegator's round runs in this order.
 //! 1. **Allocate.** [`preview_allocation`] packs 1 to [`MAX_PROXY_DELEGATES`]
@@ -35,14 +36,6 @@ pub(crate) mod batch;
 mod delegator;
 mod planner;
 pub mod registry;
-
-/// Whether this build offers proxy delegation to hosts.
-///
-/// While false no availability check reports the feature, so no allocation
-/// is committed and round planning plans no proxy work. Only the unstable,
-/// test-only `unstable-proxy-delegation` cargo feature sets it, which also
-/// makes `WalletCapabilities::proxy_delegation` offer `"v1"`.
-pub const PROXY_DELEGATION_ENABLED: bool = cfg!(feature = "unstable-proxy-delegation");
 
 /// Most delegates one allocation may name, and so the most DCs one bundle's
 /// batch carries (packing never gives a bundle two DCs to one delegate).

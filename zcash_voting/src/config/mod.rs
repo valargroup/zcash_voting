@@ -107,11 +107,7 @@ impl Default for WalletCapabilities {
             vote_protocol: vec![VERSION_V0.to_string(), VOTE_PROTOCOL_VERSION_V1.to_string()],
             tally: vec![VERSION_V0.to_string()],
             pir: vec![VERSION_V0.to_string()],
-            proxy_delegation: if crate::proxy::PROXY_DELEGATION_ENABLED {
-                vec![crate::proxy::PROXY_DELEGATION_WALLET_VERSION.to_string()]
-            } else {
-                Vec::new()
-            },
+            proxy_delegation: vec![crate::proxy::PROXY_DELEGATION_WALLET_VERSION.to_string()],
         }
     }
 }

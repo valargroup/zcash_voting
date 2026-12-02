@@ -13,6 +13,3 @@ pub use availability::{
     availability, offered, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS,
     PROXY_DELEGATION_CHAIN_VERSION, PROXY_DELEGATION_WALLET_VERSION,
 };
-
-#[cfg(test)]
-pub(crate) use availability::{evaluate_availability, offered_in};

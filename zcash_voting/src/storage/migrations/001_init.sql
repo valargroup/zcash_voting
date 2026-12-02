@@ -382,8 +382,8 @@ WHEN NEW.delegation_generation_digest <> OLD.delegation_generation_digest
  AND NEW.consecutive_rejections <> 1
 BEGIN SELECT RAISE(ABORT, 'a new delegation generation restarts the rejection streak'); END;
 
--- Proxy delegation state (schema version 26). The feature is dormant until
--- `proxy::PROXY_DELEGATION_ENABLED` is set, so these tables stay empty.
+-- Proxy delegation state (schema version 26). These tables stay empty until
+-- the wallet commits an allocation.
 --
 -- A round's one proxy allocation per wallet: the choices exactly as
 -- committed (`[{delegate_index, percent_bps, handle, address}]`).

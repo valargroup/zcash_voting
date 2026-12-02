@@ -12,10 +12,8 @@ use super::fixtures::{
 use crate::{
     config::WalletCapabilities,
     proxy::{
-        availability,
-        delegator::{evaluate_availability, offered_in},
-        preview_allocation, DcShareLayout, ProxyAvailabilityInputs, CIRCUIT_FINGERPRINTS,
-        PROXY_DELEGATION_ENABLED, PROXY_DELEGATION_WALLET_VERSION,
+        availability, offered, preview_allocation, DcShareLayout, ProxyAvailabilityInputs,
+        CIRCUIT_FINGERPRINTS,
     },
     storage::{queries, VotingDb},
     vote_work::RoundHostContext,
@@ -27,7 +25,6 @@ const VOTE_END: u64 = 100_000;
 
 /// Every input of one availability check, owned.
 struct Scenario {
-    build_enabled: bool,
     wallet: WalletCapabilities,
     capabilities: serde_json::Value,
     round: serde_json::Value,
@@ -57,14 +54,11 @@ fn fingerprints(published: &[(&str, &str)]) -> serde_json::Value {
         .collect()
 }
 
-/// A scenario in which delegation is available.
+/// A scenario in which delegation is available, with the wallet's default
+/// capabilities.
 fn available() -> Scenario {
     Scenario {
-        build_enabled: true,
-        wallet: WalletCapabilities {
-            proxy_delegation: vec![PROXY_DELEGATION_WALLET_VERSION.to_owned()],
-            ..WalletCapabilities::default()
-        },
+        wallet: WalletCapabilities::default(),
         capabilities: json!({
             "atomic_cast_vote_batch": true,
             "proxy_delegation_version": 1,
@@ -87,8 +81,7 @@ impl Scenario {
         let capabilities = self.capabilities.to_string();
         let round = self.round.to_string();
         let params = self.params.as_ref().map(serde_json::Value::to_string);
-        evaluate_availability(
-            self.build_enabled,
+        availability(
             db,
             ROUND_ID,
             &ProxyAvailabilityInputs {
@@ -109,13 +102,7 @@ impl Scenario {
 
     /// Whether `offered` says the chain's answers are worth fetching.
     fn offered(&self) -> bool {
-        offered_in(
-            self.build_enabled,
-            &self.wallet,
-            self.round.to_string().as_bytes(),
-            ROUND_ID,
-        )
-        .unwrap()
+        offered(&self.wallet, self.round.to_string().as_bytes(), ROUND_ID).unwrap()
     }
 }
 
@@ -135,7 +122,6 @@ fn wallet_with_vote(submitted: bool) -> VotingDb {
 fn every_result_applies_in_the_contract_s_order() {
     let db = wallet_with_vote(true);
     let mut scenario = Scenario {
-        build_enabled: true,
         capabilities: json!({ "proxy_delegation_version": 0 }),
         params: Some(json!({ "params": { "proxy_dc_paused": true } })),
         gov_nullifiers: GovNullifierProof::Spent,
@@ -177,9 +163,10 @@ fn every_result_applies_in_the_contract_s_order() {
     );
 }
 
-/// Each check is enough for `Unsupported`. `offered` makes the build and
-/// round checks without the chain's answers, so a host fetches them only
-/// once it is true.
+/// Each check is enough for `Unsupported`. `offered` makes the round and
+/// wallet checks without the chain's answers, so a host fetches them only
+/// once it is true. A round without the proxy flag is refused before any
+/// chain answer is read.
 #[test]
 fn any_missing_capability_or_proxy_flag_is_unsupported() {
     let db = db_with_bundle_weights(&[10]);
@@ -187,17 +174,17 @@ fn any_missing_capability_or_proxy_flag_is_unsupported() {
     other[3].1 = "00000000000000000000000000000000000000000000000000000000000000ff";
     let cases: Vec<(&str, bool, Change)> = vec![
         (
-            "a build without the feature",
+            "wallet capabilities stored before proxy delegation",
             false,
-            Box::new(|s| s.build_enabled = false),
+            Box::new(|s| {
+                s.wallet = serde_json::from_value(json!({
+                    "vote_server": ["v1"], "vote_protocol": ["v0"], "tally": ["v0"], "pir": ["v0"],
+                }))
+                .unwrap();
+            }),
         ),
         (
-            "wallet capabilities without v1",
-            false,
-            Box::new(|s| s.wallet.proxy_delegation = vec!["v2".to_owned()]),
-        ),
-        (
-            "a dormant chain",
+            "a chain without proxy delegation",
             true,
             Box::new(|s| s.capabilities["proxy_delegation_version"] = json!(0)),
         ),
@@ -209,7 +196,10 @@ fn any_missing_capability_or_proxy_flag_is_unsupported() {
         (
             "a round whose proxy flag is off",
             false,
-            Box::new(|s| s.round["proxy_delegation"]["enabled"] = json!(false)),
+            Box::new(|s| {
+                s.round["proxy_delegation"]["enabled"] = json!(false);
+                s.capabilities = json!(null);
+            }),
         ),
     ];
     for (case, offered, change) in cases {
@@ -354,55 +344,6 @@ fn malformed_answers_and_answers_about_another_round_are_refused() {
             "{case}"
         );
     }
-}
-
-/// The default build, which every shipped build is, keeps the gate closed:
-/// the unstable feature is opt-in.
-#[cfg(not(feature = "unstable-proxy-delegation"))]
-#[test]
-fn the_default_build_keeps_proxy_delegation_off() {
-    const { assert!(!PROXY_DELEGATION_ENABLED) };
-    assert!(WalletCapabilities::default().proxy_delegation.is_empty());
-}
-
-#[test]
-fn this_build_reports_the_feature_only_once_it_is_enabled() {
-    let db = db_with_bundle_weights(&[10]);
-    let scenario = available();
-    let capabilities = scenario.capabilities.to_string();
-    let round = scenario.round.to_string();
-    let params = scenario.params.as_ref().unwrap().to_string();
-    let result = availability(
-        &db,
-        ROUND_ID,
-        &ProxyAvailabilityInputs {
-            wallet_capabilities: &scenario.wallet,
-            protocol_capabilities: capabilities.as_bytes(),
-            vote_round: round.as_bytes(),
-            proxy_delegation_params: Some(params.as_bytes()),
-            gov_nullifiers: scenario.gov_nullifiers,
-        },
-        &scenario.host,
-    )
-    .unwrap();
-    let expected = if PROXY_DELEGATION_ENABLED {
-        ProxyAvailability::from(ProxyAvailabilityKind::Available)
-    } else {
-        ProxyAvailability::from(ProxyAvailabilityKind::Unsupported)
-    };
-    assert_eq!(result, expected);
-    assert_eq!(
-        WalletCapabilities::default().proxy_delegation.is_empty(),
-        !PROXY_DELEGATION_ENABLED
-    );
-    let legacy: WalletCapabilities = serde_json::from_value(json!({
-        "vote_server": ["v1"], "vote_protocol": ["v0"], "tally": ["v0"], "pir": ["v0"],
-    }))
-    .unwrap();
-    assert!(
-        legacy.proxy_delegation.is_empty(),
-        "capabilities stored before the field offer nothing"
-    );
 }
 
 /// BLAKE2b-256 of a circuit's pinned verifying key, as capability field 5

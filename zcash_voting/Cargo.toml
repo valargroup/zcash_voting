@@ -34,11 +34,6 @@ zakura = [
     "dep:zcash_protocol",
 ]
 test-fixtures = []
-# Unstable and for tests only: turns on proxy delegation
-# (`proxy::PROXY_DELEGATION_ENABLED`) for end-to-end tests against a
-# gate-open chain and flag-on development builds. Never in a default or
-# release build; the contract may still change under it.
-unstable-proxy-delegation = []
 
 [dependencies]
 rand = "0.8"

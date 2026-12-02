@@ -27,23 +27,22 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   - The voting database moves to schema version 25, which adds one nullable
     column. Existing rounds and proofs are preserved; a proof saved by an
     earlier version is sent without a fingerprint.
-- Proxy delegation (contracts v1), dormant while
-  `proxy::PROXY_DELEGATION_ENABLED` is false. `zcash_voting::proxy` adds the
-  delegator calls (`availability`, `preview`, `commit`, which read only the
-  round timing of `RoundHostContext::timing_only`) and the registry client
+- Proxy delegation (contracts v1), for rounds created with the proxy flag.
+  `zcash_voting::proxy` adds the delegator calls (`availability`, `preview`,
+  `commit`, which read only the round timing of
+  `RoundHostContext::timing_only`) and the registry client
   (`proxy::registry`: registry cache, X handle search, active delegates,
   paste and scan by `sv1…` delegate address, the pre-proving check of each
-  chosen delegate's proven entry). A commit takes the round hotkey,
-  which every DC derives from, and either delegates the whole weight or
-  takes the kept share's ballot answers, which it records with the
-  allocation in one transaction. A wallet first runs
+  chosen delegate's proven entry). A commit takes the round hotkey, which
+  every DC derives from, and either delegates the whole weight or takes the
+  kept share's ballot answers, which it records with the allocation in one
+  transaction. A wallet first runs
   `DelegationPipeline::ensure_delegation_setups`, which builds each bundle's
   delegation setup, without PIR or proving, for preview and commit to read.
-  Once a vote of the
-  round has a saved share plan, preview and commit refuse with
-  `AlreadyVoted` and `availability` reports it. `offered` makes the build
-  and round checks without a fetch, so a host fetches the chain's answers
-  for `availability` only once it holds. A committed delegation is
+  Once a vote of the round has a saved share plan, preview and commit refuse
+  with `AlreadyVoted` and `availability` reports it. `offered` makes the
+  round and wallet checks without a fetch, so a host fetches the chain's
+  answers for `availability` only once it holds. A committed delegation is
   final: a batch the chain refuses is sent again until it lands or voting
   ends. Host types live in `zcash_voting::wire`, and `zcash_vote_delegate`
   holds the shared formats.
@@ -55,10 +54,7 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   as `has_proxy_allocation`. A bundle whose batch carries its registration
   is in `delegation_bundles_needing_signing` from the start, so a wallet
   signs it with the round's other delegations before any proving.
-- `WalletCapabilities::proxy_delegation`, which offers `"v1"` only once the
-  gate is open.
-- The `unstable-proxy-delegation` cargo feature opens the gate for tests and
-  development builds only. It is in no default feature set.
+- `WalletCapabilities::proxy_delegation`, which offers `"v1"`.
 
 ### Changed
 

@@ -30,7 +30,8 @@ const PROXY_DELEGATION_BATCH_ENDPOINT: &str = "proxy-delegation-batch";
 /// `codespace` field (contracts-v1 §0). Other requests omit it, so a direct
 /// vote's answers read as before.
 const CODESPACE_HEADER: &str = "x-svote-codespace";
-/// The vote chain's height route (contracts-v1 §8). A dormant node answers 404.
+/// The vote chain's height route (contracts-v1 §8). A node without it answers
+/// 404.
 const CHAIN_HEIGHT_PATH: &str = "shielded-vote/v1/height";
 /// The Cosmos SDK validator-set route, the height fallback for a node without
 /// [`CHAIN_HEIGHT_PATH`].

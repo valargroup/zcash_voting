@@ -160,7 +160,7 @@ END;",
         "ALTER TABLE proofs ADD COLUMN circuit_key_fingerprint BLOB \
          CHECK(circuit_key_fingerprint IS NULL OR length(circuit_key_fingerprint) = 32);",
     ),
-    // v26 adds the dormant proxy delegation tables and admits the 0x09 kind
+    // v26 adds the empty proxy delegation tables and admits the 0x09 kind
     // to `chain_submissions`, rebuilding it as v23 did. An older SDK then
     // refuses the database as newer.
     (25, include_str!("migrations/008_proxy_delegation.sql")),
