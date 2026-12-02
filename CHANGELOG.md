@@ -29,7 +29,7 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
     earlier version is sent without a fingerprint.
 - Proxy delegation (contracts v1), not yet usable. `zcash_voting::proxy`
   adds the registry client (`proxy::registry`: registry cache, X handle
-  search, featured delegates, paste and scan by `sv1…` delegate address,
+  search, active delegates, paste and scan by `sv1…` delegate address,
   the pre-proving check of each chosen delegate's proven entry). Host types
   live in `zcash_voting::wire`, and
   `zcash_vote_delegate` holds the shared formats. No existing flow calls it.

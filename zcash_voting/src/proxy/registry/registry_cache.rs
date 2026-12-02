@@ -122,6 +122,13 @@ impl RegistryCache {
         newest
     }
 
+    /// The cached active entries, in index order.
+    pub(super) fn active_entries(&self) -> impl Iterator<Item = &ProxyDelegateEntry> {
+        self.entries
+            .values()
+            .filter(|entry| entry.status == DelegateStatus::Active)
+    }
+
     /// The cached live entries with the canonical `handle`, in index order.
     /// The chain keeps at most one.
     pub fn live_entries_with_handle<'a>(

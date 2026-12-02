@@ -4,9 +4,8 @@
 //! uses. In the order a round uses them:
 //!
 //! 1. [`RegistryCache::from_response`] reads the whole registry.
-//! 2. A [`RegistryView`] over it and the delegates the wallet features
-//!    ([`FeaturedDelegate`](crate::wire::FeaturedDelegate), its app data)
-//!    browses, searches handles and answers a paste or scan.
+//! 2. A [`RegistryView`] over it browses every active delegate, searches
+//!    handles and answers a paste or scan.
 //! 3. [`confirm_proof_requests`] and [`check_delegates`] check each chosen
 //!    delegate's proven entry before a commit.
 //!

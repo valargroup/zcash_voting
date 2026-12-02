@@ -87,7 +87,7 @@ mod proxy_registry;
 pub use proxy_delegator::{ProxyAllocationRequest, ProxyDelegateChoice};
 pub use proxy_registry::{
     ConfirmedDelegate, DelegateCheck, DelegateEntryStatus, DelegateLookup, DelegateLookupKind,
-    FeaturedDelegate, ProxyDelegateListing,
+    ProxyDelegateListing,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -4,9 +4,7 @@
 use zcash_vote_delegate::{DelegateStatus, ProxyDelegateEntry};
 
 use super::{listing::listing, ProvenRecord, ProvenValue, RegistryProofRequest};
-use crate::wire::{
-    ConfirmedDelegate, DelegateCheck, FeaturedDelegate, ProxyAllocationRequest, ProxyDelegateChoice,
-};
+use crate::wire::{ConfirmedDelegate, DelegateCheck, ProxyAllocationRequest, ProxyDelegateChoice};
 
 /// The entries to prove in one evidence answer for `request`: each distinct
 /// chosen entry. The RPC server learns the chosen delegates, as helpers do.
@@ -26,8 +24,8 @@ pub fn confirm_proof_requests(request: &ProxyAllocationRequest) -> Vec<RegistryP
 
 /// Checks each choice of `request` against `proven`, the evidence for
 /// [`confirm_proof_requests`], in request order, with each proven entry's
-/// listing labeled from `featured`. An entry the evidence lacks counts as
-/// unproven. Each choice gets the first verdict that applies:
+/// listing. An entry the evidence lacks counts as unproven. Each choice gets
+/// the first verdict that applies:
 ///
 /// 1. entry unproven, or its bytes are not entry `delegate_index`:
 ///    `CannotVerify`
@@ -36,7 +34,6 @@ pub fn confirm_proof_requests(request: &ProxyAllocationRequest) -> Vec<RegistryP
 /// 4. `Suspended` or `Retired`
 /// 5. otherwise `Ok`
 pub fn check_delegates(
-    featured: &[FeaturedDelegate],
     request: &ProxyAllocationRequest,
     proven: &[ProvenRecord],
 ) -> Vec<ConfirmedDelegate> {
@@ -60,7 +57,7 @@ pub fn check_delegates(
             };
             ConfirmedDelegate {
                 check,
-                listing: entry.map(|entry| listing(&entry, featured)),
+                listing: entry.as_ref().map(listing),
             }
         })
         .collect()

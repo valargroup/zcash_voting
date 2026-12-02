@@ -37,20 +37,6 @@ pub enum DelegateEntryStatus {
     Retired,
 }
 
-/// One delegate a wallet features on a network, shipped as app data
-/// (contract §11.10). Changing who is featured takes an app release.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FeaturedDelegate {
-    /// The registry index.
-    pub index: u32,
-    /// The entry's X handle, without `@`.
-    pub handle: String,
-    /// The entry's address, `sv1…`.
-    pub address: String,
-    /// The name the wallet shows for this delegate.
-    pub display_name: String,
-}
-
 /// One delegate as Vizor shows it (contract §15.1), from the registry cache,
 /// or at confirm from the proven entry (§11.11).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,11 +50,6 @@ pub struct ProxyDelegateListing {
     pub address: String,
     /// The address's fingerprint, grouped as `xxxx-xxxx-xxxx-xxxx`.
     pub fingerprint: String,
-    /// A label: the wallet features this entry and it is active.
-    pub reviewed: bool,
-    /// The featured row's name, while the wallet features this entry: a
-    /// row names its index, handle and address.
-    pub display_name: Option<String>,
     /// Whether the entry is active, suspended or retired.
     pub status: DelegateEntryStatus,
 }

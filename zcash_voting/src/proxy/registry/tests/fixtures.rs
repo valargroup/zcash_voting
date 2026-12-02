@@ -4,10 +4,7 @@
 use serde_json::{json, Value};
 use zcash_vote_delegate::{DelegateAddress, DelegateStatus, ProxyDelegateEntry};
 
-use crate::{
-    proxy::registry::{ProvenRecord, ProvenValue, RegistryCache, RegistryProofRequest},
-    wire::FeaturedDelegate,
-};
+use crate::proxy::registry::{ProvenRecord, ProvenValue, RegistryCache, RegistryProofRequest};
 
 /// The vote chain the fixtures describe.
 pub(super) const CHAIN_ID: &str = "zvote-1";
@@ -84,14 +81,4 @@ pub(super) fn registry_body(entries: &[Value], next: u32) -> Vec<u8> {
 pub(super) fn cache(entries: &[ProxyDelegateEntry]) -> RegistryCache {
     let entries: Vec<Value> = entries.iter().map(entry_json).collect();
     RegistryCache::from_response(CHAIN_ID, 200, &registry_body(&entries, 0)).unwrap()
-}
-
-/// The featured row that names `entry`.
-pub(super) fn featured(entry: &ProxyDelegateEntry) -> FeaturedDelegate {
-    FeaturedDelegate {
-        index: entry.index,
-        handle: entry.handle.clone(),
-        address: entry.address.encode(),
-        display_name: format!("Delegate {}", entry.index),
-    }
 }
