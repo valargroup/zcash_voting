@@ -26,7 +26,7 @@ pub enum GovNullifierProof {
 pub enum ProxyAvailabilityKind {
     /// None of the other results applies.
     Available,
-    /// This build, the chain or the round does not offer proxy delegation.
+    /// The round, the wallet or the chain does not offer proxy delegation.
     Unsupported,
     /// Coordinators paused new delegations on the chain.
     Paused,
