@@ -16,7 +16,7 @@ use crate::{
             registration_van, rejected, row, unrelated_leaf, ScriptedChain, HASH,
         },
         ChainSubmissionConfirmationSource, ChainSubmissionDiagnosticKind, ChainSubmissionPending,
-        ChainSubmissionResult,
+        ChainSubmissionResult, ChainTransportError,
     },
     delegate::{DelegationProofStatus, SignedDelegationBundle},
     delegation_pipeline::{DelegationDriver, DelegationSigner, KeystoneSignatureSource},
@@ -525,6 +525,44 @@ async fn a_refused_batch_stays_pending_and_is_sent_again() {
         assert_eq!(round.chain.posts(), 2);
         assert_eq!(round.stage(), ProxyBatchStage::Landed);
         assert!(!round.refused_in_view(), "{code}");
+    }
+}
+
+/// A refusal after an ambiguous attempt reads as refused too, so a host
+/// keeps sending the batch again. The second step still runs a tree pass
+/// before its POST.
+#[tokio::test]
+async fn a_refusal_after_an_ambiguous_attempt_reads_as_refused() {
+    for code in [51, 2] {
+        let round = round(FixtureAnchor::Chain);
+        round.chain.expect("GET", "/v1/height", chain_height(1_000));
+        round.chain.expect(
+            "POST",
+            "/proxy-delegation-batch",
+            Err(ChainTransportError::possibly_dispatched("response lost")),
+        );
+        assert_eq!(
+            round.step().await.disposition,
+            RoundStepDisposition::Pending
+        );
+        assert_eq!(round.stage(), ProxyBatchStage::Dispatched, "{code}");
+
+        expect_tree_pass(&round.chain, &[unrelated_leaf(1)]);
+        round.chain.expect(
+            "POST",
+            "/proxy-delegation-batch",
+            rejected(round.digest, "vote", code),
+        );
+        if code == 2 {
+            expect_code_two_pass(&round.chain, 1_000, &[unrelated_leaf(1)]);
+        }
+        assert_eq!(
+            round.step().await.disposition,
+            RoundStepDisposition::Pending
+        );
+        round.chain.assert_drained();
+        assert_eq!(round.stage(), ProxyBatchStage::Refused, "{code}");
+        assert!(round.refused_in_view(), "{code}");
     }
 }
 

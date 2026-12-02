@@ -2380,18 +2380,23 @@ order of contracts-v1 §5.1 makes an expiry answer proof of absence.
 | --- | --- | --- |
 | accepted | any | `Tracking`, then the hash confirms or recovery continues |
 | `vote` 52, at POST or in a block | any | `ProxyGenerationRetired`: the row is deleted, nothing of the batch landed or can; the step re-signs (`ProxyBatchExpired`) |
-| `vote` 51, at POST | any | `Recovering` with `ProxyBatchPaused`, keeping any ambiguity; resent as below |
+| `vote` 51, at POST | any | `Recovering` with `ProxyBatchPaused`, replacing any ambiguity; resent as below |
 | `vote` 51, in a block | any | `Recovering` with `ProxyBatchPaused`, candidate cleared; resent as below |
 | `vote` 2 | any | one tree pass: the layout confirms; the registration alone splits off (`ProxyRegistrationLanded`); otherwise the row stays `Recovering` and pending, and is resent as below |
-| other, at POST | any | `Recovering` with the rejection, keeping any ambiguity; resent as below |
+| other, at POST | any | `Recovering` with the rejection, replacing any ambiguity; resent as below |
 | other, in a block | any | `Recovering` with the rejection, candidate cleared; resent as below |
 | a block failure without codespace | any | the generic committed failure: `Recovering`, recovered as before |
 
 `ProxyGenerationRetired` is admitted from every live state, whatever ambiguity
 preceded, and from no terminal one
-(`transition_matrix_covers_every_state_and_observation_edge`). Since a refusal
-keeps any earlier ambiguity and every 0x09 code 2 scans, a lagging answer
-cannot turn a landed batch into a refusal without a tree pass first.
+(`transition_matrix_covers_every_state_and_observation_edge`). A refusal at
+POST, code 2 with no landing included, replaces any earlier ambiguity
+(`ProxyBatchRefused`), so the batch reads as refused whatever preceded it
+(`a_refusal_after_an_ambiguous_attempt_reads_as_refused`). That loses
+nothing: a proxy batch never takes the status-only ambiguous retry, its
+code 2 always scans, and every later step runs a tree pass before it sends
+again, so a lagging refusal of a batch that landed is confirmed by the next
+step's pass.
 
 Coverage through the `AdvanceProxyBatch` step:
 `an_attempt_is_signed_and_durable_before_its_post_and_landing_lifts_the_hold`,

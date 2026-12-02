@@ -34,8 +34,9 @@ where
     /// Settles a definite 0x09 failure.
     ///
     /// An expiry retires the generation and spent nullifiers run one tree
-    /// pass. Any other refusal leaves the row `Recovering` and pending,
-    /// keeping any dispatch ambiguity it records, so a later step sends it
+    /// pass. Any other refusal leaves the row `Recovering` and pending with
+    /// the refusal in place of any earlier dispatch ambiguity (see
+    /// `SubmissionObservation::ProxyBatchRefused`), so a later step sends it
     /// again.
     pub(super) async fn settle_proxy_failure(
         &self,
@@ -68,7 +69,7 @@ where
         let record = |diagnostic: &ChainSubmissionDiagnostic| match durable_state {
             None => self.classify_dispatched_post(
                 derived.generation(),
-                SubmissionObservation::DefiniteRejection(diagnostic.clone()),
+                SubmissionObservation::ProxyBatchRefused(diagnostic.clone()),
             ),
             Some(durable_state) => self.reconcile_with_durable_state(
                 derived.generation(),

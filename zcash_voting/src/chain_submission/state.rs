@@ -54,7 +54,8 @@ impl SubmissionRecordState {
     ///
     /// The stored diagnostic is the durable carrier. It is set when the row
     /// enters `Recovering` and replaced only by a later observation that is
-    /// itself dispatch evidence, so it survives restarts:
+    /// itself dispatch evidence, or by a proxy batch's refusal (see
+    /// `ProxyBatchRefused`), so it survives restarts:
     ///
     /// - `AmbiguousDispatch`, `InvalidProtocolResponse`,
     ///   `EndpointUnsupported`, and `RouteAnswerReplaced` record a POST whose
@@ -114,6 +115,11 @@ pub(super) enum SubmissionObservation {
     /// (see `ProxyRetirement`). Terminal from any live state whatever
     /// ambiguity preceded.
     ProxyGenerationRetired(ChainSubmissionDiagnostic),
+    /// The chain refused a proxy batch's POST. Unlike `DefiniteRejection`,
+    /// the refusal replaces any earlier ambiguity, so the row reads as
+    /// refused. A proxy batch always advances under exact tree, so a tree
+    /// pass still runs before any later POST.
+    ProxyBatchRefused(ChainSubmissionDiagnostic),
     SubmittedWithoutHash(ChainSubmissionDiagnostic),
     CandidatePending,
     TrackingWindowExpired(ChainSubmissionDiagnostic),
@@ -167,6 +173,19 @@ pub(super) fn apply_submission_observation(
             Some(State::Submitting | State::Tracking { .. } | State::Recovering { .. }),
             Observation::ProxyGenerationRetired(diagnostic),
         ) => Ok(Some(State::Rejected(diagnostic))),
+        (
+            Some(
+                State::Submitting
+                | State::Recovering {
+                    candidate_transaction_hash: None,
+                    ..
+                },
+            ),
+            Observation::ProxyBatchRefused(diagnostic),
+        ) => Ok(Some(State::Recovering {
+            candidate_transaction_hash: None,
+            ambiguity_diagnostic: diagnostic,
+        })),
         (Some(State::Submitting), Observation::SubmittedWithoutHash(diagnostic))
         | (Some(State::Recovering { .. }), Observation::SubmittedWithoutHash(diagnostic)) => {
             Ok(Some(State::SubmittedWithoutHash(diagnostic)))
@@ -339,6 +358,7 @@ impl SubmissionObservation {
             Self::DefiniteRejection(_) => "definite_rejection",
             Self::TerminalRejection(_) => "terminal_rejection",
             Self::ProxyGenerationRetired(_) => "proxy_generation_retired",
+            Self::ProxyBatchRefused(_) => "proxy_batch_refused",
             Self::SubmittedWithoutHash(_) => "submitted_without_hash",
             Self::CandidatePending => "candidate_pending",
             Self::TrackingWindowExpired(_) => "tracking_window_expired",
@@ -760,10 +780,11 @@ mod tests {
         AbandonedSubmitting,
         SubmittedWithoutHash,
         ProxyGenerationRetired,
+        ProxyBatchRefused,
     }
 
     impl ObservationKind {
-        const ALL: [Self; 16] = [
+        const ALL: [Self; 17] = [
             Self::ReserveFreshSubmission,
             Self::DefinitelyNotDispatched,
             Self::UsableCandidateHash,
@@ -780,6 +801,7 @@ mod tests {
             Self::AbandonedSubmitting,
             Self::SubmittedWithoutHash,
             Self::ProxyGenerationRetired,
+            Self::ProxyBatchRefused,
         ];
 
         fn observation(self) -> SubmissionObservation {
@@ -822,6 +844,9 @@ mod tests {
                 Self::ProxyGenerationRetired => {
                     SubmissionObservation::ProxyGenerationRetired(diagnostic("retired"))
                 }
+                Self::ProxyBatchRefused => {
+                    SubmissionObservation::ProxyBatchRefused(diagnostic("refused"))
+                }
             }
         }
     }
@@ -842,6 +867,7 @@ mod tests {
                     | Observation::SubmittedWithoutHash
                     | Observation::AbandonedSubmitting
                     | Observation::ProxyGenerationRetired
+                    | Observation::ProxyBatchRefused
             ),
             State::Tracking => matches!(
                 observation,
@@ -863,6 +889,7 @@ mod tests {
                     | Observation::ContinueRecovery
                     | Observation::SubmittedWithoutHash
                     | Observation::ProxyGenerationRetired
+                    | Observation::ProxyBatchRefused
             ),
             State::RecoveringWithCandidate => matches!(
                 observation,

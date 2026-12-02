@@ -165,12 +165,10 @@ async fn another_rejection_after_an_ambiguous_attempt_keeps_the_batch_recoverabl
         diagnostic_kind(&outcome),
         ChainSubmissionDiagnosticKind::ChainRejected
     );
+    // The refusal replaces the ambiguity, so the batch reads as refused.
     assert_eq!(
         row(&fixture.db),
-        Some((
-            "recovering".to_string(),
-            Some("ambiguous_dispatch".to_string())
-        ))
+        Some(("recovering".to_string(), Some("chain_rejected".to_string())))
     );
 }
 
