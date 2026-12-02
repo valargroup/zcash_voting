@@ -33,9 +33,10 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   `RoundHostContext::timing_only`) and the registry client
   (`proxy::registry`: registry cache, X handle search, active delegates,
   paste and scan by `sv1…` delegate address, the pre-proving check of each
-  chosen delegate's proven entry). A commit takes the round hotkey, which
-  every DC derives from, and either delegates the whole weight or takes the
-  kept share's ballot answers, which it records with the allocation in one
+  chosen delegate's proven entry). A commit runs that check itself on the
+  proven entries the host passes. It takes the round hotkey, which every DC
+  derives from, and either delegates the whole weight or takes the kept
+  share's ballot answers, which it records with the allocation in one
   transaction. A wallet first runs
   `DelegationPipeline::ensure_delegation_setups`, which builds each bundle's
   delegation setup, without PIR or proving, for preview and commit to read.

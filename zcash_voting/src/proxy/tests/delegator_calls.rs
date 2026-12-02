@@ -1,19 +1,25 @@
 //! The delegator's preview and commit calls with the client API's types: a
 //! preview is the planner's exact split and records nothing, and a commit
 //! records it once and only while the plan still previews the same, every
-//! chosen delegate's registry check is `Ok` and the vote has not ended.
+//! chosen delegate's proven registry entry checks `Ok` and the vote has not
+//! ended.
+
+use zcash_vote_delegate::{DelegateAddress, DelegateStatus, ProxyDelegateEntry};
 
 use super::fixtures::{
     answered_db_with_bundle_weights, choice, db_with_bundle_weights, FIXTURE_ROSTER, HOTKEY_SECRET,
     ROUND_ID,
 };
 use crate::{
-    proxy::{batch_layout, commit, load_allocation, preview, preview_allocation},
+    proxy::{
+        batch_layout, commit, load_allocation, preview, preview_allocation,
+        registry::{ProvenRecord, ProvenValue, RegistryProofRequest},
+    },
     session::Decision,
     storage::VotingDb,
     vote_work::RoundHostContext,
     wire::{
-        DelegateCheck, ProxyAllocationPreview, ProxyAllocationRequest, ProxyDelegationError,
+        ProxyAllocationPreview, ProxyAllocationRequest, ProxyDelegateChoice, ProxyDelegationError,
         ProxyDelegationErrorKind,
     },
 };
@@ -34,9 +40,32 @@ fn request() -> ProxyAllocationRequest {
     }
 }
 
-/// A verdict allowing every choice of [`request`].
-fn allowed() -> Vec<DelegateCheck> {
-    vec![DelegateCheck::Ok, DelegateCheck::Ok]
+/// Delegate `choice.delegate_index`'s registry record, proven to hold
+/// `choice`'s handle and address with `status`.
+fn proven_entry(choice: &ProxyDelegateChoice, status: DelegateStatus) -> ProvenRecord {
+    let delegate_index = choice.delegate_index;
+    let entry = ProxyDelegateEntry {
+        index: delegate_index,
+        address: DelegateAddress::decode(&choice.address).unwrap(),
+        handle: choice.handle.clone(),
+        proof_id: format!("17900000000000000{delegate_index:02}"),
+        status,
+        status_reason: 0,
+        registered_height: 10,
+    };
+    ProvenRecord {
+        request: RegistryProofRequest { delegate_index },
+        value: ProvenValue::Present(entry.encode()),
+    }
+}
+
+/// Active proven records for every choice of `request`.
+fn proven(request: &ProxyAllocationRequest) -> Vec<ProvenRecord> {
+    request
+        .choices
+        .iter()
+        .map(|choice| proven_entry(choice, DelegateStatus::Active))
+        .collect()
 }
 
 /// The error kind of a failed call.
@@ -94,7 +123,7 @@ fn a_commit_that_keeps_ballots_needs_the_kept_share_answered() {
                 &db,
                 &request(),
                 &previewed,
-                &allowed(),
+                &proven(&request()),
                 &early(),
                 roster,
                 &[],
@@ -116,7 +145,7 @@ fn a_commit_that_keeps_ballots_needs_the_kept_share_answered() {
         &db,
         &whole,
         &previewed,
-        &[DelegateCheck::Ok],
+        &proven(&whole),
         &early(),
         &[1, 2],
         &[],
@@ -152,7 +181,7 @@ fn the_setup_call_lets_a_fresh_round_preview_and_commit() {
         &db,
         &whole,
         &previewed,
-        &[DelegateCheck::Ok],
+        &proven(&whole),
         &early(),
         &FIXTURE_ROSTER,
         &[],
@@ -178,7 +207,7 @@ fn a_commit_records_the_kept_answers_only_with_its_allocation() {
             &db,
             &request(),
             &previewed,
-            &allowed(),
+            &proven(&request()),
             &early(),
             &[1, 2],
             answers,
@@ -232,7 +261,7 @@ fn a_commit_records_the_previewed_plan() {
         &db,
         &request(),
         &previewed,
-        &allowed(),
+        &proven(&request()),
         &early(),
         &FIXTURE_ROSTER,
         &[],
@@ -253,26 +282,33 @@ fn a_commit_records_the_previewed_plan() {
     assert_eq!((delegated(3), delegated(4)), (75, 38));
 }
 
-/// A commit needs an `Ok` verdict for every choice. The plan moving since
-/// the preview is `commit_allocation`'s rule, tested with it.
+/// A commit checks every choice against the proven records itself and
+/// needs each one `Ok`. The plan moving since the preview is
+/// `commit_allocation`'s rule, tested with it.
 #[test]
 fn a_commit_is_refused_unless_the_registry_check_allows_every_choice() {
     let db = answered_db_with_bundle_weights(&[100, 50]);
     let confirmed = preview(&db, &request(), &early()).unwrap();
-    for (case, checks, expected) in [
-        (
-            "a missing verdict",
-            vec![DelegateCheck::Ok],
-            ProxyDelegationErrorKind::Other,
-        ),
+    let choices = request().choices;
+    let (three, four) = (&choices[0], &choices[1]);
+    for (case, proven, expected) in [
         (
             "an unverifiable entry",
-            vec![DelegateCheck::Ok, DelegateCheck::CannotVerify],
+            vec![
+                proven_entry(three, DelegateStatus::Active),
+                ProvenRecord {
+                    request: RegistryProofRequest { delegate_index: 4 },
+                    value: ProvenValue::Unavailable,
+                },
+            ],
             ProxyDelegationErrorKind::CannotVerify,
         ),
         (
             "a refused delegate",
-            vec![DelegateCheck::Suspended, DelegateCheck::Ok],
+            vec![
+                proven_entry(three, DelegateStatus::Suspended),
+                proven_entry(four, DelegateStatus::Active),
+            ],
             ProxyDelegationErrorKind::Other,
         ),
     ] {
@@ -281,17 +317,49 @@ fn a_commit_is_refused_unless_the_registry_check_allows_every_choice() {
                 &db,
                 &request(),
                 &confirmed,
-                &checks,
+                &proven,
                 &early(),
                 &FIXTURE_ROSTER,
                 &[],
                 &HOTKEY_SECRET,
             )),
             expected,
-            "{case}: {checks:?}"
+            "{case}"
         );
         assert!(!committed(&db), "{case}");
     }
+}
+
+/// Records proving delegate 7 cannot commit a choice of delegate 8, so a
+/// verdict made for one delegate never admits another. The refused commit
+/// records neither the allocation nor the kept answers.
+#[test]
+fn another_delegate_s_proven_entry_commits_nothing() {
+    let db = db_with_bundle_weights(&[100, 50]);
+    let reviewed = ProxyAllocationRequest {
+        round_id: ROUND_ID.to_owned(),
+        choices: vec![choice(7, 5_000)],
+    };
+    let chosen = ProxyAllocationRequest {
+        round_id: ROUND_ID.to_owned(),
+        choices: vec![choice(8, 5_000)],
+    };
+    let confirmed = preview(&db, &chosen, &early()).unwrap();
+    assert_eq!(
+        kind(commit(
+            &db,
+            &chosen,
+            &confirmed,
+            &proven(&reviewed),
+            &early(),
+            &[1, 2],
+            &[(1, Decision::Choice(1), 2), (2, Decision::Skipped, 2)],
+            &HOTKEY_SECRET,
+        )),
+        ProxyDelegationErrorKind::CannotVerify
+    );
+    assert!(!committed(&db));
+    assert!(db.ballot_intents(ROUND_ID).unwrap().is_empty());
 }
 
 /// A commit takes the round's timing from the host, as a preview does: it
@@ -328,7 +396,7 @@ fn a_commit_needs_the_round_s_timing_before_its_vote_end() {
                 &db,
                 &request(),
                 &confirmed,
-                &allowed(),
+                &proven(&request()),
                 &host,
                 &FIXTURE_ROSTER,
                 &[],

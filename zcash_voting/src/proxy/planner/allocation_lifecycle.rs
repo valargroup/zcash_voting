@@ -21,6 +21,7 @@ use crate::{
     proxy::{
         batch::{random_alpha_v, SlotNullifierKey},
         blob_array,
+        registry::{check_delegates, ProvenRecord},
     },
     round_planning::{first_unprovable_proxy_batch, UnprovableProxyBatch},
     session::{
@@ -54,9 +55,10 @@ pub fn preview(
 ///
 /// `confirmed` is the preview the delegator confirmed. The commit plans
 /// again under `host`'s round timing, and a plan that no longer previews the
-/// same is refused with [`ProxyDelegationErrorKind::PlanChanged`]. `checks`
-/// are the [`check_delegates`](crate::proxy::registry::check_delegates)
-/// verdicts made just before, one per choice, and each must be `Ok`
+/// same is refused with [`ProxyDelegationErrorKind::PlanChanged`].
+/// `proven` are the host's proven registry records for
+/// [`confirm_proof_requests`](crate::proxy::registry::confirm_proof_requests),
+/// and [`check_delegates`] must find every choice `Ok` in them
 /// (`CannotVerify` refuses with that kind). `kept_answers` are the kept
 /// share's ballot answers, as [`VotingDb::set_ballot_intents`] takes them,
 /// and are recorded only with the allocation. The commit's own transaction
@@ -72,14 +74,14 @@ pub fn commit(
     db: &VotingDb,
     request: &ProxyAllocationRequest,
     confirmed: &ProxyAllocationPreview,
-    checks: &[DelegateCheck],
+    proven: &[ProvenRecord],
     host: &RoundHostContext,
     roster: &[u32],
     kept_answers: &[(u32, Decision, u32)],
     hotkey_secret: &[u8],
 ) -> Result<(), ProxyDelegationError> {
     admit(request, host)?;
-    require_allowed(request, checks)?;
+    require_allowed(request, proven)?;
     commit_allocation(
         db,
         &request.round_id,
@@ -118,20 +120,14 @@ fn admit(
     Ok(())
 }
 
-/// Refuses unless `checks` hold one allowing verdict per choice.
+/// Refuses unless [`check_delegates`] finds each choice of `request` `Ok`
+/// in `proven`.
 fn require_allowed(
     request: &ProxyAllocationRequest,
-    checks: &[DelegateCheck],
+    proven: &[ProvenRecord],
 ) -> Result<(), ProxyDelegationError> {
-    if checks.len() != request.choices.len() {
-        return Err(ProxyDelegationError::other(format!(
-            "{} registry checks for {} choices",
-            checks.len(),
-            request.choices.len()
-        )));
-    }
-    for (choice, check) in request.choices.iter().zip(checks) {
-        match check {
+    for (choice, confirmed) in request.choices.iter().zip(check_delegates(request, proven)) {
+        match confirmed.check {
             DelegateCheck::Ok => {}
             DelegateCheck::CannotVerify => {
                 return Err(ProxyDelegationError::new(
@@ -142,10 +138,10 @@ fn require_allowed(
                     ),
                 ))
             }
-            DelegateCheck::Suspended
+            check @ (DelegateCheck::Suspended
             | DelegateCheck::Retired
             | DelegateCheck::NotFound
-            | DelegateCheck::Mismatch => {
+            | DelegateCheck::Mismatch) => {
                 return Err(ProxyDelegationError::other(format!(
                     "delegate {} is refused: {check:?}",
                     choice.delegate_index
