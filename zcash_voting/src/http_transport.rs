@@ -530,19 +530,11 @@ fn connect_timeout_error() -> Box<dyn std::error::Error + Send + Sync> {
 /// SDK-owned direct HTTPS executor with a pooled Hyper client.
 ///
 /// Built by [`Self::new`] or [`Self::with_http_connector`], it applies
-/// [`sensitive_route_tls_config`], and connection setup runs under the request
-/// deadline, so a TCP or TLS stall or a refused handshake is reported as a
-/// connect failure and classified as pre-dispatch. [`Self::with_connector`]
-/// uses the connector exactly as given and so bounds nothing itself; a route
-/// built that way is bounded by the whole-request deadline alone.
+/// [`sensitive_route_tls_config`]. Whatever the constructor, connection setup
+/// runs under the request deadline, so a TCP or TLS stall or a refused
+/// handshake is reported as a connect failure and classified as pre-dispatch.
 pub struct DirectRoute {
     client: Box<dyn HyperRequestClient>,
-    /// Whether this route's connector stack includes
-    /// [`ConnectDeadlineConnector`], and so actually bounds connection setup
-    /// by [`RouteRequest::connect_timeout`]. Only a route that does may have
-    /// its late pre-dispatch failures read as that budget expiring, so this
-    /// tracks how the route was built rather than assuming the wrapper.
-    enforces_connect_timeout: bool,
 }
 
 impl DirectRoute {
@@ -598,49 +590,31 @@ impl DirectRoute {
             .enable_http1()
             .enable_http2()
             .wrap_connector(connector);
-        Self::from_connector(
-            ConnectDeadlineConnector {
-                inner: https,
-                readiness_timer: None,
-            },
-            true,
-        )
+        Self::with_connector(https)
     }
 
-    /// Uses a fully configured Hyper connector without adding TLS.
-    ///
-    /// The connector owns TLS, so it must apply
-    /// [`sensitive_route_tls_config`] itself.
-    ///
-    /// The connector is used as given, so this route bounds nothing itself:
-    /// only [`Self::with_http_connector`] and [`Self::new`] wrap the connector
-    /// in the request's connection-setup deadline. Such a route reports
-    /// [`RouteHttp::enforces_connect_timeout`] as `false`, so a caller's
-    /// `connect_timeout` has no effect on it and its pre-dispatch failures
-    /// stay the definite answers they are, never re-read as a budget
-    /// expiring. A host that wants both behaviors should wrap its connector
-    /// in its own deadline and route through its own [`RouteHttp`], or use
-    /// [`Self::with_http_connector`].
+    /// Uses a fully configured connector as given: the unrestricted escape
+    /// hatch for development and host-owned TLS, which must apply
+    /// [`sensitive_route_tls_config`] itself. Connection setup still runs
+    /// under the request deadline.
     pub fn with_connector<C>(connector: C) -> Self
     where
-        C: Connect + Clone + Send + Sync + 'static,
+        C: tower_service::Service<http::Uri> + Clone + Send + Sync + 'static,
+        C::Response: hyper_util::client::legacy::connect::Connection
+            + hyper::rt::Read
+            + hyper::rt::Write
+            + Unpin
+            + Send
+            + 'static,
+        C::Future: Send + 'static,
+        C::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
-        Self::from_connector(connector, false)
-    }
-
-    /// Builds the route over `connector`, recording whether that connector
-    /// stack bounds connection setup by the request's `connect_timeout`.
-    ///
-    /// The flag is passed rather than inferred because only the constructor
-    /// that installs [`ConnectDeadlineConnector`] knows it is there.
-    fn from_connector<C>(connector: C, enforces_connect_timeout: bool) -> Self
-    where
-        C: Connect + Clone + Send + Sync + 'static,
-    {
-        let client = Client::builder(TokioExecutor::new()).build(connector);
+        let connector = ConnectDeadlineConnector {
+            inner: connector,
+            readiness_timer: None,
+        };
         Self {
-            client: Box::new(client),
-            enforces_connect_timeout,
+            client: Box::new(Client::builder(TokioExecutor::new()).build(connector)),
         }
     }
 }
@@ -751,17 +725,14 @@ impl RouteHttp for DirectRoute {
         true
     }
 
-    /// True only when this route was built with [`ConnectDeadlineConnector`]
-    /// in its stack, which wraps the complete TCP+TLS connector in the
+    /// Every constructor wraps the complete connector in
+    /// [`ConnectDeadlineConnector`], which bounds connection setup by the
     /// request's connect deadline and reports its expiry as a connect error —
-    /// surfaced distinctly by Hyper and reported here as pre-dispatch. For
-    /// such a route, a connect failure at or after that deadline is the
-    /// deadline, not a refusal that arrived late.
-    ///
-    /// [`Self::with_connector`] installs no such wrapper, so a route built
-    /// that way claims nothing and keeps its pre-dispatch failures definite.
+    /// surfaced distinctly by Hyper and reported here as pre-dispatch. A
+    /// connect failure at or after that deadline is the deadline, not a
+    /// refusal that arrived late.
     fn enforces_connect_timeout(&self) -> bool {
-        self.enforces_connect_timeout
+        true
     }
 }
 
@@ -871,14 +842,20 @@ impl HyperTransport<DirectRoute> {
         Self::with_route(DirectRoute::with_http_connector(connector))
     }
 
-    /// Creates a direct transport from a fully configured Hyper connector.
+    /// Creates a direct transport from a fully configured connector.
     ///
-    /// The connector is used as given, so connection setup is bounded only by
-    /// the whole-request deadline and a caller's `connect_timeout` has no
-    /// effect. See [`DirectRoute::with_connector`].
+    /// See [`DirectRoute::with_connector`].
     pub fn with_connector<C>(connector: C) -> Self
     where
-        C: Connect + Clone + Send + Sync + 'static,
+        C: tower_service::Service<http::Uri> + Clone + Send + Sync + 'static,
+        C::Response: hyper_util::client::legacy::connect::Connection
+            + hyper::rt::Read
+            + hyper::rt::Write
+            + Unpin
+            + Send
+            + 'static,
+        C::Future: Send + 'static,
+        C::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
         Self::with_route(DirectRoute::with_connector(connector))
     }

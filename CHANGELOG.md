@@ -47,7 +47,10 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   - Lightwalletd still allows classical fallback, and prefers
     `X25519MLKEM768` when `aws-lc-rs` is the provider tonic uses.
   - A local stack that serves these routes over cleartext HTTP needs a host
-    route built with `DirectRoute::with_connector`.
+    route built with `DirectRoute::with_connector`. That constructor now
+    also bounds connection setup by the request deadline, so a stalled
+    handshake is a pre-dispatch failure, and it takes the same connector
+    bounds as `with_http_connector`.
 - Keep voting with the existing Ironwood V3 format independent of later
   consensus branch IDs. Eligibility uses NU6.3 activation at the stored
   snapshot height, and TX1 retains its fixed V6 / NU6.3 signing profile.

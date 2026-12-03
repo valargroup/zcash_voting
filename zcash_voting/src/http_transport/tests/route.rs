@@ -149,26 +149,39 @@ async fn helper_deadline_before_dispatch_is_definite_and_after_is_a_timeout() {
 
 #[tokio::test]
 async fn direct_tls_stall_is_a_definite_pre_dispatch_failure() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = std::thread::spawn(move || {
-        let (_stream, _) = listener.accept().unwrap();
-        // Accept TCP but never complete TLS.
-        std::thread::sleep(Duration::from_millis(150));
-    });
-    let transport = HyperTransport::new();
-    let result = transport
-        .post_json(
-            &format!("https://{address}/shielded-vote/v1/shares"),
-            b"{}".to_vec(),
-            Duration::from_millis(40),
-        )
-        .await;
-    assert!(
-        matches!(result, Err(HelperTransportError::Transport(_))),
-        "{result:?}"
-    );
-    server.join().unwrap();
+    // A host-owned TLS connector passed to `with_connector` gets the same
+    // connection-setup deadline as the SDK's own.
+    let mut tcp = hyper_util::client::legacy::connect::HttpConnector::new();
+    tcp.enforce_http(false);
+    let host_tls = hyper_rustls::HttpsConnectorBuilder::new()
+        .with_tls_config(super::super::sensitive_route_tls_config())
+        .https_only()
+        .enable_http1()
+        .wrap_connector(tcp);
+    for transport in [
+        HyperTransport::new(),
+        HyperTransport::with_connector(host_tls),
+    ] {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (_stream, _) = listener.accept().unwrap();
+            // Accept TCP but never complete TLS.
+            std::thread::sleep(Duration::from_millis(150));
+        });
+        let result = transport
+            .post_json(
+                &format!("https://{address}/shielded-vote/v1/shares"),
+                b"{}".to_vec(),
+                Duration::from_millis(40),
+            )
+            .await;
+        assert!(
+            matches!(result, Err(HelperTransportError::Transport(_))),
+            "{result:?}"
+        );
+        server.join().unwrap();
+    }
 }
 
 #[tokio::test]
@@ -280,19 +293,15 @@ fn the_connect_deadline_leads_the_backstop_by_a_bounded_fraction_of_the_timeout(
 }
 
 #[test]
-fn only_a_deadline_wrapped_direct_route_claims_to_enforce_the_connect_budget() {
+fn every_direct_route_claims_to_enforce_the_connect_budget() {
     use super::super::DirectRoute;
     use hyper_util::client::legacy::connect::HttpConnector;
 
-    // `new` and `with_http_connector` install `ConnectDeadlineConnector`, so
-    // their connect failures at or after the budget really are the budget.
+    // Every constructor installs `ConnectDeadlineConnector`, so connect
+    // failures at or after the budget really are the budget.
     assert!(DirectRoute::new().enforces_connect_timeout());
     assert!(DirectRoute::with_http_connector(HttpConnector::new()).enforces_connect_timeout());
-
-    // `with_connector` uses the connector as given and installs no deadline,
-    // so it must claim nothing: a refusal this route reports late is a
-    // refusal, and re-reading it as a timeout would repeat a definite answer.
-    assert!(!DirectRoute::with_connector(HttpConnector::new()).enforces_connect_timeout());
+    assert!(DirectRoute::with_connector(HttpConnector::new()).enforces_connect_timeout());
 }
 
 #[test]

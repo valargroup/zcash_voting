@@ -698,12 +698,10 @@ merely arrived late is never reinterpreted as a timeout. This mirrors
 drawn only from an executor that declares the property it depends on.
 
 The declaration is a property of how an executor was built, not of its type.
-The SDK's `DirectRoute` declares enforcement only when constructed by `new` or
-`with_http_connector`, which install the connection-setup deadline around the
-connector; `with_connector` takes a fully configured connector as given, adds
-no deadline, and so declares nothing. An executor must not declare enforcement
-it does not perform: doing so is the one way a definite pre-dispatch refusal
-that merely arrived late gets repeated.
+Every `DirectRoute` constructor installs the connection-setup deadline around
+the connector, so `DirectRoute` always declares enforcement. An executor must
+not declare enforcement it does not perform: doing so is the one way a
+definite pre-dispatch refusal that merely arrived late gets repeated.
 
 Enforcement covers the whole of connection setup, connector readiness included,
 not only the connection attempt itself. A connector that withholds readiness
