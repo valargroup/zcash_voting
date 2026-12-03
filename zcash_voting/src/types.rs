@@ -1341,7 +1341,7 @@ pub fn validate_notes(notes: &[NoteInfo]) -> Result<(), VotingError> {
 
 pub fn validate_round_params(params: &VotingRoundParams) -> Result<(), VotingError> {
     validate_vote_round_id_hex(&params.vote_round_id)?;
-    validate_32_bytes(&params.ea_pk, "ea_pk")?;
+    crate::crypto_suite::CryptoSuite::for_ea_pk(&params.ea_pk)?;
     validate_32_bytes(&params.nc_root, "nc_root")?;
     validate_32_bytes(&params.nullifier_imt_root, "nullifier_imt_root")?;
     Ok(())

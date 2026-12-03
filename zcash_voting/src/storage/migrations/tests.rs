@@ -68,10 +68,21 @@ fn without_combined_cast_rejections(schema: &str) -> String {
     schema[..start].trim_end().to_string() + "\n"
 }
 
+/// Reverts the version-26 suite 1 changes: the derived round suite and plan
+/// format 2.
+fn v25_schema() -> String {
+    let stripped = init_schema_before_suite1();
+    assert!(
+        !stripped.contains("GENERATED ALWAYS") && !stripped.contains("format_version IN"),
+        "v25_schema must drop both version-26 changes"
+    );
+    stripped
+}
+
 /// Strips the proof key fingerprint added at version 25. No database at
 /// version 24 or earlier can carry it.
 fn v24_schema() -> String {
-    let schema = include_str!("001_init.sql");
+    let schema = v25_schema();
     let stripped = schema.replace(
         "    circuit_key_fingerprint BLOB CHECK(circuit_key_fingerprint IS NULL OR length(circuit_key_fingerprint) = 32),\n",
         "",
@@ -2370,5 +2381,55 @@ fn v24_adds_the_proof_key_fingerprint_and_leaves_saved_proofs_without_one() {
     );
     assert!(conn
         .execute("UPDATE proofs SET circuit_key_fingerprint = X'0102'", [])
+        .is_err());
+}
+
+/// An upgrade keeps every round and helper plan. Each round's suite follows
+/// its key, and plans may then use format 2 but nothing later.
+#[test]
+fn v25_derives_round_suites_and_accepts_plan_format_2() {
+    const SUITE_1_ROUND: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&v25_schema()).unwrap();
+    let suite_1_params = VotingRoundParams {
+        vote_round_id: SUITE_1_ROUND.to_string(),
+        ea_pk: vec![0x02; 67],
+        ..test_params()
+    };
+    for params in [test_params(), suite_1_params] {
+        queries::insert_round(&conn, "wallet", crate::Network::Testnet, &params, None).unwrap();
+    }
+    queries::insert_bundle(&conn, ROUND, "wallet", 0, &[1]).unwrap();
+    queries::store_vote(&conn, ROUND, "wallet", 0, 1, 0, &[0xCA; 32]).unwrap();
+    conn.execute(
+        "UPDATE votes SET commitment_bundle_json = '{}' WHERE round_id = ?1",
+        [ROUND],
+    )
+    .unwrap();
+    insert_helper_plan(&conn, "{}");
+    let plans = dump_table(&conn, "helper_share_plans");
+    conn.pragma_update(None, "user_version", 25).unwrap();
+
+    migrate(&mut conn).unwrap();
+    migrate(&mut conn).unwrap();
+
+    assert_eq!(dump_table(&conn, "helper_share_plans"), plans);
+    let suite = |round_id: &str| -> u32 {
+        conn.query_row(
+            "SELECT crypto_suite FROM rounds WHERE round_id = ?1",
+            [round_id],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!((suite(ROUND), suite(SUITE_1_ROUND)), (0, 1));
+    let mut fresh = Connection::open_in_memory().unwrap();
+    migrate(&mut fresh).unwrap();
+    assert_eq!(schema_objects(&conn), schema_objects(&fresh));
+
+    conn.execute("UPDATE helper_share_plans SET format_version = 2", [])
+        .unwrap();
+    assert!(conn
+        .execute("UPDATE helper_share_plans SET format_version = 3", [])
         .is_err());
 }

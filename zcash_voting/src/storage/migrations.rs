@@ -2,7 +2,7 @@ use rusqlite::{Connection, TransactionBehavior};
 
 use crate::VotingError;
 
-const CURRENT_VERSION: u32 = 25;
+const CURRENT_VERSION: u32 = 26;
 
 /// Schema version that `001_init.sql` produces, and the oldest version that can
 /// be upgraded in place.
@@ -160,6 +160,7 @@ END;",
         "ALTER TABLE proofs ADD COLUMN circuit_key_fingerprint BLOB \
          CHECK(circuit_key_fingerprint IS NULL OR length(circuit_key_fingerprint) = 32);",
     ),
+    (25, include_str!("migrations/008_suite1.sql")),
 ];
 
 const RESET_SQL: &str = "DROP TABLE IF EXISTS combined_cast_rejections;
@@ -295,14 +296,14 @@ fn reconcile_combined_preview(conn: &Connection) -> Result<bool, VotingError> {
     }
     let expected = Connection::open_in_memory().map_err(migration_error)?;
     expected
-        .execute_batch(include_str!("migrations/001_init.sql"))
+        .execute_batch(&init_schema_before_suite1())
         .map_err(migration_error)?;
     // The preview predates the combined-cast rejection ledger, which the
     // version-23 ladder entry below creates. It is therefore not part of what
     // identifies a preview schema, and leaving it in the expected fingerprint
     // would refuse every preview database instead of upgrading it. The same
     // holds for the proof key fingerprint, which the version-24 ladder entry
-    // adds.
+    // adds, and the suite 1 changes of version 26.
     expected
         .execute_batch(
             "DROP TRIGGER IF EXISTS combined_cast_rejections_monotonic_streak;
@@ -326,6 +327,19 @@ fn reconcile_combined_preview(conn: &Connection) -> Result<bool, VotingError> {
     conn.execute_batch("ALTER TABLE bundles ADD COLUMN delegation_pczt BLOB;")
         .map_err(migration_error)?;
     Ok(true)
+}
+
+/// `001_init.sql` without version 26's derived round suite and plan format 2.
+fn init_schema_before_suite1() -> String {
+    include_str!("migrations/001_init.sql")
+        .replace(
+            "    crypto_suite        INTEGER GENERATED ALWAYS AS (CASE length(ea_pk) WHEN 67 THEN 1 ELSE 0 END) VIRTUAL,\n",
+            "",
+        )
+        .replace(
+            "CHECK (format_version IN (1, 2))",
+            "CHECK (format_version = 1)",
+        )
 }
 
 /// Whether the sidecar holds the lifecycle table at all.

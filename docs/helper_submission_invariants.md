@@ -1869,6 +1869,8 @@ view has no separate attempting field, so it merges those helpers into
 `ambiguous_urls`. Older hosts therefore retain the required poll-only behavior
 without learning a new state or making an interrupted POST eligible again.
 
+Schema version 26 lets a plan's `format_version` be 2.
+
 Persisted helper URLs from older code are canonicalized when read. Legacy
 identities that no longer satisfy helper URL rules are never contacted,
 polled, or counted, and never make a round unreadable — but they are recorded
@@ -1889,7 +1891,8 @@ Regression tests: `migrate_from_launch_version_preserves_delegation_state`,
 `test_migrate_rejects_newer_database_version`,
 `persisted_desired_target_replenishes_when_the_fleet_expands`,
 `legacy_target_above_protocol_cap_is_effectively_clamped`,
-`share_delegation_view_treats_attempting_helpers_as_ambiguous`, and
+`share_delegation_view_treats_attempting_helpers_as_ambiguous`,
+`v25_derives_round_suites_and_accepts_plan_format_2`, and
 `test_share_delegation_lifecycle`. Confirmation synchronization is covered by
 `records_vote_confirmation_atomically`,
 `records_vote_batch_confirmation_replay_and_helper_positions`, and

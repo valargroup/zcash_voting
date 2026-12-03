@@ -68,7 +68,10 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::{
-    round_auth::{RoundAuthPayloadV2, ROUND_AUTH_VERSION_V2},
+    crypto_suite::CryptoSuite,
+    round_auth::{
+        RoundAuthPayloadV2, RoundAuthPayloadV3, ROUND_AUTH_VERSION_V2, ROUND_AUTH_VERSION_V3,
+    },
     types::validate_vote_round_id_hex,
 };
 
@@ -267,10 +270,10 @@ impl ResolvedVotingConfig {
             .ok_or_else(|| VotingConfigError::RemoteAuthenticationFailed {
                 message: format!("round {round_id} is not authenticated in resolved voting config"),
             })?;
-        if trusted_round.ea_pk.len() != ROUND_PARAM_BYTE_LEN {
+        if CryptoSuite::for_ea_pk(&trusted_round.ea_pk).is_err() {
             return Err(VotingConfigError::InvalidInput {
                 message: format!(
-                    "authenticated round {round_id} has invalid ea_pk length: expected {ROUND_PARAM_BYTE_LEN} bytes"
+                    "authenticated round {round_id} has an invalid ea_pk: expected a 32-byte Pallas or 67-byte P-521 key"
                 ),
             });
         }
@@ -885,6 +888,9 @@ struct WireVotingServiceConfig {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 struct RoundEntry {
     auth_version: u32,
+    /// Signed only by v3 entries; absent means suite 0.
+    #[serde(default)]
+    crypto_suite: u32,
     #[serde(with = "base64_bytes")]
     ea_pk: Vec<u8>,
     signatures: Vec<RoundSignature>,
@@ -1089,16 +1095,38 @@ fn authenticate_dynamic_rounds(
     }
 }
 
+/// Returns the signed bytes for `entry`, or `None` when its version, suite
+/// and key length do not form a payload this wallet can verify.
+///
+/// v2 signs a 32-byte suite 0 key. v3 signs the suite and a key whose length
+/// that suite fixes.
+fn round_auth_payload(
+    round_id: [u8; 32],
+    entry: &RoundEntry,
+    pir_layout: PirLayout,
+) -> Option<Vec<u8>> {
+    match entry.auth_version {
+        ROUND_AUTH_VERSION_V2 if entry.crypto_suite == CryptoSuite::Pallas.id() => {
+            let ea_pk = <[u8; 32]>::try_from(entry.ea_pk.as_slice()).ok()?;
+            Some(RoundAuthPayloadV2::new(round_id, ea_pk, pir_layout).to_bytes())
+        }
+        ROUND_AUTH_VERSION_V3 => {
+            let suite = CryptoSuite::from_id(entry.crypto_suite)?;
+            (entry.ea_pk.len() == suite.ea_pk_len()).then(|| {
+                RoundAuthPayloadV3::new(round_id, suite.id(), &entry.ea_pk, pir_layout).to_bytes()
+            })
+        }
+        _ => None,
+    }
+}
+
 fn verify_round_entry(
     round_id: &str,
     entry: &RoundEntry,
     trusted_keys: &[TrustedKey],
     pir_layout: PirLayout,
 ) -> bool {
-    if entry.auth_version != ROUND_AUTH_VERSION_V2
-        || entry.ea_pk.len() != 32
-        || entry.signatures.is_empty()
-    {
+    if entry.signatures.is_empty() {
         return false;
     }
     // Round keys are hex-validated during dynamic-config validation, but decode
@@ -1109,10 +1137,9 @@ fn verify_round_entry(
     let Ok(round_id_bytes) = <[u8; 32]>::try_from(round_id_bytes.as_slice()) else {
         return false;
     };
-    let Ok(ea_pk) = <[u8; 32]>::try_from(entry.ea_pk.as_slice()) else {
+    let Some(payload) = round_auth_payload(round_id_bytes, entry, pir_layout) else {
         return false;
     };
-    let payload = RoundAuthPayloadV2::new(round_id_bytes, ea_pk, pir_layout).to_bytes();
 
     for signature in &entry.signatures {
         let Some(key) = trusted_keys
@@ -1756,6 +1783,80 @@ mod tests {
         assert_eq!(resolved.skipped_round_ids, vec![ROUND_ID.to_string()]);
     }
 
+    /// A suite 1 round key: a SEC1 compressed P-521 point from the
+    /// voting-circuits bridge vectors.
+    const P521_ROUND_KEY: &str = "0200eaf4434ee36db1fc25630219647b591d645d671601b3f34fe82bee0a5386cbc1c151dfb9e8cb120d0ee1796de01596b102b0be4a081a88bf32bd2d02370492989b";
+
+    /// Builds a v3 round entry for `ROUND_ID` signed over `signed_*` and
+    /// advertising `entry_*`.
+    fn round_auth_v3_entry(
+        signing_key: &SigningKey,
+        signed_suite: u32,
+        signed_ea_pk: &[u8],
+        entry_suite: u32,
+        entry_ea_pk: &[u8],
+    ) -> serde_json::Value {
+        let round_id = hex::decode(ROUND_ID).unwrap().try_into().unwrap();
+        let preimage =
+            RoundAuthPayloadV3::new(round_id, signed_suite, signed_ea_pk, test_pir_layout())
+                .to_bytes();
+        serde_json::json!({
+            "auth_version": 3,
+            "crypto_suite": entry_suite,
+            "ea_pk": BASE64.encode(entry_ea_pk),
+            "signatures": [{
+                "key_id": "k1",
+                "alg": "ed25519",
+                "sig": BASE64.encode(signing_key.sign(&preimage).to_bytes())
+            }]
+        })
+    }
+
+    #[test]
+    fn dynamic_resolution_authenticates_round_auth_v3_suite_1_rounds() {
+        let trusted_key = SigningKey::from_bytes(&[3u8; 32]);
+        let ea_pk = hex::decode(P521_ROUND_KEY).unwrap();
+        let mut dynamic: serde_json::Value =
+            serde_json::from_slice(&dynamic_bytes(&trusted_key)).unwrap();
+        dynamic["rounds"][ROUND_ID] = round_auth_v3_entry(&trusted_key, 1, &ea_pk, 1, &ea_pk);
+
+        let resolved =
+            resolve_test_dynamic(&trusted_key, &serde_json::to_vec(&dynamic).unwrap()).unwrap();
+
+        assert!(resolved.skipped_round_ids.is_empty());
+        let params = resolved
+            .trusted_voting_round_params(ROUND_ID.to_string(), 1, vec![1; 32], vec![2; 32])
+            .unwrap();
+        assert_eq!(params.ea_pk, ea_pk);
+    }
+
+    #[test]
+    fn dynamic_resolution_skips_tampered_round_auth_v3_entries() {
+        let trusted_key = SigningKey::from_bytes(&[3u8; 32]);
+        let ea_pk = hex::decode(P521_ROUND_KEY).unwrap();
+        let mut other_key = ea_pk.clone();
+        other_key[66] ^= 1;
+        let tampered = [
+            // The advertised suite differs from the signed one.
+            round_auth_v3_entry(&trusted_key, 1, &ea_pk, 0, &ea_pk),
+            // The advertised key differs from the signed one.
+            round_auth_v3_entry(&trusted_key, 1, &ea_pk, 1, &other_key),
+            // A suite 1 key signed as suite 0 has the wrong length for its suite.
+            round_auth_v3_entry(&trusted_key, 0, &ea_pk, 0, &ea_pk),
+        ];
+        for entry in tampered {
+            let mut dynamic: serde_json::Value =
+                serde_json::from_slice(&dynamic_bytes(&trusted_key)).unwrap();
+            dynamic["rounds"][ROUND_ID] = entry;
+
+            let resolved =
+                resolve_test_dynamic(&trusted_key, &serde_json::to_vec(&dynamic).unwrap()).unwrap();
+
+            assert!(resolved.authenticated_rounds.is_empty());
+            assert_eq!(resolved.skipped_round_ids, vec![ROUND_ID.to_string()]);
+        }
+    }
+
     #[test]
     fn dynamic_resolution_skips_round_entry_replayed_under_different_round_id() {
         let trusted_key = SigningKey::from_bytes(&[3u8; 32]);
@@ -2009,7 +2110,7 @@ mod tests {
             .unwrap_err();
 
         assert!(matches!(err, VotingConfigError::InvalidInput { .. }));
-        assert!(err.to_string().contains("has invalid ea_pk length"));
+        assert!(err.to_string().contains("has an invalid ea_pk"));
     }
 
     #[test]

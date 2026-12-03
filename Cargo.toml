@@ -43,3 +43,10 @@ split-debuginfo = "unpacked"
 
 [profile.dev.package."*"]
 debug = false
+
+# Temporary pin of the suite 1 (P-521) voting-circuits work until it is
+# released. Both crates come from the same revision so the circuits and the
+# wallet share one `voting-crypto-deps`.
+[patch.crates-io]
+voting-circuits = { git = "https://github.com/valargroup/voting-circuits", rev = "07f36ad7722ba4809ab64dea49590929afcfd6c1" }
+voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits", rev = "07f36ad7722ba4809ab64dea49590929afcfd6c1" }
