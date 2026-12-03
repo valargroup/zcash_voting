@@ -117,7 +117,7 @@ impl SnapshotBuilder {
                     vote_authority_note_new: &recovery.vote_authority_note_new,
                     vote_commitment: &recovery.vote_commitment,
                     proposal_id: recovery.proposal_id,
-                    ea_pk_digest: None,
+                    ea_pk_digest: recovery.suite1.as_ref().map(|suite1| &suite1.ea_pk_digest),
                 },
             )
             .collect::<Vec<_>>();
@@ -202,6 +202,7 @@ pub(super) fn recovery_bundle(
     choice: u32,
 ) -> VoteRecoveryBundle {
     VoteRecoveryBundle {
+        suite1: None,
         vote_round_id: ROUND.to_string(),
         bundle_index,
         proposal_id,

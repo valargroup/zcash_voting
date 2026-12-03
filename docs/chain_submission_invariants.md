@@ -244,7 +244,10 @@ encoded in this order: `vote_round_id`, `bundle_index`, `proposal_id`,
 `van_nullifier`, `vote_authority_note_new`, `vote_commitment`, `proof`,
 `shares_hash`, `r_vpk`, `alpha_v`, `vote_auth_sig`, `encrypted_shares`,
 `share_blinds`, `share_comms`, and `batch`. An encrypted-share member is `c1`,
-`c2`, `share_index`, `plaintext_value`, and `randomness`. A batch member appends
+`c2`, `share_index`, `plaintext_value`, and `randomness`. A suite 1 vote adds
+`ea_pk_digest` and the `p521_shares` sequence after `share_comms`, each share
+being `share_index`, `commitment`, `ciphertext`, and `bridge_proof`; a suite 0
+vote adds neither, so its digest is unchanged. A batch member appends
 `batch.digest`, `batch.index`, and `batch.size`; a singleton encodes only the
 literal `singleton` batch value. Every named sequence first emits
 `<tag>.count`, then uses decimal zero-based indexes in its element tags.

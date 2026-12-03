@@ -1056,14 +1056,15 @@ For current POST classification:
 | 2xx with missing or unknown submission status | Ambiguous | Never |
 | Other 5xx statuses | Ambiguous non-transient failure | Never |
 | Other non-2xx statuses | Definite non-transient failure | Never |
-| Body outside the closed `VoteShareWire` schema | Local definite failure | No request |
+| Body outside both closed share schemas | Local definite failure | No request |
 
-Caller-supplied bodies are parsed as the closed `VoteShareWire` schema,
-validated, and canonically reserialized before submission. Invalid JSON,
-unknown or duplicate fields, oversized bodies, noncanonical encodings, and
-protocol-invalid values are rejected before the submission enters the scored
-network path. Rejection therefore performs no request and does not increment
-or clear the selected helper's health state.
+Caller-supplied bodies are parsed as one of the closed share schemas
+(`VoteShareWire` or `VoteShareWireV2`), validated, and canonically
+reserialized before submission. Invalid JSON, unknown or duplicate fields,
+oversized bodies, noncanonical encodings, and protocol-invalid values are
+rejected before the submission enters the scored network path. Rejection
+therefore performs no request and does not increment or clear the selected
+helper's health state.
 
 Every 5xx response is ambiguous because the helper may have processed the
 share before returning a server error. The narrower set `500`, `502`, `503`,
@@ -1869,7 +1870,10 @@ view has no separate attempting field, so it merges those helpers into
 `ambiguous_urls`. Older hosts therefore retain the required poll-only behavior
 without learning a new state or making an interrupted POST eligible again.
 
-Schema version 26 lets a plan's `format_version` be 2.
+Schema version 26 lets a plan's `format_version` be 2. A plan for a suite 1
+vote, whose shares go out in wire v2, is written as format 2, and a suite 0
+plan stays format 1. Loading a plan whose format disagrees with the committed
+vote's shares is an error rather than a silent replan.
 
 Persisted helper URLs from older code are canonicalized when read. Legacy
 identities that no longer satisfy helper URL rules are never contacted,
@@ -1945,13 +1949,21 @@ decodes to exactly 32 bytes; the bytes must encode a canonical Pallas
 base-field element. Share IDs in status paths are exactly 64 hexadecimal
 characters. Both are normalized to lowercase hexadecimal.
 
-Direct POST APIs require the closed `VoteShareWire` schema. They reject unknown
-or duplicate fields, bodies larger than 4096 bytes, noncanonical encodings,
-unsafe integer values, and invalid round identity, proposal, option, share,
-tree-position, or `submit_at` fields, then canonically reserialize the body
-before dispatch. Crate-generated payloads additionally validate their
-relationship to persisted recovery material. One helper request contains only
-the selected encrypted share, never the complete `all_enc_shares` collection.
+Direct POST APIs accept a body in either closed share schema: `VoteShareWire`
+(helper wire v1) or `VoteShareWireV2` (wire v2). Payloads the SDK builds pick
+the schema from the committed vote's suite: v1 for a suite 0 share and v2 for
+a suite 1 share. They reject unknown or duplicate fields, bodies larger than
+4096 bytes, noncanonical encodings, unsafe integer values, and invalid round
+identity, proposal, option, share, tree-position, or `submit_at` fields, then
+canonically reserialize the body before dispatch. Crate-generated payloads
+additionally validate their relationship to persisted recovery material. One
+helper request contains only the selected encrypted share, never the complete
+`all_enc_shares` collection.
+
+A wire v2 request replaces `enc_share` with `p521_share`: the share's index,
+its Pallas commitment `P`, its P-521 ciphertext `A || B` and its bridge proof.
+It never carries the share's `rho`, `r` or plaintext value, and the wallet
+does not persist them either.
 
 Enforcement:
 [`helper/url.rs`](../zcash_voting/src/helper/url.rs),

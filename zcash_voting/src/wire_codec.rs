@@ -18,10 +18,11 @@ use crate::{
     phases::WorkflowPhase,
     recovery, session,
     types::{
-        validate_32_bytes, validate_encrypted_shares, validate_proposal_id, validate_round_params,
-        validate_share_index, validate_vote_chain_id, validate_vote_round_id_hex, Network, NoteRef,
-        RoundBoundVotingHotkeyTarget, SelectedNotes, SharePayload, VotingError, VotingErrorKind,
-        VotingHotkeyTarget, MAX_VOTE_OPTIONS,
+        validate_32_bytes, validate_encrypted_shares, validate_p521_share, validate_proposal_id,
+        validate_round_params, validate_share_index, validate_vote_chain_id,
+        validate_vote_round_id_hex, Network, NoteRef, RoundBoundVotingHotkeyTarget, SelectedNotes,
+        ShareCiphertext, SharePayload, VotingError, VotingErrorKind, VotingHotkeyTarget,
+        MAX_VOTE_OPTIONS,
     },
     vote::{SignedVoteBatch, SignedVoteCommitment, SignedVoteCommitments, VoteSubmission},
     wire::{
@@ -42,9 +43,9 @@ use crate::{
         ShareTrackingRunReportView, ShareWorkflowRecoveryView, SignedDelegationPayloadView,
         SignedVoteBatchView, SignedVoteCommitmentView, SignedVoteCommitmentsView,
         SubmissionDiagnosticView, VoteCommitStageKind, VoteCommitmentBatchWire, VoteCommitmentWire,
-        VoteKeyView, VoteRecoveryView, VoteRecoveryWorkView, VoteShareWire, VotingErrorKindView,
-        VotingErrorView, VotingHotkeyTargetV1, VotingNoteRefView, VotingNoteSelectionResultView,
-        VotingRoundParams,
+        VoteKeyView, VoteRecoveryView, VoteRecoveryWorkView, VoteShareWire, VoteShareWireV2,
+        VotingErrorKindView, VotingErrorView, VotingHotkeyTargetV1, VotingNoteRefView,
+        VotingNoteSelectionResultView, VotingRoundParams,
     },
     BundlePolicy,
 };
@@ -245,31 +246,31 @@ impl VoteShareWire {
     /// Returns [`VotingError::InvalidInput`] when the JSON or any share field
     /// violates the helper request contract.
     pub fn from_json(json: &str) -> Result<Self, VotingError> {
-        if json.len() > MAX_VOTE_SHARE_JSON_BYTES {
-            return Err(VotingError::InvalidInput {
-                message: format!("vote share JSON exceeds {MAX_VOTE_SHARE_JSON_BYTES} bytes"),
-            });
-        }
-        let wire: Self = serde_json::from_str(json).map_err(|e| VotingError::InvalidInput {
-            message: format!("invalid vote share JSON: {e}"),
-        })?;
+        let wire: Self = parse_share_json(json)?;
         wire.validate()?;
         Ok(wire)
     }
 
+    /// Builds the v1 request for a suite 0 payload. A suite 1 payload is
+    /// rejected; it is sent as [`VoteShareWireV2`].
     pub fn from_payload(
         payload: &SharePayload,
         vc_tree_position: Option<u64>,
         submit_at: u64,
     ) -> Result<Self, VotingError> {
         crate::types::validate_vote_round_id_hex(&payload.vote_round_id)?;
+        let ShareCiphertext::Pallas(encrypted_share) = &payload.enc_share else {
+            return Err(VotingError::InvalidInput {
+                message: "a suite 1 share is sent in helper wire v2".to_string(),
+            });
+        };
         let wire = Self {
             vote_round_id: payload.vote_round_id.clone(),
             shares_hash: b64(&payload.shares_hash),
             proposal_id: payload.proposal_id,
             vote_decision: payload.vote_decision,
-            encrypted_share: payload.enc_share.clone(),
-            share_index: payload.enc_share.share_index,
+            encrypted_share: encrypted_share.clone(),
+            share_index: encrypted_share.share_index,
             vc_tree_position: helper_tree_position(
                 vc_tree_position.unwrap_or(payload.tree_position),
             )?,
@@ -301,17 +302,6 @@ impl VoteShareWire {
     }
 
     fn validate(&self) -> Result<(), VotingError> {
-        validate_vote_round_id_hex(&self.vote_round_id)?;
-        validate_canonical_field_b64_32(&self.shares_hash, "shares_hash")?;
-        validate_proposal_id(self.proposal_id)?;
-        if self.vote_decision >= MAX_VOTE_OPTIONS {
-            return Err(VotingError::InvalidInput {
-                message: format!(
-                    "vote_decision must be in [0, {MAX_VOTE_OPTIONS}), got {}",
-                    self.vote_decision
-                ),
-            });
-        }
         validate_encrypted_shares(std::slice::from_ref(&self.encrypted_share))?;
         validate_share_index(self.share_index)?;
         if self.share_index != self.encrypted_share.share_index {
@@ -319,23 +309,132 @@ impl VoteShareWire {
                 message: "share_index must match enc_share.share_index".to_string(),
             });
         }
-        helper_tree_position(self.vc_tree_position)?;
-        if self.share_comms.len() != crate::share_policy::VOTE_COMMITMENT_SHARE_COUNT {
-            return Err(VotingError::InvalidInput {
-                message: format!(
-                    "share_comms must have exactly {} entries, got {}",
-                    crate::share_policy::VOTE_COMMITMENT_SHARE_COUNT,
-                    self.share_comms.len()
-                ),
-            });
-        }
-        for (index, share_comm) in self.share_comms.iter().enumerate() {
-            validate_canonical_field_b64_32(share_comm, &format!("share_comms[{index}]"))?;
-        }
-        validate_canonical_field_b64_32(&self.primary_blind, "primary_blind")?;
-        json_safe_u64(self.submit_at, "submit_at")?;
-        Ok(())
+        validate_share_request_fields(ShareRequestFields {
+            vote_round_id: &self.vote_round_id,
+            shares_hash: &self.shares_hash,
+            proposal_id: self.proposal_id,
+            vote_decision: self.vote_decision,
+            vc_tree_position: self.vc_tree_position,
+            share_comms: &self.share_comms,
+            primary_blind: &self.primary_blind,
+            submit_at: self.submit_at,
+        })
     }
+}
+
+impl VoteShareWireV2 {
+    /// Parses and validates one helper wire v2 request from JSON, with the
+    /// same closed-schema rules as [`VoteShareWire::from_json`].
+    pub fn from_json(json: &str) -> Result<Self, VotingError> {
+        let wire: Self = parse_share_json(json)?;
+        wire.validate()?;
+        Ok(wire)
+    }
+
+    /// Builds the v2 request for a suite 1 payload. A suite 0 payload is
+    /// rejected; it is sent as [`VoteShareWire`].
+    pub fn from_payload(
+        payload: &SharePayload,
+        vc_tree_position: Option<u64>,
+        submit_at: u64,
+    ) -> Result<Self, VotingError> {
+        let ShareCiphertext::P521(p521_share) = &payload.enc_share else {
+            return Err(VotingError::InvalidInput {
+                message: "a suite 0 share is sent in helper wire v1".to_string(),
+            });
+        };
+        let wire = Self {
+            vote_round_id: payload.vote_round_id.clone(),
+            shares_hash: b64(&payload.shares_hash),
+            proposal_id: payload.proposal_id,
+            vote_decision: payload.vote_decision,
+            p521_share: p521_share.clone(),
+            vc_tree_position: helper_tree_position(
+                vc_tree_position.unwrap_or(payload.tree_position),
+            )?,
+            share_comms: payload.share_comms.iter().map(b64).collect(),
+            primary_blind: b64(&payload.primary_blind),
+            submit_at: json_safe_u64(submit_at, "submit_at")?,
+        };
+        wire.validate()?;
+        Ok(wire)
+    }
+
+    pub fn to_json(&self) -> Result<String, VotingError> {
+        self.validate()?;
+        serde_json::to_string(self).map_err(|e| VotingError::Internal {
+            message: format!("serialize vote share wire v2 JSON failed: {e}"),
+        })
+    }
+
+    fn validate(&self) -> Result<(), VotingError> {
+        validate_p521_share(&self.p521_share)?;
+        validate_share_request_fields(ShareRequestFields {
+            vote_round_id: &self.vote_round_id,
+            shares_hash: &self.shares_hash,
+            proposal_id: self.proposal_id,
+            vote_decision: self.vote_decision,
+            vc_tree_position: self.vc_tree_position,
+            share_comms: &self.share_comms,
+            primary_blind: &self.primary_blind,
+            submit_at: self.submit_at,
+        })
+    }
+}
+
+/// Size-checks and decodes a helper share request of either wire version.
+fn parse_share_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, VotingError> {
+    if json.len() > MAX_VOTE_SHARE_JSON_BYTES {
+        return Err(VotingError::InvalidInput {
+            message: format!("vote share JSON exceeds {MAX_VOTE_SHARE_JSON_BYTES} bytes"),
+        });
+    }
+    serde_json::from_str(json).map_err(|e| VotingError::InvalidInput {
+        message: format!("invalid vote share JSON: {e}"),
+    })
+}
+
+/// The share request fields that helper wire v1 and v2 have in common.
+struct ShareRequestFields<'a> {
+    vote_round_id: &'a str,
+    shares_hash: &'a str,
+    proposal_id: u32,
+    vote_decision: u32,
+    vc_tree_position: u64,
+    share_comms: &'a [String],
+    primary_blind: &'a str,
+    submit_at: u64,
+}
+
+/// Validates the fields both helper wire versions share.
+fn validate_share_request_fields(fields: ShareRequestFields<'_>) -> Result<(), VotingError> {
+    validate_vote_round_id_hex(fields.vote_round_id)?;
+    validate_canonical_field_b64_32(fields.shares_hash, "shares_hash")?;
+    validate_proposal_id(fields.proposal_id)?;
+    if fields.vote_decision >= MAX_VOTE_OPTIONS {
+        return Err(VotingError::InvalidInput {
+            message: format!(
+                "vote_decision must be in [0, {MAX_VOTE_OPTIONS}), got {}",
+                fields.vote_decision
+            ),
+        });
+    }
+    helper_tree_position(fields.vc_tree_position)?;
+    if fields.share_comms.len() != crate::share_policy::VOTE_COMMITMENT_SHARE_COUNT {
+        return Err(VotingError::InvalidInput {
+            message: format!(
+                "share_comms must have exactly {} entries, got {}",
+                crate::share_policy::VOTE_COMMITMENT_SHARE_COUNT,
+                fields.share_comms.len()
+            ),
+        });
+    }
+    for (index, share_comm) in fields.share_comms.iter().enumerate() {
+        validate_canonical_field_b64_32(share_comm, &format!("share_comms[{index}]"))?;
+    }
+    validate_canonical_field_b64_32(fields.primary_blind, "primary_blind")?;
+    json_safe_u64(fields.submit_at, "submit_at")?;
+    Ok(())
 }
 
 fn decode_canonical_b64_32(value: &str, field: &str) -> Result<[u8; 32], VotingError> {
@@ -397,7 +496,7 @@ impl TryFrom<&SignedVoteCommitment> for VoteCommitmentWire {
             anchor_height: commitment.anchor_height,
             r_vpk: b64(commitment.r_vpk),
             vote_auth_sig: b64(commitment.vote_auth_sig),
-            ea_pk_digest: None,
+            ea_pk_digest: commitment.ea_pk_digest.map(b64),
         })
     }
 }
@@ -417,7 +516,7 @@ impl TryFrom<&VoteSubmission> for VoteCommitmentWire {
             anchor_height: submission.anchor_height,
             r_vpk: b64(submission.r_vpk),
             vote_auth_sig: b64(submission.vote_auth_sig),
-            ea_pk_digest: None,
+            ea_pk_digest: submission.ea_pk_digest.map(b64),
         })
     }
 }
@@ -435,12 +534,21 @@ impl SignedVoteCommitment {
 }
 
 impl SharePayload {
+    /// Serializes the helper request for this share: wire v1 for a suite 0
+    /// share and wire v2 for a suite 1 share.
     pub fn to_wire_json(
         &self,
         vc_tree_position: Option<u64>,
         submit_at: u64,
     ) -> Result<String, VotingError> {
-        VoteShareWire::from_payload(self, vc_tree_position, submit_at)?.to_json()
+        match self.enc_share {
+            ShareCiphertext::Pallas(_) => {
+                VoteShareWire::from_payload(self, vc_tree_position, submit_at)?.to_json()
+            }
+            ShareCiphertext::P521(_) => {
+                VoteShareWireV2::from_payload(self, vc_tree_position, submit_at)?.to_json()
+            }
+        }
     }
 }
 
@@ -2159,6 +2267,7 @@ mod tests {
             share_comms: vec![],
             r_vpk: [0x16; 32],
             vote_auth_sig: [0x17; 64],
+            ea_pk_digest: None,
             commitment_bundle_json: "{}".to_string(),
         };
 
@@ -2176,17 +2285,71 @@ mod tests {
     }
 
     #[test]
+    fn suite_1_share_serializes_as_wire_v2_without_secrets() {
+        let share = crate::types::tests::vector_p521_share(1);
+        let payload = SharePayload {
+            vote_round_id: "01".repeat(32),
+            shares_hash: field_bytes(1),
+            proposal_id: 9,
+            vote_decision: 2,
+            enc_share: ShareCiphertext::P521(share.clone()),
+            tree_position: 99,
+            all_enc_shares: Vec::new(),
+            share_comms: full_share_comms(),
+            primary_blind: field_bytes(4),
+        };
+
+        let json = payload.to_wire_json(None, 123).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let keys = value.as_object().unwrap().keys().collect::<Vec<_>>();
+        assert_eq!(
+            keys,
+            [
+                "p521_share",
+                "primary_blind",
+                "proposal_id",
+                "share_comms",
+                "shares_hash",
+                "submit_at",
+                "tree_position",
+                "vote_decision",
+                "vote_round_id",
+            ]
+        );
+        assert_eq!(
+            value["p521_share"],
+            serde_json::json!({
+                "share_index": 1,
+                "commitment": b64(&share.commitment),
+                "ciphertext": b64(&share.ciphertext),
+                "bridge_proof": b64(&share.bridge_proof),
+            })
+        );
+        assert_eq!(value["tree_position"], 99);
+        assert_eq!(value["submit_at"], 123);
+        assert_eq!(VoteShareWireV2::from_json(&json).unwrap().p521_share, share);
+        assert!(VoteShareWire::from_json(&json).is_err());
+
+        // A ciphertext point that is not a SEC1 compressed P-521 point is refused.
+        let mut identity_a = value.clone();
+        let mut ciphertext = share.ciphertext.clone();
+        ciphertext[..67].fill(0);
+        identity_a["p521_share"]["ciphertext"] = serde_json::json!(b64(&ciphertext));
+        assert!(VoteShareWireV2::from_json(&identity_a.to_string()).is_err());
+    }
+
+    #[test]
     fn vote_share_wire_json_contains_only_assigned_encrypted_share() {
         let payload = SharePayload {
             vote_round_id: "01".repeat(32),
             shares_hash: field_bytes(1),
             proposal_id: 9,
             vote_decision: 2,
-            enc_share: crate::WireEncryptedShare {
+            enc_share: ShareCiphertext::Pallas(crate::WireEncryptedShare {
                 c1: point_bytes(2),
                 c2: point_bytes(3),
                 share_index: 1,
-            },
+            }),
             tree_position: 99,
             all_enc_shares: vec![
                 crate::WireEncryptedShare {
@@ -2210,8 +2373,11 @@ mod tests {
         assert_eq!(value.get("submit_at").unwrap().as_u64().unwrap(), 123);
         assert_eq!(value["vote_round_id"], "01".repeat(32));
         assert_eq!(value["enc_share"]["share_index"].as_u64().unwrap(), 1);
-        assert_eq!(value["enc_share"]["c1"], b64(&payload.enc_share.c1));
-        assert_eq!(value["enc_share"]["c2"], b64(&payload.enc_share.c2));
+        let ShareCiphertext::Pallas(share) = &payload.enc_share else {
+            unreachable!("the fixture is a suite 0 share")
+        };
+        assert_eq!(value["enc_share"]["c1"], b64(&share.c1));
+        assert_eq!(value["enc_share"]["c2"], b64(&share.c2));
         assert!(
             value.get("all_enc_shares").is_none(),
             "helper wire JSON does not include all_enc_shares"
@@ -2241,11 +2407,11 @@ mod tests {
             shares_hash: vec![0x21; 32],
             proposal_id: 1,
             vote_decision: 1,
-            enc_share: crate::WireEncryptedShare {
+            enc_share: ShareCiphertext::Pallas(crate::WireEncryptedShare {
                 c1: vec![0x22; 32],
                 c2: vec![0x23; 32],
                 share_index: 0,
-            },
+            }),
             tree_position: MAX_SAFE_JSON_INTEGER + 1,
             all_enc_shares: vec![],
             share_comms: vec![],
@@ -2276,11 +2442,11 @@ mod tests {
             shares_hash: vec![0x21; 32],
             proposal_id: 1,
             vote_decision: 1,
-            enc_share: crate::WireEncryptedShare {
+            enc_share: ShareCiphertext::Pallas(crate::WireEncryptedShare {
                 c1: vec![0x22; 32],
                 c2: vec![0x23; 32],
                 share_index: 0,
-            },
+            }),
             tree_position: 1,
             all_enc_shares: vec![],
             share_comms: vec![],
@@ -2301,11 +2467,11 @@ mod tests {
                 shares_hash: field_bytes(1),
                 proposal_id: 1,
                 vote_decision: 1,
-                enc_share: crate::WireEncryptedShare {
+                enc_share: ShareCiphertext::Pallas(crate::WireEncryptedShare {
                     c1: point_bytes(2),
                     c2: point_bytes(3),
                     share_index: 0,
-                },
+                }),
                 tree_position: 1,
                 all_enc_shares: vec![],
                 share_comms: full_share_comms(),
@@ -2523,6 +2689,7 @@ mod tests {
             share_comms: full_share_comm_arrays(),
             r_vpk: [10; 32],
             vote_auth_sig: [9; 64],
+            ea_pk_digest: None,
             commitment_bundle_json: "{\"proposal_id\":2}".to_string(),
         }
     }

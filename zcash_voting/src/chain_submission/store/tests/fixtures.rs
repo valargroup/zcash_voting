@@ -58,6 +58,7 @@ pub(super) fn identity() -> ChainSubmissionIdentity {
 
 fn recovery() -> VoteRecoveryBundle {
     VoteRecoveryBundle {
+        suite1: None,
         vote_round_id: ROUND.to_string(),
         bundle_index: 0,
         proposal_id: 1,

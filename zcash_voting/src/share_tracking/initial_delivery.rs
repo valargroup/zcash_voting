@@ -570,7 +570,7 @@ pub(crate) async fn submit_committed_share_to_helpers(
     }
     let payload = payloads
         .iter()
-        .find(|payload| payload.enc_share.share_index == request.share_index)
+        .find(|payload| payload.enc_share.share_index() == request.share_index)
         .ok_or_else(|| VotingError::InvalidInput {
             message: format!(
                 "share_index {} is not present in the committed vote",

@@ -38,7 +38,7 @@ use crate::{
         SHARE_HELPER_PREFLIGHT_SOFT_TIMEOUT_MILLISECONDS,
     },
     types::{validate_vote_round_id_bytes, VotingError},
-    wire::VoteShareWire,
+    wire::{VoteShareWire, VoteShareWireV2},
 };
 
 /// Canonical helper fleet and readiness-ranked planning order.
@@ -1212,14 +1212,12 @@ impl HelperClient {
 }
 
 fn validate_share_body(share_wire_json: &str) -> Result<Vec<u8>, HelperError> {
-    // Parse into the closed wire schema before health scoring or network I/O.
-    // Re-serialization ensures the transport receives only approved fields.
-    let share =
-        VoteShareWire::from_json(share_wire_json).map_err(|_| HelperError::InvalidRequest {
-            message: "share body does not match the vote-share wire schema".to_string(),
-        })?;
-    share
-        .to_json()
+    // Parse into one of the closed wire schemas (v1 for suite 0, v2 for
+    // suite 1) before health scoring or network I/O. Re-serialization ensures
+    // the transport receives only approved fields.
+    VoteShareWire::from_json(share_wire_json)
+        .and_then(|share| share.to_json())
+        .or_else(|_| VoteShareWireV2::from_json(share_wire_json).and_then(|share| share.to_json()))
         .map(String::into_bytes)
         .map_err(|_| HelperError::InvalidRequest {
             message: "share body does not match the vote-share wire schema".to_string(),

@@ -2,8 +2,8 @@
 pub(crate) use crate::backend::{orchard, pasta_curves};
 use crate::types::{
     validate_encrypted_shares, validate_proposal_id, validate_vote_decision,
-    validate_vote_round_id_hex, CastVoteSignature, Network, SharePayload, VoteCommitmentBundle,
-    VotingError, WireEncryptedShare,
+    validate_vote_round_id_hex, CastVoteSignature, Network, ShareCiphertext, SharePayload,
+    VoteCommitmentBundle, VotingError, WireEncryptedShare,
 };
 
 /// Build payloads for helper server (one per share).
@@ -14,6 +14,8 @@ use crate::types::{
 /// position.
 ///
 /// - `enc_shares`: Encrypted shares from `VoteCommitmentBundle.enc_shares`.
+///   A suite 1 commitment ignores them and uses `commitment.suite1`, which
+///   already holds exactly the shares to send.
 /// - `commitment`: The vote commitment bundle (provides the canonical
 ///   lowercase-hex vote_round_id, shares_hash, and proposal_id).
 /// - `vote_decision`: The voter's choice (0-indexed into the proposal's options).
@@ -28,38 +30,57 @@ pub fn build_share_payloads(
     vc_tree_position: u64,
     single_share: bool,
 ) -> Result<Vec<SharePayload>, VotingError> {
-    validate_encrypted_shares(enc_shares)?;
     validate_proposal_id(commitment.proposal_id)?;
     validate_vote_decision(vote_decision, num_options)?;
     validate_vote_round_id_hex(&commitment.vote_round_id)?;
 
-    let all_enc_shares: Vec<WireEncryptedShare> = enc_shares.to_vec();
-
-    // In single-share mode (last-moment votes), only build a payload for share 0
-    // which carries all the voting weight. The remaining 15 zero-value shares are
-    // never sent to the helper, saving 15 ZKP #3 proofs and 15 on-chain transactions.
-    let iter_shares: &[WireEncryptedShare] = if single_share {
-        &enc_shares[..1.min(enc_shares.len())]
-    } else {
-        enc_shares
+    let (shares, all_enc_shares) = match &commitment.suite1 {
+        Some(suite1) => (
+            suite1
+                .shares
+                .iter()
+                .cloned()
+                .map(ShareCiphertext::P521)
+                .collect::<Vec<_>>(),
+            Vec::new(),
+        ),
+        None => {
+            validate_encrypted_shares(enc_shares)?;
+            // In single-share mode (last-moment votes), only build a payload for
+            // share 0, which carries all the voting weight. The remaining 15
+            // zero-value shares are never sent to the helper, saving 15 ZKP #3
+            // proofs and 15 on-chain transactions.
+            let sent = if single_share {
+                &enc_shares[..1.min(enc_shares.len())]
+            } else {
+                enc_shares
+            };
+            (
+                sent.iter()
+                    .cloned()
+                    .map(ShareCiphertext::Pallas)
+                    .collect::<Vec<_>>(),
+                enc_shares.to_vec(),
+            )
+        }
     };
 
-    let mut payloads = Vec::with_capacity(iter_shares.len());
-    for (i, share) in iter_shares.iter().enumerate() {
-        let primary_blind =
-            commitment
-                .share_blinds
-                .get(i)
-                .cloned()
-                .ok_or_else(|| VotingError::InvalidInput {
-                    message: format!("missing primary blind for encrypted share index {i}"),
-                })?;
+    let mut payloads = Vec::with_capacity(shares.len());
+    for share in shares {
+        let index = share.share_index();
+        let primary_blind = commitment
+            .share_blinds
+            .get(index as usize)
+            .cloned()
+            .ok_or_else(|| VotingError::InvalidInput {
+                message: format!("missing primary blind for encrypted share index {index}"),
+            })?;
         payloads.push(SharePayload {
             vote_round_id: commitment.vote_round_id.clone(),
             shares_hash: commitment.shares_hash.clone(),
             proposal_id: commitment.proposal_id,
             vote_decision,
-            enc_share: share.clone(),
+            enc_share: share,
             tree_position: vc_tree_position,
             all_enc_shares: all_enc_shares.clone(),
             share_comms: commitment.share_comms.clone(),
@@ -299,6 +320,7 @@ mod tests {
 
     fn mock_commitment() -> VoteCommitmentBundle {
         VoteCommitmentBundle {
+            suite1: None,
             van_nullifier: vec![0xAA; 32],
             vote_authority_note_new: vec![0xBB; 32],
             vote_commitment: vec![0xCC; 32],
@@ -427,8 +449,8 @@ mod tests {
         assert_eq!(result[0].tree_position, 42);
         assert_eq!(result[0].vote_round_id, ROUND_ID);
         assert_eq!(result[0].shares_hash, commitment.shares_hash);
-        assert_eq!(result[0].enc_share.share_index, 0);
-        assert_eq!(result[1].enc_share.share_index, 1);
+        assert_eq!(result[0].enc_share.share_index(), 0);
+        assert_eq!(result[1].enc_share.share_index(), 1);
     }
 
     #[test]

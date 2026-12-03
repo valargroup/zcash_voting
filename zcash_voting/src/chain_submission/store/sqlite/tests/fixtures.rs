@@ -27,6 +27,7 @@ pub(super) fn temporary_path(label: &str) -> String {
 
 pub(super) fn recovery() -> VoteRecoveryBundle {
     VoteRecoveryBundle {
+        suite1: None,
         vote_round_id: ROUND.to_string(),
         bundle_index: 0,
         proposal_id: 1,
@@ -120,7 +121,7 @@ pub(super) fn store_two_vote_batch(db: &VotingDb) -> [u8; 32] {
                 vote_authority_note_new: &recovery.vote_authority_note_new,
                 vote_commitment: &recovery.vote_commitment,
                 proposal_id: recovery.proposal_id,
-                ea_pk_digest: None,
+                ea_pk_digest: recovery.suite1.as_ref().map(|suite1| &suite1.ea_pk_digest),
             },
         )
         .collect::<Vec<_>>();

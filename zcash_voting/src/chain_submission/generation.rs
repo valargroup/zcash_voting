@@ -966,6 +966,22 @@ fn hash_vote_recovery(
             transcript.bytes32(&format!("{prefix}.share_comms.{index}"), commitment);
         },
     );
+    // Only suite 1 votes add these fields, so suite 0 generations keep their
+    // digests.
+    if let Some(suite1) = recovery.suite1.as_ref() {
+        transcript.bytes32(&format!("{prefix}.ea_pk_digest"), &suite1.ea_pk_digest);
+        transcript.sequence(
+            &format!("{prefix}.p521_shares"),
+            &suite1.shares,
+            |transcript, index, share| {
+                let prefix = format!("{prefix}.p521_shares.{index}");
+                transcript.u32(&format!("{prefix}.share_index"), share.share_index);
+                transcript.field(&format!("{prefix}.commitment"), &share.commitment);
+                transcript.field(&format!("{prefix}.ciphertext"), &share.ciphertext);
+                transcript.field(&format!("{prefix}.bridge_proof"), &share.bridge_proof);
+            },
+        );
+    }
     match recovery.batch.as_ref() {
         None => transcript.field(&format!("{prefix}.batch"), b"singleton"),
         Some(batch) => {
@@ -1223,6 +1239,7 @@ mod tests {
 
     pub(super) fn recovery(proposal_id: u32) -> VoteRecoveryBundle {
         VoteRecoveryBundle {
+            suite1: None,
             vote_round_id: "1111111111111111111111111111111111111111111111111111111111111111"
                 .to_string(),
             bundle_index: 0,

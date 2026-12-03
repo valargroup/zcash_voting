@@ -340,6 +340,7 @@ pub(crate) fn build_admitted_vote_commitment(
                 .collect(),
             r_vpk_bytes: vote_bundle.r_vpk_bytes.to_vec(),
             alpha_v: alpha_v.to_repr().to_vec(),
+            suite1: None,
         })
     })();
     let outcome = if operation_result.is_ok() {

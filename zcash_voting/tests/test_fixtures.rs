@@ -72,6 +72,7 @@ fn note() -> NoteInfo {
 
 fn recovery_fixture() -> VoteRecoveryBundle {
     VoteRecoveryBundle {
+        suite1: None,
         vote_round_id: ROUND_ID.to_string(),
         bundle_index: 0,
         proposal_id: 1,
