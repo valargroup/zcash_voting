@@ -4567,6 +4567,7 @@ dependencies = [
  "vote-commitment-tree-client",
  "voting-circuits",
  "voting-crypto-deps",
+ "webpki-roots",
  "zakura-client-backend",
  "zakura-client-sqlite",
  "zakura-pczt",

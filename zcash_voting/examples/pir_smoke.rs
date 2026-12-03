@@ -271,12 +271,14 @@ async fn run(args: Vec<String>) -> Result<()> {
     );
 
     // Connect uses the real local PIR HTTP endpoint; config still advertised
-    // a synthetic HTTPS identity that passed resolver validation. Prefer the
-    // async connector here because this driver already owns a Tokio runtime.
+    // a synthetic HTTPS identity that passed resolver validation. The default
+    // transport refuses cleartext, so this loopback run supplies a plain
+    // connector. Prefer the async connector here because this driver already
+    // owns a Tokio runtime.
     let client = connect_pir(
         resolved.pir_layout,
         &pir_url,
-        Arc::new(HyperTransport::new()),
+        Arc::new(HyperTransport::with_connector(HttpConnector::new())),
     )
     .await
     .map_err(|e| anyhow!("connect_pir failed: {e}"))?;

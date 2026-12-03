@@ -367,7 +367,7 @@ pub struct VoteTreeSync {
 }
 
 impl VoteTreeSync {
-    /// Creates a tree sync over the SDK's direct HTTP transport.
+    /// Creates a tree sync over the SDK's direct HTTPS transport.
     pub fn new() -> Self {
         Self::with_transport(Arc::new(HyperTransport::new()))
     }

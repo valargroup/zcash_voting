@@ -1379,8 +1379,12 @@ mod tree_sync_tests {
             )
             .unwrap();
         let server = start_tree_server(1, vec![1], 2);
+        // The mock node is cleartext, which the SDK's own transport refuses.
+        let transport = Arc::new(crate::HyperTransport::with_connector(
+            hyper_util::client::legacy::connect::HttpConnector::new(),
+        ));
 
-        let height = sync_vote_tree(&db, ROUND_ID, &server).unwrap();
+        let height = sync_vote_tree_with(&db, ROUND_ID, &server, transport).unwrap();
         let witness = van_witness(&db, ROUND_ID, 0, height).unwrap();
         reset_vote_tree(&db, ROUND_ID).unwrap();
 

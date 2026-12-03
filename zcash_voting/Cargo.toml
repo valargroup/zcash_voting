@@ -66,6 +66,7 @@ tower-service = "0.3"
 # aws-lc-rs provides the hybrid ML-KEM key exchange groups. `prefer-post-quantum`
 # puts X25519MLKEM768 first in its default provider (see `lwd::open_channel`).
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
+webpki-roots = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 # lightwalletd requires a gRPC client, without Tonic's default server/router.
 tonic = { version = "0.14", default-features = false, features = ["codegen", "channel", "tls-webpki-roots", "tls-aws-lc"] }

@@ -1,6 +1,8 @@
 mod observations;
+mod sensitive_tls;
 pub(crate) use observations::observe_helper_http;
 pub use observations::{HttpObservationContext, HttpObservationPhase};
+pub use sensitive_tls::sensitive_route_tls_config;
 
 use std::{
     future::Future,
@@ -268,6 +270,9 @@ pub type RouteFuture<'a> =
 ///   dispatch would misreport an ambiguous POST as safe to retry.
 /// - Fail closed. When the configured route is unavailable, return
 ///   [`RoutePhase::BeforeDispatch`]; never fall back to a direct connection.
+/// - Open TLS with [`sensitive_route_tls_config`], because every SDK request
+///   carries voter-specific data, and report a failed handshake as
+///   [`RoutePhase::BeforeDispatch`].
 /// - Honor `max_response_bytes`, and `timeout` where the executor can bound
 ///   work the SDK cannot cancel. The SDK enforces `timeout` around the whole
 ///   call and classifies its own deadline by whether the hook was called.
@@ -523,13 +528,17 @@ fn connect_timeout_error() -> Box<dyn std::error::Error + Send + Sync> {
     ))
 }
 
-/// SDK-owned direct HTTP/HTTPS executor with a pooled Hyper client.
+/// SDK-owned direct HTTPS executor with a pooled Hyper client.
 ///
-/// Built by [`Self::new`] or [`Self::with_http_connector`], connection setup
-/// runs under the request deadline, so a TCP or TLS stall is reported as a
-/// connect failure and classified as pre-dispatch. [`Self::with_connector`]
-/// uses the connector exactly as given and so bounds nothing itself; a route
-/// built that way is bounded by the whole-request deadline alone.
+/// Built by [`Self::new`] or [`Self::with_http_connector`], every request uses
+/// [`sensitive_route_tls_config`], so the route's connection pool holds only
+/// connections negotiated under that policy. A server that refuses the hybrid
+/// handshake, or a cleartext `http` URL, fails during connection setup and is
+/// reported as pre-dispatch. Connection setup runs under the request deadline,
+/// so a TCP or TLS stall is reported the same way.
+/// [`Self::with_connector`] uses the connector exactly as given and so bounds
+/// nothing itself; a route built that way is bounded by the whole-request
+/// deadline alone.
 pub struct DirectRoute {
     client: Box<dyn HyperRequestClient>,
     /// Whether this route's connector stack includes
@@ -541,23 +550,23 @@ pub struct DirectRoute {
 }
 
 impl DirectRoute {
-    /// Creates the default direct HTTP/HTTPS executor.
+    /// Creates the default direct HTTPS executor.
     pub fn new() -> Self {
         let mut connector = HttpConnector::new();
         connector.enforce_http(false);
         Self::with_http_connector(connector)
     }
 
-    /// Applies the SDK's standard Rustls configuration to a caller-supplied
-    /// raw HTTP connector.
+    /// Applies [`sensitive_route_tls_config`] to a caller-supplied raw HTTP
+    /// connector.
     ///
-    /// This preserves WebPKI roots, HTTP/1 and HTTP/2 support, and cleartext
-    /// HTTP compatibility while letting the host control how sockets are
-    /// opened. Connection setup, TLS included, runs under the request
-    /// deadline so a stall there is a connect failure. Hyper pools
-    /// connections: a host whose route can change must close or invalidate
-    /// already-open I/O when the old route is no longer permitted, or route
-    /// every request through its own [`RouteHttp`].
+    /// This keeps HTTP/1 and HTTP/2 support and accepts only `https` URLs,
+    /// while letting the host control how sockets are opened. Connection
+    /// setup, TLS included, runs under the request deadline so a stall there
+    /// is a connect failure. Hyper pools connections: a host whose route can
+    /// change must close or invalidate already-open I/O when the old route is
+    /// no longer permitted, or route every request through its own
+    /// [`RouteHttp`].
     pub fn with_http_connector<C>(connector: C) -> Self
     where
         C: tower_service::Service<http::Uri> + Clone + Send + Sync + 'static,
@@ -570,9 +579,27 @@ impl DirectRoute {
         C::Future: Send + 'static,
         C::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
+        Self::with_tls_config(connector, sensitive_route_tls_config())
+    }
+
+    /// Wraps `connector` in HTTPS-only TLS from `tls` and the connection-setup
+    /// deadline. `tls` differs from [`sensitive_route_tls_config`] only in
+    /// tests, which trust a local certificate.
+    fn with_tls_config<C>(connector: C, tls: rustls::ClientConfig) -> Self
+    where
+        C: tower_service::Service<http::Uri> + Clone + Send + Sync + 'static,
+        C::Response: hyper_util::client::legacy::connect::Connection
+            + hyper::rt::Read
+            + hyper::rt::Write
+            + Unpin
+            + Send
+            + 'static,
+        C::Future: Send + 'static,
+        C::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
         let https = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_webpki_roots()
-            .https_or_http()
+            .with_tls_config(tls)
+            .https_only()
             .enable_http1()
             .enable_http2()
             .wrap_connector(connector);
@@ -586,6 +613,9 @@ impl DirectRoute {
     }
 
     /// Uses a fully configured Hyper connector without adding TLS.
+    ///
+    /// The connector owns TLS, so it must apply
+    /// [`sensitive_route_tls_config`] itself to keep the SDK's policy.
     ///
     /// The connector is used as given, so this route bounds nothing itself:
     /// only [`Self::with_http_connector`] and [`Self::new`] wrap the connector
@@ -812,7 +842,7 @@ fn pir_attempt_is_repeatable(failure: &RoutedFailure) -> bool {
 ///
 /// `zcash_voting` keeps PIR, tree-sync, helper, and vote-chain traffic behind
 /// small transport traits. This adapter implements all of them over one
-/// [`RouteHttp`] executor: [`Self::new`] uses the SDK's direct HTTP/HTTPS
+/// [`RouteHttp`] executor: [`Self::new`] uses the SDK's direct HTTPS
 /// executor, and [`Self::with_route`] lets a host supply its own for Tor,
 /// proxies, or route-lifecycle enforcement. Deadlines, response limits,
 /// response metadata, and ambiguous-outcome classification are applied here,
@@ -823,7 +853,7 @@ pub struct HyperTransport<R: RouteHttp = DirectRoute> {
 }
 
 impl HyperTransport<DirectRoute> {
-    /// Creates the default direct HTTP/HTTPS transport.
+    /// Creates the default direct HTTPS transport.
     pub fn new() -> Self {
         Self::with_route(DirectRoute::new())
     }
@@ -1342,6 +1372,7 @@ impl<R: RouteHttp> ChainTransport for HyperTransport<R> {
 
 #[cfg(test)]
 mod tests {
+    mod hybrid_tls;
     mod pir_request;
     mod pir_retry;
     mod route;
@@ -1420,6 +1451,12 @@ mod tests {
         }
     }
 
+    /// Direct transport without TLS, for the loopback HTTP servers below. The
+    /// SDK's own constructors accept only HTTPS.
+    fn cleartext_transport() -> HyperTransport {
+        HyperTransport::with_connector(HttpConnector::new())
+    }
+
     fn read_request_headers(stream: &mut TcpStream) -> String {
         let mut request = Vec::new();
         let mut chunk = [0u8; 1024];
@@ -1433,18 +1470,11 @@ mod tests {
 
     #[tokio::test]
     async fn helper_transport_uses_injected_http_connector() {
+        // The server is not TLS, so the handshake fails after the injected
+        // connector has opened the socket.
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let request = read_request_headers(&mut stream);
-            assert!(request.starts_with("GET "));
-            stream
-                .write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
-                )
-                .unwrap();
-        });
+        let server = thread::spawn(move || drop(listener.accept().unwrap()));
 
         let called = Arc::new(AtomicBool::new(false));
         let mut inner = HttpConnector::new();
@@ -1453,13 +1483,12 @@ mod tests {
             inner,
             called: called.clone(),
         });
-        let response = transport
-            .get(&format!("http://{address}"), Duration::from_secs(1))
-            .await
-            .unwrap();
+        let result = transport
+            .get(&format!("https://{address}"), Duration::from_secs(1))
+            .await;
 
         assert!(called.load(Ordering::Acquire));
-        assert_eq!(response.body(), b"{}");
+        assert!(matches!(result, Err(HelperTransportError::Transport(_))));
         server.join().unwrap();
     }
 
@@ -1472,7 +1501,7 @@ mod tests {
         let transport = HyperTransport::new();
         let result = transport
             .post_json(
-                &format!("http://{address}"),
+                &format!("https://{address}"),
                 br#"{"share_index":0}"#.to_vec(),
                 Duration::from_secs(1),
             )
@@ -1495,7 +1524,7 @@ mod tests {
             let _ = stream.write_all(b"ok");
         });
 
-        let transport = HyperTransport::new();
+        let transport = cleartext_transport();
         let result = transport
             .helper_request(
                 Method::GET,
@@ -1524,7 +1553,7 @@ mod tests {
                 .unwrap();
         });
 
-        let transport = HyperTransport::new();
+        let transport = cleartext_transport();
         let result = transport
             .helper_request(
                 Method::POST,
@@ -1551,7 +1580,7 @@ mod tests {
             // Close without response headers after receiving the request.
         });
 
-        let transport = HyperTransport::new();
+        let transport = cleartext_transport();
         let result = transport
             .helper_request(
                 Method::POST,
@@ -1580,7 +1609,7 @@ mod tests {
                 let _ = stream.write_all(&vec![b'x'; body_len]);
             });
 
-            let transport = HyperTransport::new();
+            let transport = cleartext_transport();
             let result = transport
                 .get(&format!("http://{address}"), Duration::from_secs(1))
                 .await;
@@ -1610,7 +1639,7 @@ mod tests {
                 .unwrap();
         });
 
-        let transport = HyperTransport::new();
+        let transport = cleartext_transport();
         let response = transport
             .post_json(
                 &format!("http://{address}"),
@@ -1662,7 +1691,7 @@ mod tests {
                 .unwrap();
         });
 
-        let transport = HyperTransport::new();
+        let transport = cleartext_transport();
         let dispatch = ChainPostDispatch::default();
         let response = crate::chain_submission::ChainTransport::chain_post_json_with_dispatch(
             &transport,
@@ -1719,7 +1748,7 @@ mod tests {
         let error = crate::chain_submission::ChainTransport::chain_post_json(
             &transport,
             chain_request(
-                format!("http://{address}/shielded-vote/v1/delegate-vote"),
+                format!("https://{address}/shielded-vote/v1/delegate-vote"),
                 Duration::from_secs(1),
                 1024,
             ),
@@ -1743,7 +1772,7 @@ mod tests {
                 b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
             );
         });
-        let transport = HyperTransport::new();
+        let transport = cleartext_transport();
         let timeout = crate::chain_submission::ChainTransport::chain_post_json(
             &transport,
             chain_request(
@@ -1800,7 +1829,7 @@ mod tests {
                 )
                 .unwrap();
         });
-        let transport = HyperTransport::new();
+        let transport = cleartext_transport();
 
         let error = crate::chain_submission::ChainTransport::chain_post_json(
             &transport,
@@ -1831,7 +1860,7 @@ mod tests {
                 )
                 .unwrap();
         });
-        let transport = HyperTransport::new();
+        let transport = cleartext_transport();
 
         let response = crate::chain_submission::ChainTransport::chain_post_json(
             &transport,
@@ -1862,7 +1891,7 @@ mod tests {
         let error = crate::chain_submission::ChainTransport::chain_post_json(
             &transport,
             chain_request(
-                format!("http://{address}/shielded-vote/v1/delegate-vote"),
+                format!("https://{address}/shielded-vote/v1/delegate-vote"),
                 Duration::from_secs(1),
                 1024,
             ),

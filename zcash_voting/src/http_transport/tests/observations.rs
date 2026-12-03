@@ -113,7 +113,9 @@ async fn separates_response_headers_from_delayed_body() {
         stream.write_all(b"{}").unwrap();
     });
     let owner = ObservationScope::new(Some(ObservabilityOptions::default())).invocation();
-    let transport = HyperTransport::new();
+    // The loopback server is cleartext, which the SDK's own transport refuses.
+    let transport =
+        HyperTransport::with_connector(hyper_util::client::legacy::connect::HttpConnector::new());
     let url = format!("http://{address}");
     let response = observe_helper_http(
         owner.scope().clone(),

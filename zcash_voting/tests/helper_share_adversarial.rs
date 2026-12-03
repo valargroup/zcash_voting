@@ -12,6 +12,7 @@ use std::{
 };
 
 use helper_fleet::{Endpoint, HelperFleet, Response, ResponseGate};
+use hyper_util::client::legacy::connect::HttpConnector;
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use vote_fixture::{
     committed_vote, db_with_confirmed_committed_vote, ROUND_ID, SHARE_COUNT, VC_TREE_POSITION,
@@ -40,8 +41,10 @@ fn client() -> HelperClient {
         .unwrap()
         .with_retry_delays(vec![Duration::from_millis(5), Duration::from_millis(10)])
         .unwrap();
+    // The fleet serves cleartext loopback HTTP, which the SDK's own transport
+    // refuses.
     HelperClient::with_config(
-        Arc::new(HyperTransport::new()),
+        Arc::new(HyperTransport::with_connector(HttpConnector::new())),
         HelperHealth::default(),
         config,
     )

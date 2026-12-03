@@ -30,8 +30,21 @@ const LIGHTWALLETD_RETRY_ATTEMPTS: u32 = 3;
 /// connection, a test double — should build its own [`CompactTxStreamerClient`]
 /// and pass it to [`anchor_tree_state_with_retry_on`], [`get_latest_block`], or
 /// [`get_tree_state`] instead of calling this function.
+///
+/// Lightwalletd carries no voter-specific data and its operators don't offer
+/// hybrid groups yet, so TLS here may fall back to classical key exchange.
+/// Tonic uses the process default provider when the host installed one, and
+/// otherwise `aws-lc-rs`, which offers `X25519MLKEM768` first.
 pub async fn open_channel(
     lightwalletd_url: &str,
+) -> Result<CompactTxStreamerClient<Channel>, VotingError> {
+    connect_channel(lightwalletd_url, ClientTlsConfig::new().with_webpki_roots()).await
+}
+
+/// Connects to `lightwalletd_url`, using `tls` when the URL is `https`.
+pub(crate) async fn connect_channel(
+    lightwalletd_url: &str,
+    tls: ClientTlsConfig,
 ) -> Result<CompactTxStreamerClient<Channel>, VotingError> {
     let endpoint = Endpoint::from_shared(lightwalletd_url.to_string())
         .map_err(|e| VotingError::InvalidInput {
@@ -41,7 +54,7 @@ pub async fn open_channel(
 
     let channel = if lightwalletd_url.starts_with("https://") {
         endpoint
-            .tls_config(ClientTlsConfig::new().with_webpki_roots())
+            .tls_config(tls)
             .map_err(|e| VotingError::Internal {
                 message: format!("lightwalletd TLS config failed: {e}"),
             })?
