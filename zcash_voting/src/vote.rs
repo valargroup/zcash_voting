@@ -16,8 +16,9 @@ use crate::{
     round::VotingDb,
     types::{
         validate_proposal_id, validate_vote_decision, validate_vote_round_id_hex,
-        CastVoteSignature, EncryptedShare, Network, ProgressReporter, SharePayload,
-        VoteCommitmentBundle, VotingError, VotingHotkey, WireEncryptedShare, MAX_PROPOSAL_ID,
+        CastVoteSignature, EncryptedShare, Network, ProgressReporter, SharePayload, Suite1Shares,
+        VoteCommitmentBundle, VotingError, VotingHotkey, WireEncryptedShare, WireP521Share,
+        MAX_PROPOSAL_ID,
     },
 };
 
@@ -184,6 +185,7 @@ pub struct VoteCommit {
     pub anchor_height: u32,
     pub r_vpk: [u8; 32],
     pub vote_auth_sig: [u8; 64],
+    /// Suite 0 shares; empty for a suite 1 vote.
     pub encrypted_shares: Vec<WireEncryptedShare>,
     share_payloads: Vec<SharePayload>,
 }
@@ -198,12 +200,15 @@ pub struct SignedVoteCommitment {
     pub vote_authority_note_new: [u8; 32],
     pub vote_commitment: [u8; 32],
     pub proof: Vec<u8>,
+    /// Suite 0 shares; empty for a suite 1 vote.
     pub encrypted_shares: Vec<WireEncryptedShare>,
     pub anchor_height: u32,
     pub shares_hash: [u8; 32],
     pub share_comms: Vec<[u8; 32]>,
     pub r_vpk: [u8; 32],
     pub vote_auth_sig: [u8; 64],
+    /// `ea_pk_digest` of a suite 1 vote; `None` for suite 0.
+    pub ea_pk_digest: Option<[u8; 32]>,
     pub commitment_bundle_json: String,
 }
 
@@ -711,6 +716,7 @@ fn signed_commitment_from_parts(
         share_comms: recovery.share_comms.clone(),
         r_vpk: commit.r_vpk,
         vote_auth_sig: commit.vote_auth_sig,
+        ea_pk_digest: recovery.suite1.as_ref().map(|suite1| suite1.ea_pk_digest),
         commitment_bundle_json: serialize_recovery(recovery)?,
     })
 }
@@ -1644,7 +1650,7 @@ pub(crate) fn observe_prepare_atomic_vote_batch(
                     vote_authority_note_new: &bundle.vote_authority_note_new,
                     vote_commitment: &bundle.vote_commitment,
                     proposal_id: bundle.proposal_id,
-                    ea_pk_digest: None,
+                    ea_pk_digest: bundle.suite1.as_ref().map(|suite1| &suite1.ea_pk_digest),
                 },
             )
             .collect::<Vec<_>>();
@@ -2290,7 +2296,11 @@ fn batch_sighash_for_prepared(commitments: &[PreparedVoteCommit]) -> Result<[u8;
                 vote_authority_note_new: &prepared.commit.vote_authority_note_new,
                 vote_commitment: &prepared.commit.vote_commitment,
                 proposal_id: prepared.commit.proposal_id,
-                ea_pk_digest: None,
+                ea_pk_digest: prepared
+                    .recovery
+                    .suite1
+                    .as_ref()
+                    .map(|suite1| &suite1.ea_pk_digest),
             },
         )
         .collect::<Vec<_>>();
@@ -2400,6 +2410,8 @@ pub struct VoteSubmission {
     pub r_vpk: [u8; 32],
     pub vote_auth_sig: [u8; 64],
     pub anchor_height: u32,
+    /// `ea_pk_digest` of a suite 1 vote; `None` for suite 0.
+    pub ea_pk_digest: Option<[u8; 32]>,
 }
 
 /// Library-owned vote recovery material persisted after `commit`.
@@ -2425,6 +2437,10 @@ pub struct VoteRecoveryBundle {
     pub encrypted_shares: Vec<EncryptedShare>,
     pub share_blinds: Vec<[u8; 32]>,
     pub share_comms: Vec<[u8; 32]>,
+    /// Suite 1 share material, which replaces `encrypted_shares`; `None` for
+    /// a suite 0 vote. It is public, so recovery rebuilds every helper
+    /// request without the share secrets.
+    pub suite1: Option<Suite1Shares>,
     /// Present when this vote is one ordered action in an atomic batch.
     pub batch: Option<VoteBatchRecovery>,
 }
@@ -2461,6 +2477,11 @@ struct VoteRecoveryJson {
     encrypted_shares: Vec<EncryptedShareJson>,
     share_blinds: Vec<Vec<u8>>,
     share_comms: Vec<Vec<u8>>,
+    // Suite 1 only, so suite 0 recovery JSON keeps its exact bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ea_pk_digest: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    p521_shares: Vec<WireP521Share>,
     #[serde(default)]
     batch_digest: Option<Vec<u8>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2726,7 +2747,7 @@ pub(crate) fn observe_prepare_commit(
                 vote_commitment: &bundle.vote_commitment,
                 proposal_id: bundle.proposal_id,
                 anchor_height: bundle.anchor_height,
-                ea_pk_digest: None,
+                ea_pk_digest: bundle.suite1.as_ref().map(|suite1| &suite1.ea_pk_digest),
                 alpha_v: &bundle.alpha_v,
             },
         )?;
@@ -3021,6 +3042,7 @@ pub(crate) fn submission_from_recovery(bundle: &VoteRecoveryBundle) -> VoteSubmi
         r_vpk: bundle.r_vpk,
         vote_auth_sig: bundle.vote_auth_sig,
         anchor_height: bundle.anchor_height,
+        ea_pk_digest: bundle.suite1.as_ref().map(|suite1| suite1.ea_pk_digest),
     }
 }
 
@@ -3115,7 +3137,7 @@ pub(crate) fn assemble_vote_batch_recoveries(
                 vote_authority_note_new: &recovery.vote_authority_note_new,
                 vote_commitment: &recovery.vote_commitment,
                 proposal_id: recovery.proposal_id,
-                ea_pk_digest: None,
+                ea_pk_digest: recovery.suite1.as_ref().map(|suite1| &suite1.ea_pk_digest),
             },
         )
         .collect::<Vec<_>>();
@@ -4645,6 +4667,7 @@ impl VoteRecoveryBundle {
             encrypted_shares: bundle.enc_shares,
             share_blinds: array32_vec("share_blinds", bundle.share_blinds)?,
             share_comms: array32_vec("share_comms", bundle.share_comms)?,
+            suite1: bundle.suite1,
             batch: None,
         })
     }
@@ -4688,6 +4711,15 @@ impl From<&VoteRecoveryBundle> for VoteRecoveryJson {
                 .collect(),
             share_blinds: bundle.share_blinds.iter().map(|v| v.to_vec()).collect(),
             share_comms: bundle.share_comms.iter().map(|v| v.to_vec()).collect(),
+            ea_pk_digest: bundle
+                .suite1
+                .as_ref()
+                .map(|suite1| suite1.ea_pk_digest.to_vec()),
+            p521_shares: bundle
+                .suite1
+                .as_ref()
+                .map(|suite1| suite1.shares.clone())
+                .unwrap_or_default(),
             batch_digest: bundle.batch.as_ref().map(|batch| batch.digest.to_vec()),
             delegation_van: bundle.batch.as_ref().and_then(|batch| batch.delegation_van),
             batch_index: bundle.batch.as_ref().map(|batch| batch.index),
@@ -4727,6 +4759,22 @@ impl TryFrom<VoteRecoveryJson> for VoteRecoveryBundle {
                             .to_string(),
                 }),
             };
+        let suite1 = match value.ea_pk_digest {
+            None if value.p521_shares.is_empty() => None,
+            Some(ea_pk_digest) => {
+                let suite1 = Suite1Shares {
+                    ea_pk_digest: array32("ea_pk_digest", ea_pk_digest)?,
+                    shares: value.p521_shares,
+                };
+                validate_suite1_recovery_shares(&suite1, value.single_share)?;
+                Some(suite1)
+            }
+            None => {
+                return Err(VotingError::InvalidInput {
+                    message: "suite 1 recovery shares require an ea_pk_digest".to_string(),
+                })
+            }
+        };
 
         Ok(Self {
             vote_round_id: value.vote_round_id,
@@ -4755,6 +4803,7 @@ impl TryFrom<VoteRecoveryJson> for VoteRecoveryBundle {
                 .collect(),
             share_blinds: array32_vec("share_blinds", value.share_blinds)?,
             share_comms: array32_vec("share_comms", value.share_comms)?,
+            suite1,
             batch,
         })
     }
@@ -4782,6 +4831,34 @@ impl From<EncryptedShareJson> for EncryptedShare {
             randomness: value.randomness,
         }
     }
+}
+
+/// Checks that a suite 1 recovery holds exactly the shares a cast sends:
+/// shares 0 to 15 in order, or share 0 alone for a single-share vote.
+fn validate_suite1_recovery_shares(
+    suite1: &Suite1Shares,
+    single_share: bool,
+) -> Result<(), VotingError> {
+    let expected = if single_share {
+        1
+    } else {
+        crate::share_policy::VOTE_COMMITMENT_SHARE_COUNT
+    };
+    if suite1.shares.len() != expected
+        || suite1
+            .shares
+            .iter()
+            .enumerate()
+            .any(|(index, share)| share.share_index as usize != index)
+    {
+        return Err(VotingError::InvalidInput {
+            message: format!("suite 1 recovery must hold shares 0..{expected} in order"),
+        });
+    }
+    suite1
+        .shares
+        .iter()
+        .try_for_each(crate::types::validate_p521_share)
 }
 
 fn array32(label: &str, value: Vec<u8>) -> Result<[u8; 32], VotingError> {
@@ -4960,6 +5037,7 @@ mod tests {
 
     fn recovery_bundle_fixture() -> VoteRecoveryBundle {
         VoteRecoveryBundle {
+            suite1: None,
             vote_round_id: ROUND_ID.to_string(),
             bundle_index: 0,
             proposal_id: 1,
@@ -5028,7 +5106,7 @@ mod tests {
                     vote_authority_note_new: &recovery.vote_authority_note_new,
                     vote_commitment: &recovery.vote_commitment,
                     proposal_id: recovery.proposal_id,
-                    ea_pk_digest: None,
+                    ea_pk_digest: recovery.suite1.as_ref().map(|suite1| &suite1.ea_pk_digest),
                 },
             )
             .collect::<Vec<_>>();
@@ -6101,7 +6179,7 @@ mod tests {
                 vote_authority_note_new: &recovery.vote_authority_note_new,
                 vote_commitment: &recovery.vote_commitment,
                 proposal_id: recovery.proposal_id,
-                ea_pk_digest: None,
+                ea_pk_digest: recovery.suite1.as_ref().map(|suite1| &suite1.ea_pk_digest),
             }],
         )
         .unwrap();

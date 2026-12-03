@@ -61,6 +61,7 @@ mod tests {
             share_comms: vec![],
             r_vpk: [6; 32],
             vote_auth_sig: [7; 64],
+            ea_pk_digest: None,
             commitment_bundle_json: "{\"proposal_id\":2}".to_string(),
         }
     }

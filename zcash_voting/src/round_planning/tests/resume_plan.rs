@@ -184,6 +184,7 @@ fn recovery_bundle_fixture(
     vc_tree_position: u64,
 ) -> VoteRecoveryBundle {
     VoteRecoveryBundle {
+        suite1: None,
         vote_round_id: ROUND.to_string(),
         bundle_index,
         proposal_id,
@@ -247,7 +248,7 @@ fn store_two_action_batch_recovery_fixture_for(
                 vote_authority_note_new: &recovery.vote_authority_note_new,
                 vote_commitment: &recovery.vote_commitment,
                 proposal_id: recovery.proposal_id,
-                ea_pk_digest: None,
+                ea_pk_digest: recovery.suite1.as_ref().map(|suite1| &suite1.ea_pk_digest),
             },
         )
         .collect::<Vec<_>>();

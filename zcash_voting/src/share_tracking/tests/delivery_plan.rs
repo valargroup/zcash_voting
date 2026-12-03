@@ -1174,7 +1174,12 @@ async fn every_payload_is_validated_before_the_first_post() {
     committed
         .prepare_share_delivery(&db, planning_params(&fleet))
         .unwrap();
-    committed.share_payloads_mut()[1].enc_share.c1 = vec![0xFF];
+    let crate::types::ShareCiphertext::Pallas(share) =
+        &mut committed.share_payloads_mut()[1].enc_share
+    else {
+        unreachable!("the fixture is a suite 0 vote")
+    };
+    share.c1 = vec![0xFF];
     let transport = Arc::new(MockTransport::default());
     queue_successes(&transport, &configured, 2);
 

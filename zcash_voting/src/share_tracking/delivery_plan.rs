@@ -14,14 +14,21 @@ use crate::{
         ShareSubmissionPlan, SHARE_HELPER_MAX_INITIAL_SHARES_PER_SERVER,
         VOTE_COMMITMENT_SHARE_COUNT,
     },
-    types::{SharePayload, VotingError},
+    types::{ShareCiphertext, SharePayload, VotingError},
 };
 
 use super::{
     os_random_bytes, ShareDeliveryPlan, ShareDeliveryPlanningParams, SharePlacementGuarantee,
 };
 
-const PLAN_FORMAT_VERSION: u32 = 1;
+/// Returns the plan format for a vote's shares: 1 when they go out in helper
+/// wire v1 (suite 0), 2 when they go out in wire v2 (suite 1).
+fn plan_format_version(payloads: &[SharePayload]) -> u32 {
+    match payloads.first().map(|payload| &payload.enc_share) {
+        Some(ShareCiphertext::P521(_)) => 2,
+        _ => 1,
+    }
+}
 
 mod submission_snapshot;
 pub(crate) use submission_snapshot::{load_delivery_plans, DeliveryPlanRequest};
@@ -87,6 +94,7 @@ pub(crate) fn prepare_share_delivery_plan(
         bundle_index,
         proposal_id,
         &commitment_bundle_json,
+        plan_format_version(payloads),
     )? {
         validate_share_delivery_plan(&existing, payloads.len())?;
         validate_immediate_plan(&existing, immediate_position)?;
@@ -171,7 +179,7 @@ pub(crate) fn prepare_share_delivery_plan(
             ":commitment_bundle_json": commitment_bundle_json,
             ":fleet_json": fleet_json,
             ":plans_json": plans_json,
-            ":format_version": PLAN_FORMAT_VERSION as i64,
+            ":format_version": plan_format_version(payloads) as i64,
             ":placement_guarantee": guarantee_name(plan.placement_guarantee),
         },
     )
@@ -185,6 +193,7 @@ pub(crate) fn prepare_share_delivery_plan(
         bundle_index,
         proposal_id,
         &commitment_bundle_json,
+        plan_format_version(payloads),
     )?
     .ok_or_else(|| VotingError::Internal {
         message: "newly persisted helper-share plan was not found".to_string(),
@@ -345,7 +354,7 @@ fn immediate_position_for_commitment(
             Ok(Some(
                 payloads
                     .iter()
-                    .position(|payload| payload.enc_share.share_index == key.share_index)
+                    .position(|payload| payload.enc_share.share_index() == key.share_index)
                     .ok_or_else(|| VotingError::InvalidInput {
                         message: format!(
                             "derived immediate share index {} is not present in the committed vote",
@@ -482,6 +491,7 @@ fn load_share_delivery_plan(
         bundle_index,
         proposal_id,
         &commitment_bundle_json,
+        plan_format_version(payloads),
     )?
     .ok_or_else(|| VotingError::InvalidInput {
         message: "helper-share delivery must be prepared before submission".to_string(),
@@ -548,6 +558,7 @@ fn load_plan_with_conn(
     bundle_index: u32,
     proposal_id: u32,
     expected_commitment_bundle_json: &str,
+    expected_format_version: u32,
 ) -> Result<Option<ShareDeliveryPlan>, VotingError> {
     let row = conn
         .query_row(
@@ -585,9 +596,11 @@ fn load_plan_with_conn(
                 .to_string(),
         });
     }
-    if format_version != PLAN_FORMAT_VERSION {
+    if format_version != expected_format_version {
         return Err(VotingError::Internal {
-            message: format!("unsupported helper-share plan format version {format_version}"),
+            message: format!(
+                "helper-share plan format version {format_version} does not match the committed shares' format {expected_format_version}"
+            ),
         });
     }
     let configured_server_urls =

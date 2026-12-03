@@ -79,7 +79,7 @@ pub use crate::observability::wire::{
 pub use crate::observability::{ObservabilityOptions, ObservationAttribution, ObservationOutcome};
 pub use crate::round::BundleLayout;
 pub use crate::share_policy::{ImmediateShareKey, ShareSubmissionPlan};
-pub use crate::types::WireEncryptedShare;
+pub use crate::types::{WireEncryptedShare, WireP521Share};
 pub use crate::vote::VanWitness;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,6 +144,28 @@ pub struct VoteShareWire {
     #[serde(rename = "enc_share")]
     pub encrypted_share: WireEncryptedShare,
     pub share_index: u32,
+    #[serde(rename = "tree_position")]
+    pub vc_tree_position: u64,
+    /// All 16 per-share commitments as canonical Pallas base-field elements.
+    pub share_comms: Vec<String>,
+    pub primary_blind: String,
+    pub submit_at: u64,
+}
+
+/// Helper wire v2: the share request for a suite 1 round.
+///
+/// It is v1's request with `enc_share` replaced by `p521_share` and without
+/// the top-level `share_index`, which `p521_share` carries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoteShareWireV2 {
+    /// Voting round ID as 32 bytes encoded in lowercase hex.
+    pub vote_round_id: String,
+    /// Poseidon output encoded as a canonical Pallas base-field element.
+    pub shares_hash: String,
+    pub proposal_id: u32,
+    pub vote_decision: u32,
+    pub p521_share: WireP521Share,
     #[serde(rename = "tree_position")]
     pub vc_tree_position: u64,
     /// All 16 per-share commitments as canonical Pallas base-field elements.

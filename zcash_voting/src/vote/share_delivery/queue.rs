@@ -67,7 +67,7 @@ impl ShareJob<'_> {
         let vote = self.prepared.vote;
         let share_index = vote.commit.share_payloads[self.payload_position]
             .enc_share
-            .share_index;
+            .share_index();
         let submission = vote
             .submit_share_to_helpers_for_generation(
                 db,
@@ -152,7 +152,7 @@ pub(in crate::vote) async fn submit_votes<'a>(
                                 share_index: Some(
                                     prepared.vote.commit.share_payloads[payload_position]
                                         .enc_share
-                                        .share_index,
+                                        .share_index(),
                                 ),
                             });
                     let queued = observations.stage("helper::delivery_queue_wait");

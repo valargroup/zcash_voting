@@ -67,7 +67,7 @@ impl<'a> ProposalDelivery<'a> {
                 .commit
                 .share_payloads
                 .iter()
-                .map(|payload| payload.enc_share.share_index),
+                .map(|payload| payload.enc_share.share_index()),
             cancelled,
             prepared.plan.placement_guarantee,
         ));

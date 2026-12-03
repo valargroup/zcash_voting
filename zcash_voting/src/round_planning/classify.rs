@@ -655,7 +655,7 @@ fn missing_share_indexes(
     };
     let expected_share_indexes = crate::share::recover_payloads(recovery)?
         .iter()
-        .map(|payload| payload.enc_share.share_index)
+        .map(|payload| payload.enc_share.share_index())
         .collect::<BTreeSet<_>>();
     if expected_share_indexes.is_empty() {
         return Err(VotingError::InvalidInput {

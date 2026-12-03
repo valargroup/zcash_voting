@@ -892,6 +892,56 @@ pub struct VoteCommitmentBundle {
     /// Spend-auth randomizer alpha_v (32 bytes, LE scalar repr).
     /// Needed to sign the TX2 sighash: rsk_v = ask_v.randomize(&alpha_v).
     pub alpha_v: Vec<u8>,
+    /// Suite 1 share material; `None` for a suite 0 vote, whose shares are
+    /// in `enc_shares`. A suite 1 vote leaves `enc_shares` empty, and its
+    /// `share_comms` are `Poseidon(blind, P.x, P.y, ct_digest)`.
+    pub suite1: Option<Suite1Shares>,
+}
+
+/// Public material for one suite 1 share, as helper wire v2 carries it: the
+/// compressed Pallas share commitment `P` (32 bytes), the P-521 ciphertext
+/// `A || B` (two 67-byte SEC1 points) and the 144-byte bridge proof tying
+/// them. It never carries `rho`, `r` or the plaintext value.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WireP521Share {
+    pub share_index: u32,
+    #[serde(with = "crate::wire::serde_base64_bytes")]
+    pub commitment: Vec<u8>,
+    #[serde(with = "crate::wire::serde_base64_bytes")]
+    pub ciphertext: Vec<u8>,
+    #[serde(with = "crate::wire::serde_base64_bytes")]
+    pub bridge_proof: Vec<u8>,
+}
+
+/// The suite 1 share material of one cast vote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Suite1Shares {
+    /// `ea_pk_digest` of the round key the shares were encrypted to. The cast
+    /// signature binds it, and the chain checks it against the round.
+    pub ea_pk_digest: [u8; 32],
+    /// The shares sent to helpers, by share index: all 16, or share 0 alone
+    /// for a last-moment (single-share) vote.
+    pub shares: Vec<WireP521Share>,
+}
+
+/// The public ciphertext of one helper share, in its round's crypto suite.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShareCiphertext {
+    /// Suite 0: El Gamal on Pallas, sent in helper wire v1.
+    Pallas(WireEncryptedShare),
+    /// Suite 1: P-521 behind a Pallas commitment, sent in helper wire v2.
+    P521(WireP521Share),
+}
+
+impl ShareCiphertext {
+    /// The share's position within its vote commitment.
+    pub fn share_index(&self) -> u32 {
+        match self {
+            Self::Pallas(share) => share.share_index,
+            Self::P521(share) => share.share_index,
+        }
+    }
 }
 
 /// Wire-safe encrypted share containing only public ciphertext components.
@@ -938,9 +988,9 @@ pub struct SharePayload {
     pub shares_hash: Vec<u8>,
     pub proposal_id: u32,
     pub vote_decision: u32,
-    pub enc_share: WireEncryptedShare,
+    pub enc_share: ShareCiphertext,
     pub tree_position: u64,
-    /// All encrypted shares (public components only).
+    /// All suite 0 encrypted shares (public components only); empty in suite 1.
     pub all_enc_shares: Vec<WireEncryptedShare>,
     /// All 16 pre-computed per-share Poseidon commitments (32 bytes each).
     /// Provided as public inputs to ZKP #3.
@@ -1433,7 +1483,7 @@ pub fn validate_notes_for_round(notes: &[NoteInfo]) -> Result<(), VotingError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     mod error_kind;
 
     use super::*;
@@ -1765,6 +1815,22 @@ mod tests {
             assert!(validate_vote_chain_id(&invalid).is_err(), "{invalid:?}");
         }
     }
+
+    /// The share of the voting-circuits suite 1 bridge vectors'
+    /// `honest_standard` case, as share `share_index`.
+    pub(crate) fn vector_p521_share(share_index: u32) -> WireP521Share {
+        WireP521Share {
+            share_index,
+            commitment: hex::decode("37150d1a3e1077f3b731a6102c1532d6157e51c35895d15d7d2bc61bab2526a4")
+                .unwrap(),
+            ciphertext: hex::decode(concat!(
+                "0201b91642817cc2a05a97b186f3d6f942e9b1419f1fa517ba65f7281b22a877958bd9fbe3effef428df0ebb659feccf27cfdd5f4808f2402255b2af2721f6b0279e6a",
+                "03014165ba58531221ce1dfd825e24b553c9522924c592b133c69f4f4ae66e0002757c44a580b60948508d87f9007ed92113b563ef49b19e58560b71acdec8219f2862",
+            ))
+            .unwrap(),
+            bridge_proof: hex::decode("72b27512c325dc40bee43f8f008a4496a373c139b5426a9b6a7baada4acee9e0e074df0ba19cd6b09996c0b7d32ec111e6ec77e3359bc87c6d1024517d91e719096da0d8d059a0cbd88f1049f02b5b90907f760d9f06758a25d80bfab8b4b158f2d18d0f209d74cda32382fffa021dec17fdd04dd6a09337ad93f79edfeb89594480839ed2fc890e0680cebf48a60101").unwrap(),
+        }
+    }
 }
 
 /// Validates encrypted-share indexes and compressed Pallas ciphertext points.
@@ -1776,6 +1842,33 @@ pub fn validate_encrypted_shares(shares: &[WireEncryptedShare]) -> Result<(), Vo
         validate_encrypted_share_point(&share.c1, &format!("enc_shares[{i}].c1"))?;
         validate_encrypted_share_point(&share.c2, &format!("enc_shares[{i}].c2"))?;
         validate_share_index(share.share_index)?;
+    }
+    Ok(())
+}
+
+/// Validates a suite 1 share's index and the encodings of `P`, `A`, `B` and
+/// the bridge proof. It does not verify the bridge.
+pub(crate) fn validate_p521_share(share: &WireP521Share) -> Result<(), VotingError> {
+    use voting_circuits::suite1::{
+        decode_p521_point, decode_pallas_point, BRIDGE_PROOF_BYTES, P521_POINT_BYTES,
+    };
+    validate_share_index(share.share_index)?;
+    let invalid = |message: &str| VotingError::InvalidInput {
+        message: format!("p521_share {}: {message}", share.share_index),
+    };
+    decode_pallas_point(&share.commitment)
+        .ok_or_else(|| invalid("commitment is not a canonical non-identity Pallas point"))?;
+    if share.ciphertext.len() != 2 * P521_POINT_BYTES {
+        return Err(invalid("ciphertext must be 134 bytes"));
+    }
+    let (a, b) = share.ciphertext.split_at(P521_POINT_BYTES);
+    if decode_p521_point(a).is_none() || decode_p521_point(b).is_none() {
+        return Err(invalid(
+            "ciphertext must hold two SEC1 compressed P-521 points",
+        ));
+    }
+    if share.bridge_proof.len() != BRIDGE_PROOF_BYTES {
+        return Err(invalid("bridge_proof must be 144 bytes"));
     }
     Ok(())
 }

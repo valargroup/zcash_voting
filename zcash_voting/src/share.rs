@@ -10,7 +10,8 @@ use crate::{
     round::VotingDb,
     share_tracking::ShareSubmissionReport,
     types::{
-        ct_option_to_result, ShareDelegationRecord, SharePayload, VotingError, WireEncryptedShare,
+        ct_option_to_result, ShareCiphertext, ShareDelegationRecord, SharePayload, VotingError,
+        WireEncryptedShare,
     },
     vote::{validate_recovery_bundle_vote_fields, VoteRecoveryBundle},
 };
@@ -960,7 +961,7 @@ pub(crate) fn observe_recover_payload(
     let operation_result: Result<SharePayload, VotingError> = (|| {
         observe_recover_payloads(bundle, observations)?
             .into_iter()
-            .find(|payload| payload.enc_share.share_index == share_index)
+            .find(|payload| payload.enc_share.share_index() == share_index)
             .ok_or_else(|| VotingError::InvalidInput {
                 message: format!("share_index {share_index} not found in vote recovery bundle"),
             })
@@ -999,30 +1000,42 @@ pub(crate) fn observe_recover_payloads(
             .iter()
             .map(WireEncryptedShare::from)
             .collect::<Vec<_>>();
-        let iter_shares: &[WireEncryptedShare] = if bundle.single_share {
-            &all_enc_shares[..1.min(all_enc_shares.len())]
-        } else {
-            &all_enc_shares
+        // A suite 1 recovery holds exactly the shares a cast sends; suite 0
+        // keeps all 16 and sends share 0 alone for a single-share vote.
+        let sent_shares: Vec<ShareCiphertext> = match &bundle.suite1 {
+            Some(suite1) => suite1
+                .shares
+                .iter()
+                .cloned()
+                .map(ShareCiphertext::P521)
+                .collect(),
+            None if bundle.single_share => all_enc_shares
+                .iter()
+                .take(1)
+                .cloned()
+                .map(ShareCiphertext::Pallas)
+                .collect(),
+            None => all_enc_shares
+                .iter()
+                .cloned()
+                .map(ShareCiphertext::Pallas)
+                .collect(),
         };
-        iter_shares
-            .iter()
-            .enumerate()
-            .map(|(idx, share)| {
-                let primary_blind =
-                    bundle
-                        .share_blinds
-                        .get(idx)
-                        .ok_or_else(|| VotingError::InvalidInput {
-                            message: format!(
-                                "missing primary blind for encrypted share index {idx}"
-                            ),
-                        })?;
+        sent_shares
+            .into_iter()
+            .map(|share| {
+                let idx = share.share_index();
+                let primary_blind = bundle.share_blinds.get(idx as usize).ok_or_else(|| {
+                    VotingError::InvalidInput {
+                        message: format!("missing primary blind for encrypted share index {idx}"),
+                    }
+                })?;
                 Ok(SharePayload {
                     vote_round_id: bundle.vote_round_id.clone(),
                     shares_hash: bundle.shares_hash.to_vec(),
                     proposal_id: bundle.proposal_id,
                     vote_decision: bundle.vote_decision,
-                    enc_share: share.clone(),
+                    enc_share: share,
                     tree_position: bundle.vc_tree_position,
                     all_enc_shares: all_enc_shares.clone(),
                     share_comms: bundle
@@ -1189,6 +1202,7 @@ mod tests {
 
     fn recovery_bundle_fixture() -> VoteRecoveryBundle {
         VoteRecoveryBundle {
+            suite1: None,
             vote_round_id: ROUND_ID.to_string(),
             bundle_index: 0,
             proposal_id: 1,
@@ -1239,7 +1253,7 @@ mod tests {
 
         assert_eq!(payloads.len(), 2);
         assert_eq!(payload.vote_round_id, ROUND_ID);
-        assert_eq!(payload.enc_share.share_index, 1);
+        assert_eq!(payload.enc_share.share_index(), 1);
         assert_eq!(payload.all_enc_shares.len(), 2);
         assert_eq!(payload.share_comms[1], field_bytes(11));
         assert_eq!(payload.primary_blind, field_bytes(2).to_vec());
@@ -1262,6 +1276,41 @@ mod tests {
             value.get("all_enc_shares").is_none(),
             "recovered helper wire JSON does not include all_enc_shares"
         );
+    }
+
+    /// A last-moment suite 1 vote persists only its public share material,
+    /// and recovery rebuilds the wire v2 helper request from it.
+    #[test]
+    fn suite_1_recovery_round_trips_and_rebuilds_wire_v2_requests() {
+        let mut bundle = recovery_bundle_fixture();
+        bundle.encrypted_shares.clear();
+        bundle.single_share = true;
+        bundle.suite1 = Some(crate::types::Suite1Shares {
+            ea_pk_digest: [0xA5; 32],
+            shares: vec![crate::types::tests::vector_p521_share(0)],
+        });
+
+        let json = crate::vote::serialize_recovery(&bundle).unwrap();
+        assert_eq!(
+            crate::vote::parse_recovery(&json).unwrap().suite1,
+            bundle.suite1
+        );
+        let wire_json = recover_wire_json(&json, 1, 0, 999, 123).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&wire_json).unwrap();
+        assert_eq!(value["p521_share"]["share_index"], 0);
+        assert_eq!(value["tree_position"], 999);
+        assert!(value.get("enc_share").is_none());
+
+        // A last-moment recovery holds share 0 alone.
+        let mut extra = bundle.clone();
+        extra
+            .suite1
+            .as_mut()
+            .unwrap()
+            .shares
+            .push(crate::types::tests::vector_p521_share(1));
+        let json = crate::vote::serialize_recovery(&extra).unwrap();
+        assert!(crate::vote::parse_recovery(&json).is_err());
     }
 
     #[test]
