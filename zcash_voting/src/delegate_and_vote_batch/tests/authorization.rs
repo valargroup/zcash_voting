@@ -11,6 +11,7 @@ fn actions() -> [CastVoteBatchSighashAction<'static>; 2] {
             vote_authority_note_new: &[4; 32],
             vote_commitment: &[5; 32],
             proposal_id: 1,
+            ea_pk_digest: None,
         },
         CastVoteBatchSighashAction {
             r_vpk: &[6; 32],
@@ -18,6 +19,7 @@ fn actions() -> [CastVoteBatchSighashAction<'static>; 2] {
             vote_authority_note_new: &[8; 32],
             vote_commitment: &[9; 32],
             proposal_id: 2,
+            ea_pk_digest: None,
         },
     ]
 }
@@ -69,4 +71,40 @@ fn invalid_effects_are_rejected_without_padding_or_truncation() {
     actions[0].r_vpk = &[2; 32];
     actions[0].proposal_id = 2;
     assert!(delegate_and_vote_batch_sighash(&[1; 32], &[9; 32], &actions).is_err());
+}
+
+/// A suite 1 action appends its `ea_pk_digest` right after its `proposal_id`.
+#[test]
+fn suite_1_authorization_appends_each_ea_pk_digest() {
+    fn padded(value: u32) -> [u8; 32] {
+        let mut bytes = [0u8; 32];
+        bytes[..4].copy_from_slice(&value.to_le_bytes());
+        bytes
+    }
+    let digest = [0xA5; 32];
+    let [mut action, _] = actions();
+    action.ea_pk_digest = Some(&digest);
+
+    let mut preimage = b"SVOTE_DELEGATE_AND_CAST_VOTE_BATCH_SIGHASH_V1".to_vec();
+    for field in [
+        [1; 32],
+        [9; 32],
+        padded(1),
+        padded(0),
+        [2; 32],
+        [3; 32],
+        [4; 32],
+        [5; 32],
+        padded(1),
+        digest,
+    ] {
+        preimage.extend_from_slice(&field);
+    }
+    assert_eq!(
+        delegate_and_vote_batch_sighash(&[1; 32], &[9; 32], &[action]).unwrap()[..],
+        *blake2b_simd::Params::new()
+            .hash_length(32)
+            .hash(&preimage)
+            .as_bytes()
+    );
 }

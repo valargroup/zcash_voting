@@ -1764,6 +1764,7 @@ fn derived(identity: ChainSubmissionIdentity, digest_byte: u8) -> DerivedChainSu
     DerivedChainSubmission::new(
         generation,
         ChainSubmissionRequest::Vote(VoteCommitmentWire {
+            ea_pk_digest: None,
             van_nullifier: hex::encode([2; 32]),
             vote_authority_note_new: hex::encode([3; 32]),
             vote_commitment: hex::encode([4; 32]),
@@ -1822,6 +1823,7 @@ fn derived_batch(
     let votes = ordered_proposal_ids
         .iter()
         .map(|proposal_id| VoteCommitmentWire {
+            ea_pk_digest: None,
             van_nullifier: BASE64_STANDARD.encode([2; 32]),
             vote_authority_note_new: BASE64_STANDARD.encode([3; 32]),
             vote_commitment: BASE64_STANDARD.encode([4; 32]),

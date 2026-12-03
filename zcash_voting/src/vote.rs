@@ -1644,6 +1644,7 @@ pub(crate) fn observe_prepare_atomic_vote_batch(
                     vote_authority_note_new: &bundle.vote_authority_note_new,
                     vote_commitment: &bundle.vote_commitment,
                     proposal_id: bundle.proposal_id,
+                    ea_pk_digest: None,
                 },
             )
             .collect::<Vec<_>>();
@@ -2289,6 +2290,7 @@ fn batch_sighash_for_prepared(commitments: &[PreparedVoteCommit]) -> Result<[u8;
                 vote_authority_note_new: &prepared.commit.vote_authority_note_new,
                 vote_commitment: &prepared.commit.vote_commitment,
                 proposal_id: prepared.commit.proposal_id,
+                ea_pk_digest: None,
             },
         )
         .collect::<Vec<_>>();
@@ -2356,6 +2358,7 @@ struct CastVoteSigningFields<'a> {
     vote_commitment: &'a [u8],
     proposal_id: u32,
     anchor_height: u32,
+    ea_pk_digest: Option<&'a [u8; 32]>,
     alpha_v: &'a [u8],
 }
 
@@ -2380,6 +2383,7 @@ fn sign_cast_vote_with_signer(
         fields.vote_commitment,
         fields.proposal_id,
         fields.anchor_height,
+        fields.ea_pk_digest,
         fields.alpha_v,
     )
 }
@@ -2722,6 +2726,7 @@ pub(crate) fn observe_prepare_commit(
                 vote_commitment: &bundle.vote_commitment,
                 proposal_id: bundle.proposal_id,
                 anchor_height: bundle.anchor_height,
+                ea_pk_digest: None,
                 alpha_v: &bundle.alpha_v,
             },
         )?;
@@ -3110,6 +3115,7 @@ pub(crate) fn assemble_vote_batch_recoveries(
                 vote_authority_note_new: &recovery.vote_authority_note_new,
                 vote_commitment: &recovery.vote_commitment,
                 proposal_id: recovery.proposal_id,
+                ea_pk_digest: None,
             },
         )
         .collect::<Vec<_>>();
@@ -5022,6 +5028,7 @@ mod tests {
                     vote_authority_note_new: &recovery.vote_authority_note_new,
                     vote_commitment: &recovery.vote_commitment,
                     proposal_id: recovery.proposal_id,
+                    ea_pk_digest: None,
                 },
             )
             .collect::<Vec<_>>();
@@ -5719,6 +5726,7 @@ mod tests {
             vote_commitment: &vote_commitment,
             proposal_id: 1,
             anchor_height: 123,
+            ea_pk_digest: None,
             alpha_v: &alpha_v,
         };
 
@@ -5733,6 +5741,7 @@ mod tests {
             &vote_commitment,
             1,
             123,
+            None,
         )
         .unwrap();
         let alpha = pasta_curves::pallas::Scalar::from(7);
@@ -6092,6 +6101,7 @@ mod tests {
                 vote_authority_note_new: &recovery.vote_authority_note_new,
                 vote_commitment: &recovery.vote_commitment,
                 proposal_id: recovery.proposal_id,
+                ea_pk_digest: None,
             }],
         )
         .unwrap();

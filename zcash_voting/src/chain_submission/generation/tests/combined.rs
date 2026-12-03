@@ -59,6 +59,7 @@ fn persist_combined_batch(
             vote_authority_note_new: &vote.vote_authority_note_new,
             vote_commitment: &vote.vote_commitment,
             proposal_id: vote.proposal_id,
+            ea_pk_digest: None,
         })
         .collect::<Vec<_>>();
     let digest = crate::delegate_and_vote_batch::delegate_and_vote_batch_sighash(

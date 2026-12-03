@@ -7,7 +7,8 @@ const DOMAIN: &[u8] = b"SVOTE_DELEGATE_AND_CAST_VOTE_BATCH_SIGHASH_V1";
 /// Binds the initial delegation VAN and every ordered cast effect.
 ///
 /// Matches vote-sdk's `ComputeDelegateAndCastVoteBatchSighash`. Integers are
-/// little-endian u32 values padded to 32 bytes. Proofs and signatures have
+/// little-endian u32 values padded to 32 bytes, and a suite 1 action appends
+/// its `ea_pk_digest` after `proposal_id`. Proofs and signatures have
 /// separate verification and do not enter this authorization digest.
 pub(crate) fn delegate_and_vote_batch_sighash(
     round_id: &[u8; 32],
@@ -45,6 +46,9 @@ pub(crate) fn delegate_and_vote_batch_sighash(
             transcript.extend_from_slice(field);
         }
         append_integer(&mut transcript, action.proposal_id);
+        if let Some(digest) = action.ea_pk_digest {
+            transcript.extend_from_slice(digest);
+        }
     }
     let hash = blake2b_simd::Params::new()
         .hash_length(32)

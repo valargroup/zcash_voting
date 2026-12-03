@@ -81,8 +81,10 @@ pub fn build_share_payloads(
 /// ```text
 /// Blake2b-256(domain || vote_round_id || r_vpk || van_nullifier ||
 ///             vote_authority_note_new || vote_commitment ||
-///             proposal_id(4 LE, padded 32) || anchor_height(8 LE, padded 32))
+///             proposal_id(4 LE, padded 32) || anchor_height(8 LE, padded 32)
+///             [|| ea_pk_digest(32) for a suite 1 vote])
 /// ```
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sign_cast_vote(
     hotkey_seed: &[u8],
     network: Network,
@@ -93,6 +95,7 @@ pub(crate) fn sign_cast_vote(
     vote_commitment: &[u8],
     proposal_id: u32,
     anchor_height: u32,
+    ea_pk_digest: Option<&[u8; 32]>,
     alpha_v: &[u8],
 ) -> Result<CastVoteSignature, VotingError> {
     // Validate r_vpk is 32 bytes
@@ -110,6 +113,7 @@ pub(crate) fn sign_cast_vote(
         vote_commitment,
         proposal_id,
         anchor_height,
+        ea_pk_digest,
     )?;
 
     sign_cast_vote_digest(hotkey_seed, network, &sighash, alpha_v)
@@ -163,10 +167,14 @@ pub(crate) struct CastVoteBatchSighashAction<'a> {
     pub vote_authority_note_new: &'a [u8],
     pub vote_commitment: &'a [u8],
     pub proposal_id: u32,
+    /// Present exactly for a suite 1 action, and then appended after
+    /// `proposal_id`.
+    pub ea_pk_digest: Option<&'a [u8; 32]>,
 }
 
 /// Computes the digest shared by every action signature in an atomic batch.
-/// This encoding must match vote-sdk's `ComputeCastVoteBatchSighash` exactly.
+/// This encoding must match vote-sdk's `ComputeCastVoteBatchSighash` exactly,
+/// including the suite 1 `ea_pk_digest` each action appends.
 pub(crate) fn cast_vote_batch_sighash(
     vote_round_id_hex: &str,
     anchor_height: u64,
@@ -188,6 +196,9 @@ pub(crate) fn cast_vote_batch_sighash(
         extend_padded32(&mut canonical, action.vote_authority_note_new);
         extend_padded32(&mut canonical, action.vote_commitment);
         extend_u32_padded32(&mut canonical, action.proposal_id);
+        if let Some(digest) = action.ea_pk_digest {
+            canonical.extend_from_slice(digest);
+        }
     }
     let hash = blake2b_simd::Params::new().hash_length(32).hash(&canonical);
     let mut digest = [0u8; 32];
@@ -195,6 +206,9 @@ pub(crate) fn cast_vote_batch_sighash(
     Ok(digest)
 }
 
+/// Computes the singleton cast-vote sighash that vote-sdk's
+/// `ComputeCastVoteSighash` recomputes; see [`sign_cast_vote`] for the layout.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn cast_vote_sighash(
     vote_round_id_hex: &str,
     r_vpk_bytes: &[u8],
@@ -203,6 +217,7 @@ pub(crate) fn cast_vote_sighash(
     vote_commitment: &[u8],
     proposal_id: u32,
     anchor_height: u32,
+    ea_pk_digest: Option<&[u8; 32]>,
 ) -> Result<[u8; 32], VotingError> {
     let vote_round_id_bytes =
         hex::decode(vote_round_id_hex).map_err(|e| VotingError::Internal {
@@ -220,6 +235,9 @@ pub(crate) fn cast_vote_sighash(
 
     extend_u32_padded32(&mut canonical, proposal_id);
     extend_u64_padded32(&mut canonical, anchor_height as u64);
+    if let Some(digest) = ea_pk_digest {
+        canonical.extend_from_slice(digest);
+    }
 
     let sighash_full = blake2b_simd::Params::new().hash_length(32).hash(&canonical);
     let mut sighash = [0u8; 32];
@@ -305,6 +323,7 @@ mod tests {
             vote_authority_note_new: &[4; 32],
             vote_commitment: &[5; 32],
             proposal_id: 1,
+            ea_pk_digest: None,
         };
         let action_1 = CastVoteBatchSighashAction {
             r_vpk: &[6; 32],
@@ -312,6 +331,7 @@ mod tests {
             vote_authority_note_new: &[8; 32],
             vote_commitment: &[9; 32],
             proposal_id: 15,
+            ea_pk_digest: None,
         };
         let digest = cast_vote_batch_sighash(
             &"01".repeat(32),
@@ -322,6 +342,77 @@ mod tests {
         assert_eq!(
             hex::encode(digest),
             "7381e034bee32634f6983f851d0aeaea39110725be97fa3b43973e358b7ce3db"
+        );
+    }
+
+    /// The suite 1 layout from the wallet-to-chain contract: a 32-byte
+    /// `ea_pk_digest` follows the singleton's anchor height and each batch
+    /// action's `proposal_id`.
+    #[test]
+    fn suite_1_sighashes_append_the_ea_pk_digest() {
+        fn padded(value: u64) -> [u8; 32] {
+            let mut bytes = [0u8; 32];
+            bytes[..8].copy_from_slice(&value.to_le_bytes());
+            bytes
+        }
+        fn blake2b(preimage: &[u8]) -> [u8; 32] {
+            blake2b_simd::Params::new()
+                .hash_length(32)
+                .hash(preimage)
+                .as_bytes()
+                .try_into()
+                .unwrap()
+        }
+        let digest = [0xA5; 32];
+
+        let mut singleton = b"SVOTE_CAST_VOTE_SIGHASH_V0".to_vec();
+        for field in [
+            [1; 32],
+            [2; 32],
+            [3; 32],
+            [4; 32],
+            [5; 32],
+            padded(7),
+            padded(9),
+        ] {
+            singleton.extend_from_slice(&field);
+        }
+        let sighash = |digest| {
+            cast_vote_sighash(
+                ROUND_ID, &[2; 32], &[3; 32], &[4; 32], &[5; 32], 7, 9, digest,
+            )
+            .unwrap()
+        };
+        assert_eq!(sighash(None), blake2b(&singleton));
+        singleton.extend_from_slice(&digest);
+        assert_eq!(sighash(Some(&digest)), blake2b(&singleton));
+
+        let action = CastVoteBatchSighashAction {
+            r_vpk: &[2; 32],
+            van_nullifier: &[3; 32],
+            vote_authority_note_new: &[4; 32],
+            vote_commitment: &[5; 32],
+            proposal_id: 7,
+            ea_pk_digest: Some(&digest),
+        };
+        let mut batch = b"SVOTE_CAST_VOTE_BATCH_SIGHASH_V1".to_vec();
+        for field in [
+            [1; 32],
+            padded(9),
+            padded(1),
+            padded(0),
+            [2; 32],
+            [3; 32],
+            [4; 32],
+            [5; 32],
+        ] {
+            batch.extend_from_slice(&field);
+        }
+        batch.extend_from_slice(&padded(7));
+        batch.extend_from_slice(&digest);
+        assert_eq!(
+            cast_vote_batch_sighash(ROUND_ID, 9, &[action]).unwrap(),
+            blake2b(&batch)
         );
     }
 

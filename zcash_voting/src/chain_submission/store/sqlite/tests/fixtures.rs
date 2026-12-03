@@ -120,6 +120,7 @@ pub(super) fn store_two_vote_batch(db: &VotingDb) -> [u8; 32] {
                 vote_authority_note_new: &recovery.vote_authority_note_new,
                 vote_commitment: &recovery.vote_commitment,
                 proposal_id: recovery.proposal_id,
+                ea_pk_digest: None,
             },
         )
         .collect::<Vec<_>>();

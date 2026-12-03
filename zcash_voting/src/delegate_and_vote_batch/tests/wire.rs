@@ -12,6 +12,7 @@ fn field(byte: u8) -> String {
 
 fn vote(proposal_id: u32) -> VoteCommitmentWire {
     VoteCommitmentWire {
+        ea_pk_digest: None,
         van_nullifier: field(0x10),
         vote_authority_note_new: field(proposal_id as u8),
         vote_commitment: field(0x20 + proposal_id as u8),
@@ -61,6 +62,7 @@ fn a_well_formed_envelope_digests_and_serializes() {
                 vote_authority_note_new: successor,
                 vote_commitment: commitment,
                 proposal_id,
+                ea_pk_digest: None,
             }
         })
         .collect::<Vec<_>>();
