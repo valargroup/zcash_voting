@@ -276,7 +276,7 @@ async fn run(args: Vec<String>) -> Result<()> {
     let client = connect_pir(
         resolved.pir_layout,
         &pir_url,
-        Arc::new(HyperTransport::new()),
+        Arc::new(HyperTransport::with_connector(HttpConnector::new())),
     )
     .await
     .map_err(|e| anyhow!("connect_pir failed: {e}"))?;

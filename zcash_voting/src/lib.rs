@@ -140,8 +140,8 @@ pub use share_tracking_drive::{
     ShareTrackingRunReport,
 };
 pub use transport::{
-    DirectRoute, PirHttpFailure, PirHttpFailurePhase, RouteError, RouteFuture, RouteHttp,
-    RoutePhase, RouteRequest, RouteResponse,
+    sensitive_route_tls_config, DirectRoute, PirHttpFailure, PirHttpFailurePhase, RouteError,
+    RouteFuture, RouteHttp, RoutePhase, RouteRequest, RouteResponse,
 };
 pub use vote::{
     persist_prepared_vote_work, prepare_vote_work, recover_vote_commitment, ConfirmedVote,
