@@ -397,6 +397,7 @@ impl TryFrom<&SignedVoteCommitment> for VoteCommitmentWire {
             anchor_height: commitment.anchor_height,
             r_vpk: b64(commitment.r_vpk),
             vote_auth_sig: b64(commitment.vote_auth_sig),
+            ea_pk_digest: None,
         })
     }
 }
@@ -416,6 +417,7 @@ impl TryFrom<&VoteSubmission> for VoteCommitmentWire {
             anchor_height: submission.anchor_height,
             r_vpk: b64(submission.r_vpk),
             vote_auth_sig: b64(submission.vote_auth_sig),
+            ea_pk_digest: None,
         })
     }
 }

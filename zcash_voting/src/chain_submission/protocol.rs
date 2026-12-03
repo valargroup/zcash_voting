@@ -1097,6 +1097,7 @@ mod tests {
 
     fn vote() -> VoteCommitmentWire {
         VoteCommitmentWire {
+            ea_pk_digest: None,
             van_nullifier: "nullifier".to_string(),
             vote_authority_note_new: "successor".to_string(),
             vote_commitment: "commitment".to_string(),

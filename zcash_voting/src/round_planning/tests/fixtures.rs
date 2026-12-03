@@ -117,6 +117,7 @@ impl SnapshotBuilder {
                     vote_authority_note_new: &recovery.vote_authority_note_new,
                     vote_commitment: &recovery.vote_commitment,
                     proposal_id: recovery.proposal_id,
+                    ea_pk_digest: None,
                 },
             )
             .collect::<Vec<_>>();

@@ -110,6 +110,10 @@ pub struct VoteCommitmentWire {
     pub anchor_height: u32,
     pub r_vpk: String,
     pub vote_auth_sig: String,
+    /// Base64 `ea_pk_digest` of a suite 1 vote; absent for suite 0, so those
+    /// requests are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ea_pk_digest: Option<String>,
 }
 
 /// A delegation and its dependent cast batch in one atomic transaction.

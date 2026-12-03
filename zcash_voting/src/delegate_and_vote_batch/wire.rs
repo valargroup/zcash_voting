@@ -27,23 +27,29 @@ impl DelegateAndVoteBatchWire {
                     "combined casts must share the delegation round and use anchor zero",
                 ));
             }
-            effects.push([
-                decode32(&vote.r_vpk)?,
-                decode32(&vote.van_nullifier)?,
-                decode32(&vote.vote_authority_note_new)?,
-                decode32(&vote.vote_commitment)?,
-            ]);
+            effects.push((
+                [
+                    decode32(&vote.r_vpk)?,
+                    decode32(&vote.van_nullifier)?,
+                    decode32(&vote.vote_authority_note_new)?,
+                    decode32(&vote.vote_commitment)?,
+                ],
+                vote.ea_pk_digest.as_deref().map(decode32).transpose()?,
+            ));
         }
         let actions = effects
             .iter()
             .zip(&self.batch.votes)
-            .map(|(effect, vote)| CastVoteBatchSighashAction {
-                r_vpk: &effect[0],
-                van_nullifier: &effect[1],
-                vote_authority_note_new: &effect[2],
-                vote_commitment: &effect[3],
-                proposal_id: vote.proposal_id,
-            })
+            .map(
+                |((effect, ea_pk_digest), vote)| CastVoteBatchSighashAction {
+                    r_vpk: &effect[0],
+                    van_nullifier: &effect[1],
+                    vote_authority_note_new: &effect[2],
+                    vote_commitment: &effect[3],
+                    proposal_id: vote.proposal_id,
+                    ea_pk_digest: ea_pk_digest.as_ref(),
+                },
+            )
             .collect::<Vec<_>>();
         super::delegate_and_vote_batch_sighash(&round, &initial_van, &actions)
     }

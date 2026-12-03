@@ -68,6 +68,7 @@ fn derived() -> DerivedChainSubmission {
             ChainSubmissionGenerationDigest::from_bytes([9; 32]),
         ),
         ChainSubmissionRequest::Vote(VoteCommitmentWire {
+            ea_pk_digest: None,
             van_nullifier: hex::encode([2; 32]),
             vote_authority_note_new: hex::encode([3; 32]),
             vote_commitment: hex::encode([4; 32]),
