@@ -1970,7 +1970,9 @@ host wallet:
    classify definitely pre-dispatch failures separately from ambiguous
    failures, and return response content-type metadata. The client enforces
    complete-request deadlines, the 256 KiB response limit, and JSON content
-   type around every transport implementation.
+   type around every transport implementation. A transport MUST open TLS
+   with `sensitive_route_tls_config` (see its docs), as `DirectRoute` does.
+   A refused handshake is a definite pre-dispatch failure.
 3. **Entropy.** The SDK owns production entropy for complete-plan timing and
    helper ordering. Hosts do not supply randomness to the planning lifecycle.
 4. **Share-tracking lifecycle.** Supported wallet integrations drive a round's

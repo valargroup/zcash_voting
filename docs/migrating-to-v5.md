@@ -323,8 +323,7 @@ See the [vote wallet example](../wallet-example/src/example_vote.rs) and
   every required service, including PIR and tree sync. A `RouteHttp` executor
   must honor dispatch-hook classification. `RouteRequest::connect_timeout` is
   optional; declare `enforces_connect_timeout` only when actually enforced.
-  Fully configured connectors passed to `with_connector` do not gain automatic
-  connection deadlines. See [routing contracts](chain_submission_invariants.md).
+  See [routing contracts](chain_submission_invariants.md).
 - Functions formerly taking `&PirClientBlocking` accept `&dyn PirProofSource`;
   existing clients can coerce. `PirFleet` adds ordered failover, with permanent
   layout/config errors kept distinct from retryable network failures.

@@ -30,6 +30,27 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Changed
 
+- Send voter-specific traffic only over hybrid post-quantum TLS.
+  `DirectRoute`, and so `HyperTransport::new()`, now carries helper,
+  vote-chain, vote-tree and PIR requests only over HTTPS with TLS 1.3 and
+  the `X25519MLKEM768` or `SECP256R1MLKEM768` key exchange, without session
+  resumption or early data. A server that offers neither group, or a
+  cleartext `http` URL, fails during connection setup as a definite
+  pre-dispatch failure, so helper delivery moves to the next helper and the
+  POST is never ambiguous.
+  - `sensitive_route_tls_config()` returns this policy for a host route that
+    opens its own TLS, such as Tor.
+  - TLS now uses `aws-lc-rs` instead of `ring`, and the crate no longer
+    installs a process-wide rustls provider. A host that builds its own
+    rustls config from the process default, with both providers compiled in,
+    must install one itself.
+  - Lightwalletd still allows classical fallback, and prefers
+    `X25519MLKEM768` when `aws-lc-rs` is the provider tonic uses.
+  - A local stack that serves these routes over cleartext HTTP needs a host
+    route built with `DirectRoute::with_connector`. That constructor now
+    also bounds connection setup by the request deadline, so a stalled
+    handshake is a pre-dispatch failure, and it takes the same connector
+    bounds as `with_http_connector`.
 - Keep voting with the existing Ironwood V3 format independent of later
   consensus branch IDs. Eligibility uses NU6.3 activation at the stored
   snapshot height, and TX1 retains its fixed V6 / NU6.3 signing profile.

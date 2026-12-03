@@ -60,13 +60,16 @@ bytes = "1"
 http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1", "http2"] }
-hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "webpki-roots"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
 tower-service = "0.3"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+# aws-lc-rs provides the hybrid ML-KEM key exchange groups. `prefer-post-quantum`
+# puts X25519MLKEM768 first in its default provider (see `lwd::open_channel`).
+rustls = { version = "0.23.28", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
+webpki-roots = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 # lightwalletd requires a gRPC client, without Tonic's default server/router.
-tonic = { version = "0.14", default-features = false, features = ["codegen", "channel", "tls-webpki-roots", "tls-ring"] }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "channel", "tls-webpki-roots", "tls-aws-lc"] }
 
 vote-commitment-tree = { path = "../vote-commitment-tree", version = "=0.9.0", default-features = false }
 vote-commitment-tree-client = { path = "../vote-commitment-tree-client", version = "=0.11.0", default-features = false, features = ["http"] }
@@ -99,7 +102,7 @@ ed25519-dalek = "2"
 hex = "0.4"
 http = "1"
 http-body-util = "0.1"
-hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "webpki-roots"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "aws-lc-rs", "webpki-roots"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
