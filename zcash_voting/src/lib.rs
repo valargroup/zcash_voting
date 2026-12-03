@@ -71,6 +71,7 @@ pub mod share_tracking;
 pub mod share_tracking_drive;
 mod shielded_protocol;
 pub mod storage;
+mod suite1_cast;
 pub mod transport;
 pub mod tree_sync;
 pub mod tx1;
@@ -187,10 +188,13 @@ pub use types::{
 mod proving_runtime;
 pub use proving_runtime::{configure_proving_runtime, ProvingConfigurationError, ProvingPolicy};
 
-/// Warms the shared ZKP2 cache through the process proving budget.
+/// Warms the shared vote proof cache through the process proving budget.
+///
+/// It warms ZKP2', the suite 1 vote proof that new rounds use. A suite 0
+/// vote generates its keys on first use.
 pub fn warm_zkp2_proving_cache() -> Result<(), VotingError> {
     proving_runtime::ensure_cache(
-        proving_runtime::CacheKind::Vote,
+        proving_runtime::CacheKind::VoteSuite1,
         &ObservationScope::disabled(),
     )
 }

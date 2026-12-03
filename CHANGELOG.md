@@ -8,6 +8,14 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Added
 
+- Vote in suite 1 rounds, whose 67-byte P-521 `ea_pk` encrypts shares behind
+  Pallas share commitments. The SDK proves ZKP2' and a bridge for each share
+  it sends, checks them against the authenticated round key before broadcast,
+  binds `ea_pk_digest` into cast signatures and sends shares in helper wire v2.
+  Round auth v3 entries authenticate these rounds, and the database moves to
+  schema 26. `SharePayload::enc_share` is now a `ShareCiphertext`, and
+  `VoteCommitmentBundle`, `VoteRecoveryBundle`, `SignedVoteCommitment`,
+  `VoteSubmission` and `VoteCommitmentWire` gain suite 1 fields.
 - Delegation requests now tell the vote chain which circuit key made their
   proof. The SDK records a fingerprint of the delegation verifying key when it
   proves, saves it beside the proof, and sends it in the
@@ -30,6 +38,9 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Changed
 
+- The tally capability is now `v1`, so the SDK loads only voting configs
+  published at or after the suite 1 cutover. `warm_zkp2_proving_cache` warms
+  the suite 1 vote proof keys.
 - Keep voting with the existing Ironwood V3 format independent of later
   consensus branch IDs. Eligibility uses NU6.3 activation at the stored
   snapshot height, and TX1 retains its fixed V6 / NU6.3 signing profile.

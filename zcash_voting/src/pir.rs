@@ -933,7 +933,7 @@ mod tests {
             "supported_versions": {
                 "pir": ["v0"],
                 "vote_protocol": "v0",
-                "tally": "v0",
+                "tally": "v1",
                 "vote_server": "v1"
             },
             "rounds": {
