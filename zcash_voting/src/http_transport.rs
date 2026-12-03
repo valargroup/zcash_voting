@@ -7,7 +7,7 @@ use std::{
     pin::Pin,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, OnceLock,
+        Arc,
     },
     time::Duration,
 };
@@ -570,7 +570,6 @@ impl DirectRoute {
         C::Future: Send + 'static,
         C::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
-        ensure_rustls_provider();
         let https = hyper_rustls::HttpsConnectorBuilder::new()
             .with_webpki_roots()
             .https_or_http()
@@ -1196,13 +1195,6 @@ impl<R: RouteHttp> HyperTransport<R> {
             ))),
         }
     }
-}
-
-fn ensure_rustls_provider() {
-    static RUSTLS_PROVIDER: OnceLock<()> = OnceLock::new();
-    RUSTLS_PROVIDER.get_or_init(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    });
 }
 
 impl Default for HyperTransport<DirectRoute> {

@@ -33,11 +33,6 @@ const LIGHTWALLETD_RETRY_ATTEMPTS: u32 = 3;
 pub async fn open_channel(
     lightwalletd_url: &str,
 ) -> Result<CompactTxStreamerClient<Channel>, VotingError> {
-    static RUSTLS_INIT: std::sync::Once = std::sync::Once::new();
-    RUSTLS_INIT.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    });
-
     let endpoint = Endpoint::from_shared(lightwalletd_url.to_string())
         .map_err(|e| VotingError::InvalidInput {
             message: format!("invalid lightwalletd URL: {e}"),
