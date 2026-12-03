@@ -1,6 +1,7 @@
 //! Real cast inputs with a cached delegation proof and scripted remote peers.
 //! ZKP1 proving is covered separately; this driver verifies a real SpendAuth
-//! signature and the executor generates real ZKP2 proofs.
+//! signature and the executor generates real suite 1 (ZKP2') proofs, which the
+//! peers check reach the chain and helpers in the suite 1 formats.
 
 use super::super::fixtures::{executor_ready_to_cast, ROUND_ID};
 use crate::chain_submission::{ChainHttpRequest, ChainHttpResponse, ChainTransportFuture};
@@ -8,10 +9,7 @@ use crate::delegate::{DelegationProofStatus, SignedDelegationBundle};
 use crate::delegation_pipeline::{DelegationDriver, DelegationSigner};
 use crate::helper::transport::{HelperFuture, HelperResponse, HelperTransport};
 use crate::{
-    backend::pasta_curves::{
-        group::{ff::PrimeField, Group, GroupEncoding},
-        pallas,
-    },
+    backend::pasta_curves::{group::ff::PrimeField, pallas},
     *,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -58,7 +56,7 @@ pub(super) fn database() -> (Arc<round::VotingDb>, Arc<Driver>) {
         .unwrap();
         conn.execute(
             "UPDATE rounds SET ea_pk=?1",
-            [pallas::Point::generator().to_bytes().to_vec()],
+            [hex::decode(crate::suite1_cast::tests::VECTOR_ROUND_KEY).unwrap()],
         )
         .unwrap();
         let inputs = storage::queries::load_zkp2_inputs(&conn, ROUND_ID, "wallet", 0).unwrap();
@@ -239,6 +237,14 @@ impl ChainTransport for Peers {
         let digest = envelope.authorization_digest().unwrap();
         for vote in &envelope.batch.votes {
             assert_eq!(
+                vote.ea_pk_digest,
+                Some(
+                    STANDARD.encode(
+                        hex::decode(crate::suite1_cast::tests::VECTOR_EA_PK_DIGEST).unwrap()
+                    )
+                )
+            );
+            assert_eq!(
                 self.db.vote_phase(ROUND_ID, 0, vote.proposal_id).unwrap(),
                 phases::VotePhase::SubmissionManaged
             );
@@ -319,7 +325,8 @@ impl HelperTransport for Peers {
     fn get<'a>(&'a self, _: &'a str, _: Duration) -> HelperFuture<'a> {
         Box::pin(async { Ok(HelperResponse::json(200, br#"{"status":"ok"}"#.to_vec())) })
     }
-    fn post_json<'a>(&'a self, _: &'a str, _: Vec<u8>, _: Duration) -> HelperFuture<'a> {
+    fn post_json<'a>(&'a self, _: &'a str, body: Vec<u8>, _: Duration) -> HelperFuture<'a> {
+        wire::VoteShareWireV2::from_json(std::str::from_utf8(&body).unwrap()).unwrap();
         assert_eq!(
             self.db.delegation_phase(ROUND_ID, 0).unwrap(),
             phases::DelegationPhase::Confirmed

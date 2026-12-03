@@ -2158,7 +2158,15 @@ fn build_batch_proofs(
     plans: &[BatchProofPlan],
     observations: &crate::ObservationScope,
 ) -> Result<Vec<VoteCommitmentBundle>, VotingError> {
-    crate::proving_runtime::ensure_cache(crate::proving_runtime::CacheKind::Vote, observations)?;
+    // Every plan belongs to one round, so they share its suite.
+    if let Some(plan) = plans.first() {
+        crate::proving_runtime::ensure_cache(
+            crate::proving_runtime::CacheKind::vote(crate::crypto_suite::CryptoSuite::for_ea_pk(
+                &plan.state.zkp2.ea_pk,
+            )?),
+            observations,
+        )?;
+    }
     crate::proving_runtime::execute_many(plans.len(), max_concurrency, observations, |index| {
         let plan = &plans[index];
         stages.on_stage(VoteCommitStage::ProofStarting {

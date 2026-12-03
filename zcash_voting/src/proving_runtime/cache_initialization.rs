@@ -6,10 +6,25 @@ use std::sync::OnceLock;
 #[derive(Clone, Copy)]
 pub(crate) enum CacheKind {
     Delegation,
+    /// ZKP2, the suite 0 vote proof.
     Vote,
+    /// ZKP2', the suite 1 vote proof.
+    VoteSuite1,
 }
+
+impl CacheKind {
+    /// The vote proof cache a round of `suite` proves with.
+    pub(crate) fn vote(suite: crate::crypto_suite::CryptoSuite) -> Self {
+        match suite {
+            crate::crypto_suite::CryptoSuite::Pallas => Self::Vote,
+            crate::crypto_suite::CryptoSuite::P521 => Self::VoteSuite1,
+        }
+    }
+}
+
 static DELEGATION: OnceLock<Result<(), String>> = OnceLock::new();
 static VOTE: OnceLock<Result<(), String>> = OnceLock::new();
+static VOTE_SUITE1: OnceLock<Result<(), String>> = OnceLock::new();
 
 /// Waiters never occupy pool workers or heavy-job permits while keys are cold.
 pub(crate) fn ensure_cache(
@@ -25,6 +40,7 @@ pub(crate) fn ensure_cache(
     let cache = match kind {
         CacheKind::Delegation => &DELEGATION,
         CacheKind::Vote => &VOTE,
+        CacheKind::VoteSuite1 => &VOTE_SUITE1,
     };
     observations.measure_result("proving::cache_ready", || {
         cache
@@ -36,6 +52,7 @@ pub(crate) fn ensure_cache(
                         match kind {
                             CacheKind::Delegation => "delegation",
                             CacheKind::Vote => "vote",
+                            CacheKind::VoteSuite1 => "vote-suite1",
                         }
                     ),
                     crate::ChainSubmissionControl::new(0),
@@ -50,6 +67,10 @@ pub(crate) fn ensure_cache(
                             }
                             CacheKind::Vote => voting_circuits::vote_proof::warm_vote_proof_keys()
                                 .map_err(|error| super::internal(error.to_string())),
+                            CacheKind::VoteSuite1 => {
+                                voting_circuits::vote_proof_suite1::warm_vote_proof_keys()
+                                    .map_err(|error| super::internal(error.to_string()))
+                            }
                         })
                     })
                     .map_err(|error| error.to_string())

@@ -11,6 +11,7 @@ use voting_circuits::vote_proof::{
 };
 use voting_circuits::VOTE_COMM_TREE_DEPTH;
 
+use crate::crypto_suite::CryptoSuite;
 use crate::hotkey::VOTING_HOTKEY_ACCOUNT_INDEX;
 use crate::types::{
     ct_option_to_result, validate_vote_decision, EncryptedShare, Network, ProgressReporter,
@@ -70,6 +71,23 @@ pub(crate) fn plan_vote_authority_transition(
     })
 }
 
+/// Parsed inputs to a suite 1 vote proof; see [`crate::suite1_cast`].
+pub(crate) struct VoteProofInputs {
+    pub sk: orchard::keys::SpendingKey,
+    pub address_index: u32,
+    pub total_note_value: u64,
+    pub van_comm_rand: pallas::Base,
+    pub voting_round_id: pallas::Base,
+    pub auth_path: [pallas::Base; VOTE_COMM_TREE_DEPTH],
+    pub van_position: u32,
+    pub anchor_height: u32,
+    pub proposal_id: u32,
+    pub vote_decision: u32,
+    pub proposal_authority: u64,
+    pub single_share: bool,
+    pub alpha_v: pallas::Scalar,
+}
+
 fn parse_base(name: &str, bytes: &[u8]) -> Result<pallas::Base, VotingError> {
     let bytes: [u8; 32] = bytes.try_into().map_err(|_| VotingError::InvalidInput {
         message: format!("{name} must be 32 bytes, got {}", bytes.len()),
@@ -80,11 +98,13 @@ fn parse_base(name: &str, bytes: &[u8]) -> Result<pallas::Base, VotingError> {
     )
 }
 
-/// Build vote commitment + ZKP #2.
+/// Build vote commitment + ZKP #2, in the crypto suite `ea_pk` names.
 ///
-/// Generates a real Halo2 vote proof by calling `build_vote_proof_from_delegation`.
-/// The builder handles share decomposition and El Gamal encryption internally,
-/// ensuring the ciphertexts in the proof match those returned in `enc_shares`.
+/// Suite 0 generates a real Halo2 vote proof by calling
+/// `build_vote_proof_from_delegation`. The builder handles share decomposition
+/// and El Gamal encryption internally, ensuring the ciphertexts in the proof
+/// match those returned in `enc_shares`. Suite 1 builds ZKP2' and the P-521
+/// shares instead; see [`crate::suite1_cast::build_vote_commitment`].
 ///
 /// Share encryption randomness and blind factors are derived deterministically
 /// from the spending key, round context, and VAN commitment, so the same call
@@ -100,7 +120,8 @@ fn parse_base(name: &str, bytes: &[u8]) -> Result<pallas::Base, VotingError> {
 /// * `total_note_value` - Sum of delegated note values.
 /// * `gov_comm_rand` - 32-byte VAN blinding factor (from DB).
 /// * `voting_round_id` - 32-byte voting round identifier (from DB, hex-decoded).
-/// * `ea_pk` - 32-byte compressed election authority public key.
+/// * `ea_pk` - The round key: a 32-byte compressed Pallas point (suite 0) or a
+///   67-byte SEC1 compressed P-521 point (suite 1).
 /// * `proposal_id` - Which proposal to vote on (1-50, 1-indexed to match on-chain
 ///   proposal IDs; bit 0 is the circuit's sentinel value and is always rejected).
 /// * `choice` - Vote decision index (0-indexed into the proposal's options).
@@ -153,7 +174,10 @@ pub(crate) fn build_vote_commitment(
             observations,
         );
     }
-    crate::proving_runtime::ensure_cache(crate::proving_runtime::CacheKind::Vote, observations)?;
+    crate::proving_runtime::ensure_cache(
+        crate::proving_runtime::CacheKind::vote(CryptoSuite::for_ea_pk(ea_pk)?),
+        observations,
+    )?;
     crate::proving_runtime::execute(observations, || {
         build_admitted_vote_commitment(
             hotkey_seed,
@@ -238,6 +262,41 @@ pub(crate) fn build_admitted_vote_commitment(
         // Parse voting_round_id → pallas::Base (canonical Fp).
         let vri = parse_base("voting_round_id", voting_round_id)?;
 
+        // Convert auth path from byte slices to pallas::Base field elements
+        let mut auth_path = [pallas::Base::zero(); VOTE_COMM_TREE_DEPTH];
+        for (i, sibling) in van_auth_path.iter().enumerate() {
+            auth_path[i] = ct_option_to_result(
+                pallas::Base::from_repr(*sibling),
+                &format!("van_auth_path[{}] is not a valid Pallas field element", i),
+            )?;
+        }
+
+        // Generate the real proof
+        progress.on_progress(0.10);
+        // Generate spend-auth randomizer for the voting key.
+        // The caller will need alpha_v to sign the TX2 sighash with rsk_v = ask_v.randomize(&alpha_v).
+        let alpha_v = pallas::Scalar::random(&mut voting_crypto_deps::rand::rngs::OsRng);
+        if CryptoSuite::for_ea_pk(ea_pk)? == CryptoSuite::P521 {
+            let inputs = VoteProofInputs {
+                sk,
+                address_index,
+                total_note_value,
+                van_comm_rand: gcr,
+                voting_round_id: vri,
+                auth_path,
+                van_position,
+                anchor_height,
+                proposal_id,
+                vote_decision: choice,
+                proposal_authority,
+                single_share,
+                alpha_v,
+            };
+            let bundle = crate::suite1_cast::build_vote_commitment(&inputs, ea_pk, &observations)?;
+            progress.on_progress(1.0);
+            return Ok(bundle);
+        }
+
         // Parse ea_pk → pallas::Affine (compressed point)
         let ea_pk_bytes: [u8; 32] = ea_pk.try_into().map_err(|_| VotingError::InvalidInput {
             message: format!("ea_pk must be 32 bytes, got {}", ea_pk.len()),
@@ -255,21 +314,6 @@ pub(crate) fn build_admitted_vote_commitment(
             });
         }
         let ea_pk_affine = ea_pk_point.to_affine();
-
-        // Convert auth path from byte slices to pallas::Base field elements
-        let mut auth_path = [pallas::Base::zero(); VOTE_COMM_TREE_DEPTH];
-        for (i, sibling) in van_auth_path.iter().enumerate() {
-            auth_path[i] = ct_option_to_result(
-                pallas::Base::from_repr(*sibling),
-                &format!("van_auth_path[{}] is not a valid Pallas field element", i),
-            )?;
-        }
-
-        // Generate the real proof
-        progress.on_progress(0.10);
-        // Generate spend-auth randomizer for the voting key.
-        // The caller will need alpha_v to sign the TX2 sighash with rsk_v = ask_v.randomize(&alpha_v).
-        let alpha_v = pallas::Scalar::random(&mut voting_crypto_deps::rand::rngs::OsRng);
         let sk_for_proof = sk.clone();
         let proof_observations = observations.clone();
         let vote_bundle = proof_observations
