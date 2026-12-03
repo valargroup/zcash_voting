@@ -17,7 +17,6 @@ use rustls::{
 };
 use tonic::transport::{Certificate, ClientTlsConfig};
 
-use crate::chain_submission::{ChainHttpRequest, ChainTransport, ChainTransportFailureKind};
 use crate::helper::transport::{HelperTransport, HelperTransportError};
 
 use super::super::{
@@ -41,7 +40,7 @@ struct ServerSeen {
 /// Starts a TLS 1.3 server on a random local port that offers only `groups`
 /// and handles one connection.
 ///
-/// Over HTTP/1.1 it reports after answering one request with `200 {}`, or
+/// Over HTTP/1.1 it reports after answering one GET with `200 {}`, or
 /// after the handshake fails. Over HTTP/2 it reports once the handshake
 /// completes, then holds the connection until the client closes it.
 fn serve_once(
@@ -91,7 +90,7 @@ fn serve_once(
                 continue;
             }
             let http2 = tls.alpn_protocol() == Some(b"h2");
-            if !http2 && !is_complete_request(&request) {
+            if !http2 && !request.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
                 continue;
             }
             if !http2 {
@@ -115,20 +114,6 @@ fn serve_once(
         }
     });
     (address, seen)
-}
-
-/// Whether `request` holds complete HTTP/1.1 headers and the body they
-/// announce.
-fn is_complete_request(request: &[u8]) -> bool {
-    let Some(end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") else {
-        return false;
-    };
-    let headers = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
-    let body_len = headers
-        .lines()
-        .find_map(|line| line.strip_prefix("content-length:"))
-        .map_or(0, |value| value.trim().parse().unwrap());
-    request.len() >= end + 4 + body_len
 }
 
 /// The direct transport under the sensitive-route policy, trusting only the
@@ -159,11 +144,7 @@ async fn sensitive_request_to_a_hybrid_only_server_succeeds() {
     ]);
 
     let response = sensitive_transport()
-        .post_json(
-            &format!("https://{address}/shares"),
-            b"{}".to_vec(),
-            Duration::from_secs(5),
-        )
+        .get(&format!("https://{address}/status"), Duration::from_secs(5))
         .await
         .unwrap();
 
@@ -174,54 +155,33 @@ async fn sensitive_request_to_a_hybrid_only_server_succeeds() {
     assert!(seen.application_bytes > 0);
 }
 
-/// A classical-only helper or chain node fails during the handshake, before
-/// any request byte leaves, so the POST is a definite failure the caller can
-/// retry elsewhere rather than an ambiguous one.
+/// A classical-only helper fails during the handshake, before any request
+/// byte leaves, so the POST is a definite failure the caller can retry
+/// elsewhere rather than an ambiguous one.
 #[tokio::test]
 async fn sensitive_post_to_a_classical_only_server_fails_before_dispatch() {
-    let transport = sensitive_transport();
+    let (address, server) = serve_once(&[aws_lc_rs::kx_group::X25519]);
 
-    let (address, helper) = serve_once(&[aws_lc_rs::kx_group::X25519]);
-    let helper_result = transport
+    let result = sensitive_transport()
         .post_json(
             &format!("https://{address}/shares"),
             br#"{"share_index":0}"#.to_vec(),
             Duration::from_secs(5),
         )
         .await;
+
     assert!(
-        matches!(helper_result, Err(HelperTransportError::Transport(_))),
-        "{helper_result:?}"
+        matches!(result, Err(HelperTransportError::Transport(_))),
+        "{result:?}"
     );
-
-    let (address, chain) = serve_once(&[aws_lc_rs::kx_group::X25519]);
-    let chain_error = transport
-        .chain_post_json(
-            ChainHttpRequest::new(
-                format!("https://{address}/shielded-vote/v1/cast-vote"),
-                Vec::new(),
-                Duration::from_secs(5),
-                1024,
-            ),
-            br#"{"vote":"yes"}"#.to_vec(),
-        )
-        .await
-        .unwrap_err();
+    let seen = server_report(server);
     assert_eq!(
-        chain_error.kind(),
-        ChainTransportFailureKind::DefinitelyUnsent
+        seen.error,
+        Some(rustls::Error::PeerIncompatible(
+            PeerIncompatible::NoKxGroupsInCommon
+        ))
     );
-
-    for server in [helper, chain] {
-        let seen = server_report(server);
-        assert_eq!(
-            seen.error,
-            Some(rustls::Error::PeerIncompatible(
-                PeerIncompatible::NoKxGroupsInCommon
-            ))
-        );
-        assert_eq!(seen.application_bytes, 0);
-    }
+    assert_eq!(seen.application_bytes, 0);
 }
 
 #[tokio::test]

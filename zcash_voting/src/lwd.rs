@@ -32,9 +32,8 @@ const LIGHTWALLETD_RETRY_ATTEMPTS: u32 = 3;
 /// [`get_tree_state`] instead of calling this function.
 ///
 /// Lightwalletd carries no voter-specific data and its operators don't offer
-/// hybrid groups yet, so TLS here may fall back to classical key exchange.
-/// Tonic uses the process default provider when the host installed one, and
-/// otherwise `aws-lc-rs`, which offers `X25519MLKEM768` first.
+/// hybrid groups yet, so TLS here allows classical fallback. It prefers
+/// `X25519MLKEM768` when `aws-lc-rs` is the provider tonic uses.
 pub async fn open_channel(
     lightwalletd_url: &str,
 ) -> Result<CompactTxStreamerClient<Channel>, VotingError> {

@@ -9,22 +9,21 @@ use rustls::{
 };
 
 /// TLS client configuration for every request that carries voter-specific
-/// data: helper shares and their status, vote-chain submissions and lookups,
-/// vote-tree sync, and PIR queries.
+/// data, which is every request through
+/// [`HyperTransport`](super::HyperTransport): helper shares and their status,
+/// vote-chain submissions and lookups, vote-tree sync, and PIR queries.
 ///
 /// It offers TLS 1.3 with only the hybrid post-quantum key exchange groups
 /// `X25519MLKEM768` and `SECP256R1MLKEM768`, so recorded traffic stays
 /// unreadable after a break of the classical curves. A server that supports
-/// neither fails the handshake. There is no classical fallback. Resumption and
-/// early data are off, so every connection runs a full hybrid handshake and no
-/// request byte leaves before it completes. Server certificates are checked
-/// against the WebPKI roots.
+/// neither fails the handshake, with no classical fallback. Resumption and
+/// early data are off, so every connection runs a full hybrid handshake before
+/// any request byte leaves. Server certificates are checked against the
+/// WebPKI roots. The config uses the `aws-lc-rs` provider directly, never the
+/// process default.
 ///
-/// The config uses the `aws-lc-rs` provider directly and never reads the
-/// process default, so a host's own provider choice doesn't weaken it.
-/// [`DirectRoute`](super::DirectRoute) applies it to every request. A host
-/// that opens its own TLS for SDK traffic, such as a Tor route, should use it
-/// too. ALPN is left empty for the caller to set.
+/// Use it only for `https` URLs. [`DirectRoute`](super::DirectRoute) refuses
+/// cleartext. ALPN is left empty for the caller to set.
 pub fn sensitive_route_tls_config() -> ClientConfig {
     sensitive_route_tls_config_with_roots(RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),

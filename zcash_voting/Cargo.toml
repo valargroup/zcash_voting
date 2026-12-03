@@ -60,7 +60,7 @@ bytes = "1"
 http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1", "http2"] }
-hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "aws-lc-rs"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
 tower-service = "0.3"
 # aws-lc-rs provides the hybrid ML-KEM key exchange groups. `prefer-post-quantum`

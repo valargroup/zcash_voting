@@ -44,9 +44,8 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
     installs a process-wide rustls provider. A host that builds its own
     rustls config from the process default, with both providers compiled in,
     must install one itself.
-  - Lightwalletd still allows classical key exchange, and offers
-    `X25519MLKEM768` first unless the host installed another default
-    provider.
+  - Lightwalletd still allows classical fallback, and prefers
+    `X25519MLKEM768` when `aws-lc-rs` is the provider tonic uses.
   - A local stack that serves these routes over cleartext HTTP needs a host
     route built with `DirectRoute::with_connector`.
 - Keep voting with the existing Ironwood V3 format independent of later

@@ -270,9 +270,8 @@ pub type RouteFuture<'a> =
 ///   dispatch would misreport an ambiguous POST as safe to retry.
 /// - Fail closed. When the configured route is unavailable, return
 ///   [`RoutePhase::BeforeDispatch`]; never fall back to a direct connection.
-/// - Open TLS with [`sensitive_route_tls_config`], because every SDK request
-///   carries voter-specific data, and report a failed handshake as
-///   [`RoutePhase::BeforeDispatch`].
+/// - Open TLS with [`sensitive_route_tls_config`] and report a failed
+///   handshake as [`RoutePhase::BeforeDispatch`].
 /// - Honor `max_response_bytes`, and `timeout` where the executor can bound
 ///   work the SDK cannot cancel. The SDK enforces `timeout` around the whole
 ///   call and classifies its own deadline by whether the hook was called.
@@ -530,15 +529,12 @@ fn connect_timeout_error() -> Box<dyn std::error::Error + Send + Sync> {
 
 /// SDK-owned direct HTTPS executor with a pooled Hyper client.
 ///
-/// Built by [`Self::new`] or [`Self::with_http_connector`], every request uses
-/// [`sensitive_route_tls_config`], so the route's connection pool holds only
-/// connections negotiated under that policy. A server that refuses the hybrid
-/// handshake, or a cleartext `http` URL, fails during connection setup and is
-/// reported as pre-dispatch. Connection setup runs under the request deadline,
-/// so a TCP or TLS stall is reported the same way.
-/// [`Self::with_connector`] uses the connector exactly as given and so bounds
-/// nothing itself; a route built that way is bounded by the whole-request
-/// deadline alone.
+/// Built by [`Self::new`] or [`Self::with_http_connector`], it applies
+/// [`sensitive_route_tls_config`], and connection setup runs under the request
+/// deadline, so a TCP or TLS stall or a refused handshake is reported as a
+/// connect failure and classified as pre-dispatch. [`Self::with_connector`]
+/// uses the connector exactly as given and so bounds nothing itself; a route
+/// built that way is bounded by the whole-request deadline alone.
 pub struct DirectRoute {
     client: Box<dyn HyperRequestClient>,
     /// Whether this route's connector stack includes
@@ -560,13 +556,12 @@ impl DirectRoute {
     /// Applies [`sensitive_route_tls_config`] to a caller-supplied raw HTTP
     /// connector.
     ///
-    /// This keeps HTTP/1 and HTTP/2 support and accepts only `https` URLs,
-    /// while letting the host control how sockets are opened. Connection
-    /// setup, TLS included, runs under the request deadline so a stall there
-    /// is a connect failure. Hyper pools connections: a host whose route can
-    /// change must close or invalidate already-open I/O when the old route is
-    /// no longer permitted, or route every request through its own
-    /// [`RouteHttp`].
+    /// This keeps HTTP/1 and HTTP/2 support while letting the host control how
+    /// sockets are opened. Connection setup, TLS included, runs under the
+    /// request deadline so a stall there is a connect failure. Hyper pools
+    /// connections: a host whose route can change must close or invalidate
+    /// already-open I/O when the old route is no longer permitted, or route
+    /// every request through its own [`RouteHttp`].
     pub fn with_http_connector<C>(connector: C) -> Self
     where
         C: tower_service::Service<http::Uri> + Clone + Send + Sync + 'static,
@@ -615,7 +610,7 @@ impl DirectRoute {
     /// Uses a fully configured Hyper connector without adding TLS.
     ///
     /// The connector owns TLS, so it must apply
-    /// [`sensitive_route_tls_config`] itself to keep the SDK's policy.
+    /// [`sensitive_route_tls_config`] itself.
     ///
     /// The connector is used as given, so this route bounds nothing itself:
     /// only [`Self::with_http_connector`] and [`Self::new`] wrap the connector

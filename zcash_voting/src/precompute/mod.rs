@@ -1379,7 +1379,6 @@ mod tree_sync_tests {
             )
             .unwrap();
         let server = start_tree_server(1, vec![1], 2);
-        // The mock node is cleartext, which the SDK's own transport refuses.
         let transport = Arc::new(crate::HyperTransport::with_connector(
             hyper_util::client::legacy::connect::HttpConnector::new(),
         ));

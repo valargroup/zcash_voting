@@ -41,8 +41,6 @@ fn client() -> HelperClient {
         .unwrap()
         .with_retry_delays(vec![Duration::from_millis(5), Duration::from_millis(10)])
         .unwrap();
-    // The fleet serves cleartext loopback HTTP, which the SDK's own transport
-    // refuses.
     HelperClient::with_config(
         Arc::new(HyperTransport::with_connector(HttpConnector::new())),
         HelperHealth::default(),
