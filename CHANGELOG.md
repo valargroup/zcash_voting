@@ -38,9 +38,10 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Changed
 
-- The tally capability is now `v1`, so the SDK loads only voting configs
-  published at or after the suite 1 cutover. `warm_zkp2_proving_cache` warms
-  the suite 1 vote proof keys.
+- The tally capability now accepts `v1` as well as `v0`, so the SDK loads
+  voting configs from both sides of the suite 1 cutover and votes in
+  whichever suite each round uses. `warm_zkp2_proving_cache` warms the suite 1
+  vote proof keys.
 - Keep voting with the existing Ironwood V3 format independent of later
   consensus branch IDs. Eligibility uses NU6.3 activation at the stored
   snapshot height, and TX1 retains its fixed V6 / NU6.3 signing profile.

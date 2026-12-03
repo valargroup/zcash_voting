@@ -104,7 +104,10 @@ impl Default for WalletCapabilities {
             // spans the server rollout: every deployed config advertises v0
             // today, and a config that moves to v1 must not strand it.
             vote_protocol: vec![VERSION_V0.to_string(), VOTE_PROTOCOL_VERSION_V1.to_string()],
-            tally: vec![TALLY_VERSION_V1.to_string()],
+            // Tally v1 marks the suite 1 cutover. Accepting v0 too lets this
+            // build reach every store before the config flips, and it votes
+            // in whichever suite each round's `ea_pk` names.
+            tally: vec![VERSION_V0.to_string(), TALLY_VERSION_V1.to_string()],
             pir: vec![VERSION_V0.to_string()],
         }
     }
@@ -1352,7 +1355,7 @@ mod tests {
             "supported_versions": {
                 "pir": ["v0"],
                 "vote_protocol": "v0",
-                "tally": "v1",
+                "tally": "v0",
                 "vote_server": "v1"
             },
             "rounds": rounds
@@ -2189,6 +2192,32 @@ mod tests {
             assert!(
                 resolved.is_ok(),
                 "vote_protocol {advertised} was rejected: {:?}",
+                resolved.err()
+            );
+        }
+    }
+
+    #[test]
+    fn resolve_dynamic_voting_config_accepts_both_tally_versions() {
+        // The suite 1 wallet ships before the config flips to tally v1, so
+        // it must still load the last suite 0 config.
+        for advertised in ["v0", "v1"] {
+            let trusted_key = SigningKey::from_bytes(&[3u8; 32]);
+            let mut dynamic: serde_json::Value =
+                serde_json::from_slice(&dynamic_bytes(&trusted_key)).unwrap();
+            dynamic["supported_versions"]["tally"] = serde_json::json!(advertised);
+            let resolved_static =
+                resolve_static_voting_config(&source(), &static_bytes(&trusted_key)).unwrap();
+
+            let resolved = resolve_dynamic_voting_config(
+                resolved_static,
+                &dynamic.to_string().into_bytes(),
+                ResolveVotingConfigOptions::default(),
+            );
+
+            assert!(
+                resolved.is_ok(),
+                "tally {advertised} was rejected: {:?}",
                 resolved.err()
             );
         }
