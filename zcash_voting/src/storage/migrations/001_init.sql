@@ -1,3 +1,5 @@
+-- `crypto_suite` is derived from the key, so it can never disagree with it:
+-- a 67-byte P-521 `ea_pk` is suite 1 and a 32-byte Pallas key is suite 0.
 CREATE TABLE rounds (
     round_id            TEXT NOT NULL,
     wallet_id           TEXT NOT NULL DEFAULT '',
@@ -10,6 +12,7 @@ CREATE TABLE rounds (
     phase               INTEGER NOT NULL DEFAULT 0,
     created_at          INTEGER NOT NULL,
     bundle_policy_json  TEXT,
+    crypto_suite        INTEGER GENERATED ALWAYS AS (CASE length(ea_pk) WHEN 67 THEN 1 ELSE 0 END) VIRTUAL,
     PRIMARY KEY (round_id, wallet_id)
 );
 
@@ -99,6 +102,8 @@ CREATE TABLE votes (
     FOREIGN KEY (round_id, wallet_id, bundle_index) REFERENCES bundles(round_id, wallet_id, bundle_index) ON DELETE CASCADE
 );
 
+-- `format_version` names the helper wire a plan's shares are sent in: 1 for
+-- suite 0 El Gamal shares, 2 for suite 1 P-521 shares.
 CREATE TABLE helper_share_plans (
     round_id                    TEXT NOT NULL,
     wallet_id                   TEXT NOT NULL DEFAULT '',
@@ -107,7 +112,7 @@ CREATE TABLE helper_share_plans (
     commitment_bundle_json      TEXT NOT NULL,
     configured_server_urls_json TEXT NOT NULL,
     share_plans_json            TEXT NOT NULL,
-    format_version              INTEGER NOT NULL CHECK (format_version = 1),
+    format_version              INTEGER NOT NULL CHECK (format_version IN (1, 2)),
     placement_guarantee         TEXT NOT NULL CHECK (placement_guarantee IN ('strict','legacy_best_effort')),
     created_at                  INTEGER NOT NULL,
     PRIMARY KEY (round_id, wallet_id, bundle_index, proposal_id),

@@ -7,6 +7,11 @@ pub const ROUND_AUTH_VERSION_V2: u32 = 2;
 
 const ROUND_AUTH_DOMAIN_TAG_V2: [u8; 33] = *b"zcash-shielded-vote:round-auth:v2";
 
+/// Dynamic-config authentication version using [`RoundAuthPayloadV3`].
+pub const ROUND_AUTH_VERSION_V3: u32 = 3;
+
+const ROUND_AUTH_DOMAIN_TAG_V3: [u8; 33] = *b"zcash-shielded-vote:round-auth:v3";
+
 /// Typed round-auth v2 signing payload.
 ///
 /// Its fixed-width encoding is
@@ -52,6 +57,52 @@ impl RoundAuthPayloadV2 {
     }
 }
 
+/// Typed round-auth v3 signing payload, which also binds the round's crypto
+/// suite and a variable-length `ea_pk`.
+///
+/// Its encoding is
+/// `domain || round_id || suite || len(ea_pk) || ea_pk || pir_depth || tier0_layers || tier1_layers || poly_len`,
+/// with each `u32` encoded little-endian.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoundAuthPayloadV3<'a> {
+    round_id: [u8; 32],
+    crypto_suite: u32,
+    ea_pk: &'a [u8],
+    pir_layout: PirLayout,
+}
+
+impl<'a> RoundAuthPayloadV3<'a> {
+    /// Constructs the payload for a round, its suite and key, and its advertised PIR layout.
+    pub fn new(
+        round_id: [u8; 32],
+        crypto_suite: u32,
+        ea_pk: &'a [u8],
+        pir_layout: PirLayout,
+    ) -> Self {
+        Self {
+            round_id,
+            crypto_suite,
+            ea_pk,
+            pir_layout,
+        }
+    }
+
+    /// Returns the canonical bytes to sign or verify.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(33 + 32 + 8 + self.ea_pk.len() + 16);
+        bytes.extend_from_slice(&ROUND_AUTH_DOMAIN_TAG_V3);
+        bytes.extend_from_slice(&self.round_id);
+        bytes.extend_from_slice(&self.crypto_suite.to_le_bytes());
+        bytes.extend_from_slice(&(self.ea_pk.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(self.ea_pk);
+        bytes.extend_from_slice(&self.pir_layout.pir_depth.to_le_bytes());
+        bytes.extend_from_slice(&self.pir_layout.tier0_layers.to_le_bytes());
+        bytes.extend_from_slice(&self.pir_layout.tier1_layers.to_le_bytes());
+        bytes.extend_from_slice(&self.pir_layout.poly_len.to_le_bytes());
+        bytes
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,6 +128,33 @@ mod tests {
 
         assert_eq!(
             RoundAuthPayloadV2::new(round_id, ea_pk, layout).to_bytes(),
+            expected
+        );
+    }
+
+    #[test]
+    fn encoding_matches_round_auth_v3_wire_format() {
+        let round_id = [1u8; 32];
+        let ea_pk = [2u8; 67];
+        let layout = PirLayout {
+            pir_depth: 19,
+            tier0_layers: 12,
+            tier1_layers: 7,
+            poly_len: 4096,
+        };
+
+        let mut expected = b"zcash-shielded-vote:round-auth:v3".to_vec();
+        expected.extend_from_slice(&round_id);
+        expected.extend_from_slice(&1u32.to_le_bytes());
+        expected.extend_from_slice(&67u32.to_le_bytes());
+        expected.extend_from_slice(&ea_pk);
+        expected.extend_from_slice(&19u32.to_le_bytes());
+        expected.extend_from_slice(&12u32.to_le_bytes());
+        expected.extend_from_slice(&7u32.to_le_bytes());
+        expected.extend_from_slice(&4096u32.to_le_bytes());
+
+        assert_eq!(
+            RoundAuthPayloadV3::new(round_id, 1, &ea_pk, layout).to_bytes(),
             expected
         );
     }
