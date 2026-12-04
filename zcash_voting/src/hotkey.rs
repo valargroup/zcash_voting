@@ -88,7 +88,14 @@ pub(crate) fn spending_key_from_hotkey_seed(
         }
     })?;
 
-    Ok(usk.orchard().to_owned())
+    #[cfg(feature = "zakura")]
+    let orchard_key = usk.orchard();
+    #[cfg(feature = "lrz")]
+    let orchard_key = usk.orchard().ok_or_else(|| VotingError::InvalidInput {
+        message: "derived hotkey has no Orchard spending key".to_string(),
+    })?;
+
+    Ok(orchard_key.to_owned())
 }
 
 fn raw_orchard_address_from_seed(
@@ -106,6 +113,8 @@ fn raw_orchard_address_from_seed(
 
 #[cfg(test)]
 mod tests {
+    mod derivation;
+
     use super::*;
 
     #[test]

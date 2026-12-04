@@ -24,6 +24,21 @@ voting-crypto-deps = { version = "=0.5.0", default-features = false }
 zcash_protocol = { version = "=5.4.0", package = "zakura-protocol", default-features = false }
 lrz_zcash_protocol = { version = "0.11", package = "zcash_protocol" }
 
+[patch.crates-io]
+equihash = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+f4jumble = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+pczt = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+zcash_address = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+zcash_client_backend = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+zcash_client_sqlite = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+zcash_encoding = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+zcash_keys = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+zcash_pool_migration = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+zcash_primitives = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+zcash_protocol = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+zcash_transparent = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+zip321 = { git = "https://github.com/nullcopy/librustzcash", rev = "a5353bb4a7eec3b50e90a20f441690b925d5e59e" }
+
 [profile.test.package.imt-tree]
 opt-level = 3
 

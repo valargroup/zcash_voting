@@ -58,6 +58,11 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Fixed
 
+- Support LRZ wallet crates with optional unified spending-key components and
+  caller-declared summary spend authority. NU8 remains inactive on LRZ regtest;
+  Ironwood voting eligibility is unchanged. See [LRZ integration](docs/lrz-integration.md)
+  for the immutable wallet source and consumer root patches.
+
 - A wallet can recover an unsigned delegation that Ledger cannot display and
   ask the voter to approve the replacement. Each saved bundle gets one
   device-triggered retry, including a new bundle planned at a previously used index.

@@ -901,6 +901,7 @@ mod tests {
 
     /// The pre-optimization way of reading the fully scanned height, kept as the
     /// oracle that `wallet_fully_scanned_height` is checked against.
+    /// Spend authority is irrelevant to this scan-progress-only oracle.
     fn summary_fully_scanned_height<C, P, CL, R>(wallet_db: &WalletDb<C, P, CL, R>) -> u64
     where
         C: Borrow<rusqlite::Connection>,
@@ -909,6 +910,8 @@ mod tests {
         wallet_db
             .get_wallet_summary(
                 zcash_client_backend::data_api::wallet::ConfirmationsPolicy::default(),
+                #[cfg(feature = "lrz")]
+                &zcash_client_backend::data_api::spend_authority::SpendAuthority::none(),
             )
             .unwrap()
             .map_or(0, |summary| {
