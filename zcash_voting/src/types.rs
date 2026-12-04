@@ -365,6 +365,8 @@ impl Parameters for Network {
                 }
                 // Regtest mirrors the Zebra/Zakura fixtures that activate NU7 at height 11.
                 NetworkUpgrade::Nu7 => Some(BlockHeight::from_u32(REGTEST_NU7_ACTIVATION_HEIGHT)),
+                #[cfg(feature = "lrz")]
+                NetworkUpgrade::Nu8 => None,
             },
         }
     }

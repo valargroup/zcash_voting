@@ -189,6 +189,7 @@ jobs:
           import os
           import pathlib
           import subprocess
+          import tomllib
 
           root = pathlib.Path.cwd()
           revision = subprocess.check_output(
@@ -199,6 +200,7 @@ jobs:
               "gemini": f'zcash_voting = {{ git = "file://{root}", rev = "{revision}", default-features = false, features = ["lrz"] }}',
               "vizor": f'zcash_voting = {{ git = "file://{root}", rev = "{revision}" }}',
           }
+          lrz_patches = tomllib.loads((root / "Cargo.toml").read_text())["patch"]["crates-io"]
           for name, dependency in dependencies.items():
               consumer = consumers / name
               (consumer / "src").mkdir(parents=True)
@@ -217,6 +219,13 @@ jobs:
                   "use zcash_voting::wire::VotingRoundParams;\n"
                   "fn main() { let _ = std::mem::size_of::<VotingRoundParams>(); }\n"
               )
+              if name == "gemini":
+                  with (consumer / "Cargo.toml").open("a") as manifest:
+                      manifest.write("\n[patch.crates-io]\n")
+                      for package, source in lrz_patches.items():
+                          manifest.write(
+                              f'{package} = {{ git = "{source["git"]}", rev = "{source["rev"]}" }}\n'
+                          )
           PY
           cargo generate-lockfile --manifest-path "$CONSUMER_DIR/gemini/Cargo.toml"
           cargo metadata --manifest-path "$CONSUMER_DIR/gemini/Cargo.toml" \

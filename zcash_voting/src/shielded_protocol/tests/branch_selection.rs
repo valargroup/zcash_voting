@@ -2,6 +2,19 @@ use super::super::*;
 use crate::types::Network;
 use zcash_protocol::consensus::{BranchId, NetworkType};
 
+#[cfg(feature = "lrz")]
+#[test]
+fn nu8_is_inactive_on_regtest_without_changing_ironwood_eligibility() {
+    assert_eq!(
+        Network::Regtest.activation_height(NetworkUpgrade::Nu8),
+        None
+    );
+    let protocol =
+        VotingShieldedProtocol::for_height(&Network::Regtest, u64::from(u32::MAX)).unwrap();
+    assert_eq!(protocol.bundle_version(), BundleVersion::ironwood_v3());
+    assert_eq!(protocol.note_version(), NoteVersion::V3);
+}
+
 /// Eligibility includes activation and remains limited to the existing V3 profile.
 #[test]
 fn eligibility_follows_ironwood_activation_on_each_network() {

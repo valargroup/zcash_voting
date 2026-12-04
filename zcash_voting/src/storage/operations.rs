@@ -3585,7 +3585,10 @@ mod tests {
 
         let account = AccountId::try_from(account_index).unwrap();
         let usk = UnifiedSpendingKey::from_seed(&TEST_NETWORK, seed, account).unwrap();
-        let sk: SpendingKey = usk.orchard().to_owned();
+        let sk = usk.orchard();
+        #[cfg(feature = "lrz")]
+        let sk = sk.expect("seed-derived key includes Orchard");
+        let sk: SpendingKey = sk.to_owned();
         let ask = SpendAuthorizingKey::from(&sk);
         let rsk = ask.randomize(&voting_crypto_deps::spend_auth_randomizer(alpha));
         let rk: [u8; 32] = (&VerificationKey::<SpendAuth>::from(&rsk)).into();
@@ -3606,7 +3609,10 @@ mod tests {
         assert_eq!(seed_fingerprint, request.seed_fingerprint);
         let account = AccountId::try_from(request.account_index).unwrap();
         let usk = UnifiedSpendingKey::from_seed(&request.network, seed, account).unwrap();
-        let sk = usk.orchard().to_owned();
+        let sk = usk.orchard();
+        #[cfg(feature = "lrz")]
+        let sk = sk.expect("seed-derived key includes Orchard");
+        let sk = sk.to_owned();
         let ask = SpendAuthorizingKey::from(&sk);
         let alpha = Option::<pallas::Scalar>::from(pallas::Scalar::from_repr(request.alpha))
             .expect("test stores a valid alpha scalar");
