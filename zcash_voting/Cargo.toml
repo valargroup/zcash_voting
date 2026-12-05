@@ -33,6 +33,7 @@ zakura = [
     "dep:zakura-pczt-pin",
     "dep:zcash_protocol",
 ]
+bonsai-regtest = ["zakura", "zakura-pczt-pin/bonsai-regtest"]
 test-fixtures = []
 
 [dependencies]
