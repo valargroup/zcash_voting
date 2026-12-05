@@ -84,12 +84,12 @@ nonempty = "0.11"
 
 zcash_protocol = { workspace = true, optional = true }
 lrz_zcash_protocol = { workspace = true, optional = true }
-zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "d5686e75a7c797620867428ccb11268ad5818825", version = "=0.1.0-rc9.8", default-features = false }
+zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "90bb7359cf0433d4fb0afb698b2dfab39527ce01", version = "=0.1.0-rc9.8", default-features = false }
 # Pin the wallet crates the facade was tested with. Its prerelease requirements
 # also accept later rcs, which can move to another Common family.
-zakura-client-backend-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "d5686e75a7c797620867428ccb11268ad5818825", package = "zakura-client-backend", version = "=0.1.0-rc9.8", default-features = false, optional = true }
-zakura-client-sqlite-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "d5686e75a7c797620867428ccb11268ad5818825", package = "zakura-client-sqlite", version = "=0.1.0-rc9.8", default-features = false, optional = true }
-zakura-pczt-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "d5686e75a7c797620867428ccb11268ad5818825", package = "zakura-pczt", version = "=0.1.0-rc9.1", default-features = false, optional = true }
+zakura-client-backend-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "90bb7359cf0433d4fb0afb698b2dfab39527ce01", package = "zakura-client-backend", version = "=0.1.0-rc9.8", default-features = false, optional = true }
+zakura-client-sqlite-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "90bb7359cf0433d4fb0afb698b2dfab39527ce01", package = "zakura-client-sqlite", version = "=0.1.0-rc9.8", default-features = false, optional = true }
+zakura-pczt-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "90bb7359cf0433d4fb0afb698b2dfab39527ce01", package = "zakura-pczt", version = "=0.1.0-rc9.1", default-features = false, optional = true }
 uuid = "1.23.1"
 
 [dev-dependencies]
