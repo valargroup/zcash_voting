@@ -716,7 +716,7 @@ pub(crate) fn build_governance_pczt(
             lock_time: 0,
             expiry_height: BlockHeight::from_u32(0), // no expiry (never broadcast)
             transparent: None,
-            #[cfg(feature = "bonsai-regtest")]
+            #[cfg(feature = "zakura")]
             pq_transparent: None,
             sapling: None,
             orchard: orchard_bundle,
