@@ -8,6 +8,9 @@
 //! absent transparent, Sapling, and Orchard bundles, and one Ironwood V3
 //! bundle with flags `0x07`, a positive 1-zatoshi value balance, and one
 //! action. V6 signatures do not commit to the shielded anchor.
+//!
+//! The action spends a [`TX1_SIGNED_NOTE_VALUE_ZAT`] note and pays the voting
+//! hotkey [`TX1_HOTKEY_OUTPUT_VALUE_ZAT`]. The delegation proof fixes both.
 
 #[allow(unused_imports)]
 pub(crate) use crate::backend::{orchard, pczt};
@@ -22,6 +25,12 @@ pub const TX1_EFFECTS_VERSION: u8 = 1;
 /// verifiers rebuild the sighash from the effects alone. TX1 is never
 /// broadcast, so the branch ID only separates its signature domain.
 pub(crate) const TX1_CONSENSUS_BRANCH_ID: BranchId = BranchId::Nu6_3;
+/// Value of the synthetic note TX1 spends, in zatoshi.
+pub const TX1_SIGNED_NOTE_VALUE_ZAT: u64 = 2;
+/// Value TX1 pays the voting hotkey, in zatoshi.
+///
+/// Non-zero so hardware wallets that hide zero-value outputs display it.
+pub const TX1_HOTKEY_OUTPUT_VALUE_ZAT: u64 = 1;
 /// Number of Ironwood actions in the current TX1 construction.
 pub const TX1_ACTION_COUNT: usize = 1;
 /// Length of an Orchard/Ironwood encrypted note ciphertext.

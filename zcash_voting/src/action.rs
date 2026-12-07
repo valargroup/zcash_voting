@@ -114,8 +114,8 @@ pub fn derive_hotkey_x_coords_from_raw_address(
     Ok((g_d_x, pk_d_x))
 }
 
-/// Reconstructs the commitment of the zero-value governance output sent to a
-/// full Orchard receiver.
+/// Reconstructs the commitment of the governance output sent to a full
+/// Orchard receiver.
 ///
 /// Unlike the VAN, this commitment binds the complete encoded transmission key,
 /// including its y-coordinate sign bit.
@@ -152,12 +152,17 @@ pub(crate) fn derive_governance_output_cmx(
         })?;
     let note_version =
         VotingShieldedProtocol::for_height(&network, snapshot_height)?.note_version();
-    let output_note =
-        orchard::Note::from_parts(hotkey_address, NoteValue::ZERO, rho, rseed, note_version)
-            .into_option()
-            .ok_or_else(|| VotingError::Internal {
-                message: "failed to reconstruct stored governance output note".to_string(),
-            })?;
+    let output_note = orchard::Note::from_parts(
+        hotkey_address,
+        NoteValue::from_raw(crate::tx1::TX1_HOTKEY_OUTPUT_VALUE_ZAT),
+        rho,
+        rseed,
+        note_version,
+    )
+    .into_option()
+    .ok_or_else(|| VotingError::Internal {
+        message: "failed to reconstruct stored governance output note".to_string(),
+    })?;
     let output_cmx: orchard::note::ExtractedNoteCommitment = output_note.commitment().into();
 
     Ok(output_cmx.to_bytes())
@@ -227,9 +232,10 @@ fn make_note(
     Ok((note.expect("is_some checked above"), rseed_bytes))
 }
 
-/// Construct a 1-zatoshi governance note for the selected shielded protocol.
+/// Construct the synthetic signed note for the selected shielded protocol.
 ///
-/// The signed note uses value 1 so Keystone renders a non-zero governance action.
+/// The signed note is one zatoshi above the hotkey output, so TX1 keeps a
+/// value balance of 1.
 fn make_dummy_note(
     addr: Address,
     rho: Rho,
@@ -238,7 +244,7 @@ fn make_dummy_note(
 ) -> Result<(orchard::Note, [u8; 32]), VotingError> {
     make_note(
         addr,
-        NoteValue::from_raw(1),
+        NoteValue::from_raw(crate::tx1::TX1_SIGNED_NOTE_VALUE_ZAT),
         rho,
         rng,
         protocol.note_version(),
@@ -527,8 +533,8 @@ pub(crate) fn build_governance_pczt(
     let (signed_note, rseed_signed_bytes) =
         make_dummy_note(sender_address, rho_for_note, &mut rng, shielded_protocol)?;
 
-    // Add output to hotkey address. The circuit commits to a zero-value output
-    // note for cmx_new, so Phase 1 must use the same value and rseed.
+    // Add output to hotkey address. The circuit commits to this 1-zatoshi
+    // output note as cmx_new, so Phase 1 must use the same value and rseed.
     let memo = {
         let memo_str = if ledger_output_review {
             crate::delegate::ledger_display_memo(round_name, total_weight)
@@ -571,7 +577,7 @@ pub(crate) fn build_governance_pczt(
             .add_output(
                 ledger_output_review.then(|| fvk.to_ovk(Scope::External)),
                 hotkey_addr.clone(),
-                NoteValue::ZERO,
+                NoteValue::from_raw(crate::tx1::TX1_HOTKEY_OUTPUT_VALUE_ZAT),
                 memo,
             )
             .map_err(|e| VotingError::Internal {
@@ -1085,7 +1091,10 @@ mod tests {
             .as_ref()
             .copied()
             .expect("PCZT should expose the output value");
-        assert_eq!(output_value, NoteValue::ZERO.inner());
+        assert_eq!(output_value, crate::tx1::TX1_HOTKEY_OUTPUT_VALUE_ZAT);
+        // A balance of 1 over a 1-zatoshi output means the spend is 2 zatoshi,
+        // so the chain's fixed value balance still holds.
+        assert_eq!(*pczt.ironwood().value_sum(), (1, false));
 
         let hotkey_raw: [u8; 43] = mock_hotkey_address().try_into().unwrap();
         let hotkey_addr = Address::from_raw_address_bytes(&hotkey_raw)

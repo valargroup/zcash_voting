@@ -193,7 +193,7 @@ fn verify_saved_account(
             message: "expected one saved delegation action".into(),
         })?;
     if action.output().recipient().as_ref() != Some(&keys.hotkey_raw_address)
-        || *action.output().value() != Some(0)
+        || *action.output().value() != Some(crate::tx1::TX1_HOTKEY_OUTPUT_VALUE_ZAT)
     {
         return Err(VotingError::InvalidInput {
             message: "saved delegation output differs from the voting target".into(),
@@ -270,7 +270,7 @@ pub(crate) fn ledger_can_review(
         return Ok(false);
     };
     if address.to_raw_address_bytes() != keys.hotkey_raw_address
-        || note.value().inner() != 0
+        || note.value().inner() != crate::tx1::TX1_HOTKEY_OUTPUT_VALUE_ZAT
         || !memo.starts_with(display.as_bytes())
         || memo[display.len()..].iter().any(|b| *b != 0)
     {

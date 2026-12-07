@@ -121,7 +121,7 @@ proof persistence even if the host changes the database's selected wallet
 while the operation is waiting or running. Supplied bundle notes and delegation
 keys are validated against that captured wallet before any persisted proof is
 accepted for reuse. Validation reproduces both the target-bound VAN commitment
-and the zero-value output note commitment from the complete 43-byte Orchard
+and the 1-zatoshi output note commitment from the complete 43-byte Orchard
 receiver. The latter binds the transmission key's encoded y-coordinate sign,
 which the VAN's affine x-coordinate does not retain, so a same-network,
 same-round target substitution cannot reuse another target's proof. Progress,
@@ -2195,7 +2195,7 @@ pinned form: the definition the circuit crate uses to detect an unintended key
 change. It is public: it identifies a circuit build, not a wallet, a round, a
 note, or a proof. The key the vote chain currently verifies with has the
 fingerprint
-`e1773ecd2eb8531cc54c1df5b935a978788ef4eea4949cb45a00edf550ecee81`, on both
+`55b611c1a25b27fd56b819aea47ff2ac727032dd2ce11b584375fc63db55060e`, on both
 wallet backends.
 
 The fingerprint describes the key that made the saved proof, never the key of
