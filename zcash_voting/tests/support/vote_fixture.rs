@@ -90,6 +90,7 @@ fn note() -> NoteInfo {
         rseed: vec![0x05; 32],
         scope: 0,
         ufvk_str: "uview1adversarial".to_string(),
+        receiving_rivk: None,
     }
 }
 

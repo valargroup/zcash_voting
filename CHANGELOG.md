@@ -66,6 +66,18 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Fixed
 
+- **Breaking.** Notes received at one-time addresses, such as Vizor's private
+  swap payouts and refunds, can now be delegated. Delegation failed for any
+  bundle holding one, with "reconstructed note does not match stored
+  commitment/nullifier". A one-time key keeps the account's `ak` and `nk`
+  under another `rivk`, and the delegation circuit now proves each note
+  against the `rivk` of the key that received it.
+  - `NoteInfo::receiving_rivk` and `NoteRef::receiving_rivk` are new public
+    fields, `None` for notes the account key received. Code that builds
+    either struct with a literal must set them.
+  - Proofs use a new delegation verifying key, fingerprint
+    `c8a3ccd774e2cd1a860ed503d433355d15ad295b47a5e781e71173195a3de6a2`.
+    The vote chain must verify with that key before wallets ship this.
 - A wallet can recover an unsigned delegation that Ledger cannot display and
   ask the voter to approve the replacement. Each saved bundle gets one
   device-triggered retry, including a new bundle planned at a previously used index.

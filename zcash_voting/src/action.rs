@@ -897,6 +897,7 @@ mod tests {
             rho: vec![0; 32],
             rseed: vec![0; 32],
             scope: 0,
+            receiving_rivk: None,
             ufvk_str: String::new(),
         }
     }
@@ -1276,6 +1277,7 @@ mod tests {
                 rho: vec![0; 32],
                 rseed: vec![0; 32],
                 scope: 0,
+                receiving_rivk: None,
                 ufvk_str: String::new(),
             })
             .collect();

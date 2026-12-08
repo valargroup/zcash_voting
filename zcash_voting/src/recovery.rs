@@ -733,6 +733,7 @@ mod tests {
             rho: vec![4; 32],
             rseed: vec![5; 32],
             scope: 0,
+            receiving_rivk: None,
             ufvk_str: "uviewtest".to_string(),
         }
     }

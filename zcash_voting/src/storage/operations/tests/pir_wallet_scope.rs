@@ -21,6 +21,7 @@ fn pir_fetch_persists_under_captured_wallet() {
         rho: vec![0x13; 32],
         rseed: vec![0x14; 32],
         scope: 0,
+        receiving_rivk: None,
         ufvk_str: "uview1capturedpirwallet".to_string(),
     };
 

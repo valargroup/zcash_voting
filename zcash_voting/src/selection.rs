@@ -563,13 +563,27 @@ where
         let value = note.note().value().inner();
         let position = u64::from(note.note_commitment_tree_position());
         let output_index: u32 = note.output_index().into();
-        let note_info = NoteInfo::from_orchard_note(
+        #[allow(unused_mut)]
+        let mut note_info = NoteInfo::from_orchard_note(
             note.note(),
             position,
             note.spending_key_scope(),
             ufvk,
             db.params(),
         )?;
+        // Only the Zakura wallet receives at one-time keys.
+        #[cfg(feature = "zakura")]
+        if let Some(key_id) = note.one_time_key_id() {
+            let account_fvk = ufvk.orchard().expect("checked above");
+            let key = key_id
+                .derive(account_fvk)
+                .map_err(|e| VotingError::Internal {
+                    message: format!("cannot derive one-time key {key_id:?}: {e}"),
+                })?;
+            let mut rivk = [0u8; 32];
+            rivk.copy_from_slice(&key.to_bytes()[64..]);
+            note_info.receiving_rivk = Some(rivk);
+        }
         let note_ref = NoteRef {
             pool: voting_protocol.pool().to_string(),
             txid_hex: note.txid().to_string(),
@@ -582,6 +596,7 @@ where
             rho: note_info.rho.clone(),
             rseed: note_info.rseed.clone(),
             scope: note_info.scope,
+            receiving_rivk: note_info.receiving_rivk,
             ufvk_str: note_info.ufvk_str.clone(),
             commitment_tree_position: position,
             mined_height: note
@@ -1009,6 +1024,62 @@ mod tests {
         assert!(notes.iter().all(|note| note.nullifier.len() == 32));
         assert!(notes.iter().all(|note| note.scope == 0));
         assert!(notes.iter().all(|note| !note.ufvk_str.is_empty()));
+    }
+
+    #[cfg(feature = "zakura")]
+    #[test]
+    fn select_snapshot_note_infos_carries_one_time_receiving_rivk() {
+        use zcash_client_sqlite::wallet::one_time_ivk::{KeyId, Purpose};
+
+        let network = crate::Network::Regtest;
+        let snapshot_height = u64::from(crate::types::REGTEST_NU6_3_ACTIVATION_HEIGHT);
+        let divisor = crate::governance::BALLOT_DIVISOR;
+        let mut conn = Connection::open_in_memory().unwrap();
+        let (account_uuid, orchard_fvk) = setup_test_account(&mut conn, network);
+        let account_ref = account_internal_id(&conn, &account_uuid);
+
+        insert_ironwood_note(&conn, account_ref, &orchard_fvk, 1, 8, divisor, 4);
+        // A one-time key receives only at its external index 0, so tag 0.
+        let one_time_fvk = KeyId::new(Purpose::Receive, 3)
+            .derive(&orchard_fvk)
+            .unwrap();
+        let note_id = insert_ironwood_note(&conn, account_ref, &one_time_fvk, 0, 8, divisor, 9);
+        conn.execute(
+            "INSERT INTO ironwood_one_time_keys (account_id, purpose, key_index, receiver)
+             VALUES (?1, 1, ?2, ?3)",
+            params![
+                account_ref,
+                3u64.to_be_bytes(),
+                one_time_fvk
+                    .address_at(0u32, Scope::External)
+                    .to_raw_address_bytes(),
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE ironwood_received_notes SET one_time_key_id = ?1 WHERE id = ?2",
+            params![conn.last_insert_rowid(), note_id],
+        )
+        .unwrap();
+
+        let db = WalletDb::from_connection(
+            &conn,
+            network,
+            SystemClock,
+            voting_crypto_deps::rand::rngs::OsRng,
+        );
+        let notes = select_snapshot_note_infos(
+            &db,
+            &account_uuid.expose_uuid().to_string(),
+            snapshot_height,
+        )
+        .unwrap();
+
+        let mut one_time_rivk = [0u8; 32];
+        one_time_rivk.copy_from_slice(&one_time_fvk.to_bytes()[64..]);
+        assert_eq!(notes[0].receiving_rivk, None);
+        assert_eq!(notes[1].receiving_rivk, Some(one_time_rivk));
+        assert_eq!(notes[0].ufvk_str, notes[1].ufvk_str);
     }
 
     #[test]

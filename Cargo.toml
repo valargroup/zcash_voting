@@ -44,9 +44,9 @@ split-debuginfo = "unpacked"
 [profile.dev.package."*"]
 debug = false
 
-# Temporary: the delegation statement with a 2-zatoshi signed note and a
-# 1-zatoshi hotkey output is not released yet. Drop this once voting-circuits
-# publishes it, and pin that version above.
+# Temporary: the delegation statement with a 2-zatoshi signed note, a
+# 1-zatoshi hotkey output and a per-slot rivk is not released yet. Drop this
+# once voting-circuits publishes it, and pin that version above.
 [patch.crates-io]
-voting-circuits = { git = "https://github.com/chainapsis/voting-circuits", rev = "27c6993" }
-voting-crypto-deps = { git = "https://github.com/chainapsis/voting-circuits", rev = "27c6993" }
+voting-circuits = { git = "https://github.com/valargroup/voting-circuits", rev = "31966e98199f2b011fee4f578576bc7d89bf4dfa" }
+voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits", rev = "31966e98199f2b011fee4f578576bc7d89bf4dfa" }

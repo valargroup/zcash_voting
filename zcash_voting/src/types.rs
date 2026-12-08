@@ -617,12 +617,20 @@ pub struct NoteInfo {
     pub rseed: Vec<u8>,
     /// Key scope: 0 = external, 1 = internal.
     pub scope: u32,
+    /// `rivk` of the key that received this note, when that is a one-time key
+    /// derived from the account rather than the account key itself.
+    ///
+    /// The receiving key keeps the account's `ak` and `nk`, so `ufvk_str`
+    /// stays the account key and `scope` applies to the receiving key.
+    pub receiving_rivk: Option<[u8; 32]>,
     /// Unified full viewing key string for this note's account.
     pub ufvk_str: String,
 }
 
 impl NoteInfo {
-    /// Builds voting note metadata from a shielded note owned by the given UFVK.
+    /// Builds voting note metadata from a shielded note the account key in
+    /// `ufvk` received. Set [`Self::receiving_rivk`] when a one-time key
+    /// received it instead.
     ///
     /// The `orchard` crate represents both Orchard/V2 and Ironwood/V3 notes, but
     /// voting is Ironwood-only: the delegation circuit accepts V3 real notes
@@ -669,6 +677,7 @@ impl NoteInfo {
             rho: note.rho().to_bytes().to_vec(),
             rseed: note.rseed().as_bytes().to_vec(),
             scope,
+            receiving_rivk: None,
             ufvk_str: crate::backend::encode_full_viewing_key(ufvk, network)?,
         })
     }
@@ -697,6 +706,8 @@ pub struct NoteRef {
     pub rho: Vec<u8>,
     pub rseed: Vec<u8>,
     pub scope: u32,
+    /// See [`NoteInfo::receiving_rivk`].
+    pub receiving_rivk: Option<[u8; 32]>,
     pub ufvk_str: String,
     pub commitment_tree_position: u64,
     pub mined_height: u64,
@@ -715,6 +726,7 @@ impl NoteRef {
             rho: self.rho.clone(),
             rseed: self.rseed.clone(),
             scope: self.scope,
+            receiving_rivk: self.receiving_rivk,
             ufvk_str: self.ufvk_str.clone(),
         }
     }
@@ -1482,6 +1494,7 @@ mod tests {
                 rho: vec![4; 32],
                 rseed: vec![5; 32],
                 scope: 1,
+                receiving_rivk: None,
                 ufvk_str: "uviewtest".to_string(),
                 commitment_tree_position: 42,
                 mined_height: 100,

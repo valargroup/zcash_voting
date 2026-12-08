@@ -47,6 +47,7 @@ fn note(index: u8) -> crate::NoteInfo {
         rho: [0x04, index].repeat(16),
         rseed: [0x05, index].repeat(16),
         scope: 0,
+        receiving_rivk: None,
         ufvk_str: "uview1test".to_string(),
     }
 }

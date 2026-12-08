@@ -34,6 +34,7 @@ fn warm_cache_reports_empty_success_and_actual_fetch_failure() {
         rho: vec![4; 32],
         rseed: vec![5; 32],
         scope: 0,
+        receiving_rivk: None,
         ufvk_str: "uviewtest".into(),
     };
     for options in [None, Some(ObservabilityOptions::default())] {

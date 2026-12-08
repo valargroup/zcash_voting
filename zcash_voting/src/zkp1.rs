@@ -153,11 +153,15 @@ fn note_matches_stored_identity(
         && note.nullifier(fvk).to_bytes().as_slice() == full_note.nullifier.as_slice()
 }
 
-/// Reconstruct an `orchard::Note` from raw wallet DB fields.
+/// Reconstructs an `orchard::Note` from raw wallet DB fields.
+///
+/// Returns the note, the account FVK from `ufvk_str` and the FVK that received
+/// the note: the account FVK, or a one-time key with the note's
+/// `receiving_rivk`.
 fn reconstruct_note(
     full_note: &NoteInfo,
     network: &Network,
-) -> Result<(orchard::Note, FullViewingKey), VotingError> {
+) -> Result<(orchard::Note, FullViewingKey, FullViewingKey), VotingError> {
     let ufvk = UnifiedFullViewingKey::decode(network, &full_note.ufvk_str).map_err(|e| {
         VotingError::Internal {
             message: format!("failed to decode UFVK: {e}"),
@@ -192,8 +196,18 @@ fn reconstruct_note(
                     full_note.diversifier.len()
                 ),
             })?;
+    let receiving_fvk = match full_note.receiving_rivk {
+        None => fvk.clone(),
+        Some(rivk) => {
+            let mut bytes = fvk.to_bytes();
+            bytes[64..].copy_from_slice(&rivk);
+            FullViewingKey::from_bytes(&bytes).ok_or_else(|| VotingError::Internal {
+                message: "receiving rivk does not give a valid viewing key".into(),
+            })?
+        }
+    };
     let diversifier = Diversifier::from_bytes(diversifier_arr);
-    let address = fvk.address(diversifier, scope);
+    let address = receiving_fvk.address(diversifier, scope);
 
     let rho_arr: [u8; 32] =
         full_note
@@ -227,7 +241,7 @@ fn reconstruct_note(
             continue;
         };
 
-        if note_matches_stored_identity(&candidate, &fvk, full_note) {
+        if note_matches_stored_identity(&candidate, &receiving_fvk, full_note) {
             if matched_note.is_some() {
                 return Err(VotingError::Internal {
                     message: "note fields match multiple Orchard note versions".to_string(),
@@ -240,7 +254,7 @@ fn reconstruct_note(
         message: "reconstructed note does not match stored commitment/nullifier".to_string(),
     })?;
 
-    Ok((note, fvk.clone()))
+    Ok((note, fvk, receiving_fvk))
 }
 
 /// Parse a `WitnessData` into an orchard `MerklePath`.
@@ -404,15 +418,15 @@ pub(crate) fn observe_build_and_prove_delegation(
         let mut nf_imt_root: Option<pallas::Base> = None;
 
         for i in 0..n {
-            let (note, note_fvk) = reconstruct_note(&full_notes[i], &network)?;
+            let (note, account_fvk, note_fvk) = reconstruct_note(&full_notes[i], &network)?;
             let merkle_path = parse_merkle_path(&merkle_witnesses[i])?;
             let imt_proof = imt_proofs[i].clone();
 
-            // All notes must share the same FVK (same account).
+            // All notes must share the same account FVK.
             match &shared_fvk {
-                None => shared_fvk = Some(note_fvk.clone()),
+                None => shared_fvk = Some(account_fvk),
                 Some(existing) => {
-                    if existing.to_bytes() != note_fvk.to_bytes() {
+                    if existing.to_bytes() != account_fvk.to_bytes() {
                         return Err(VotingError::InvalidInput {
                             message: format!("note[{i}] has a different FVK than note[0]"),
                         });
@@ -754,6 +768,7 @@ mod tests {
             nullifier: note.nullifier(fvk).to_bytes().to_vec(),
             position: 0,
             scope: 0,
+            receiving_rivk: None,
             ufvk_str,
         }
     }
@@ -791,7 +806,7 @@ mod tests {
         let note = test_note_with_version(&fvk, address, 1, NoteVersion::V3, &mut rng);
         let full_note = note_info_for_test_note(&note, &fvk, ufvk_str, 1);
 
-        let (rebuilt, rebuilt_fvk) = reconstruct_note(&full_note, &network).unwrap();
+        let (rebuilt, _, rebuilt_fvk) = reconstruct_note(&full_note, &network).unwrap();
 
         assert_eq!(rebuilt.version(), NoteVersion::V3);
         assert_eq!(
@@ -817,7 +832,7 @@ mod tests {
             ExtractedNoteCommitment::from(note.commitment())
         );
 
-        let (rebuilt, rebuilt_fvk) = reconstruct_note(&full_note, &network).unwrap();
+        let (rebuilt, _, rebuilt_fvk) = reconstruct_note(&full_note, &network).unwrap();
 
         assert_eq!(rebuilt.version(), NoteVersion::V3);
         assert_eq!(
@@ -845,6 +860,35 @@ mod tests {
                 .contains("reconstructed note does not match stored commitment/nullifier"),
             "unexpected error: {err}"
         );
+    }
+
+    #[test]
+    fn reconstruct_note_uses_receiving_rivk() {
+        let network = Network::Regtest;
+        let (ufvk_str, fvk) = test_viewing_key(&network);
+        let mut rng = OsRng;
+        let receiving_rivk = pallas::Scalar::random(&mut rng).to_repr();
+        let mut bytes = fvk.to_bytes();
+        bytes[64..].copy_from_slice(&receiving_rivk);
+        let receiving_fvk = FullViewingKey::from_bytes(&bytes).unwrap();
+        let address = receiving_fvk.address_at(0u32, Scope::External);
+        let note = test_note_with_version(&fvk, address, 1, NoteVersion::V3, &mut rng);
+        let mut full_note = note_info_for_test_note(&note, &fvk, ufvk_str, 1);
+
+        // The account key alone cannot rebuild the note's address.
+        let err = reconstruct_note(&full_note, &network).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("reconstructed note does not match stored commitment/nullifier"),
+            "unexpected error: {err}"
+        );
+
+        full_note.receiving_rivk = Some(receiving_rivk);
+        let (rebuilt, account_fvk, rebuilt_fvk) = reconstruct_note(&full_note, &network).unwrap();
+
+        assert_eq!(rebuilt.recipient(), address);
+        assert_eq!(account_fvk.to_bytes(), fvk.to_bytes());
+        assert_eq!(rebuilt_fvk.to_bytes(), receiving_fvk.to_bytes());
     }
 
     /// Real Halo2 delegation proof end-to-end test.
@@ -895,9 +939,21 @@ mod tests {
             BUNDLE_NOTE_SLOTS
         ];
         let address = fvk.address_at(0u32, Scope::External);
+        // The last note went to a one-time key: the account's `ak` and `nk`
+        // under another `rivk`.
+        let one_time = BUNDLE_NOTE_SLOTS - 1;
+        let receiving_rivk = pallas::Scalar::random(&mut rng).to_repr();
+        let mut receiving_bytes = fvk.to_bytes();
+        receiving_bytes[64..].copy_from_slice(&receiving_rivk);
+        let receiving_fvk = FullViewingKey::from_bytes(&receiving_bytes).unwrap();
 
         let mut notes = Vec::new();
-        for &v in &note_values {
+        for (i, &v) in note_values.iter().enumerate() {
+            let address = if i == one_time {
+                receiving_fvk.address_at(0u32, Scope::External)
+            } else {
+                address
+            };
             // Voting notes are Ironwood/V3: `reconstruct_note` accepts no other
             // version, and `voting-circuits` rejects non-V3 real notes.
             let (_, _, dummy_parent) =
@@ -1002,6 +1058,7 @@ mod tests {
                     nullifier: note.nullifier(&fvk).to_bytes().to_vec(),
                     position: i as u64,
                     scope: 0,
+                    receiving_rivk: (i == one_time).then_some(receiving_rivk),
                     ufvk_str: ufvk_str.clone(),
                 }
             })
