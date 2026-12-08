@@ -77,7 +77,9 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
     either struct with a literal must set them.
   - Proofs use a new delegation verifying key, fingerprint
     `c8a3ccd774e2cd1a860ed503d433355d15ad295b47a5e781e71173195a3de6a2`.
-    The vote chain must verify with that key before wallets ship this.
+    Ship it between rounds, with a vote chain that verifies with that key.
+    A proof saved under the old key never verifies, so no round may be open
+    across the switch.
 - A wallet can recover an unsigned delegation that Ledger cannot display and
   ask the voter to approve the replacement. Each saved bundle gets one
   device-triggered retry, including a new bundle planned at a previously used index.
