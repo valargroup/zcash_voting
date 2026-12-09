@@ -194,8 +194,13 @@ fn verify_saved_account(
         .ok_or_else(|| VotingError::InvalidInput {
             message: "expected one saved delegation action".into(),
         })?;
+    // A saved setup may predate the 1-zatoshi output, and such a setup is
+    // exactly the one Ledger recovery replaces.
     if action.output().recipient().as_ref() != Some(&keys.hotkey_raw_address)
-        || *action.output().value() != Some(0)
+        || !matches!(
+            *action.output().value(),
+            Some(0 | crate::tx1::TX1_HOTKEY_OUTPUT_ZATOSHI)
+        )
     {
         return Err(VotingError::InvalidInput {
             message: "saved delegation output differs from the voting target".into(),
@@ -238,6 +243,9 @@ fn verify_saved_account(
 }
 
 /// Check the ciphertext the device receives with the account's external outgoing viewing key.
+///
+/// A saved output paying the hotkey 0 zatoshi is not reviewable: Ledger's
+/// Zcash app 3.11.1 and later hide it, so recovery rebuilds it to pay 1.
 pub(crate) fn ledger_can_review(
     bytes: &[u8],
     index: usize,
@@ -271,8 +279,9 @@ pub(crate) fn ledger_can_review(
     else {
         return Ok(false);
     };
+    let output_zatoshi = note.value().inner();
     if address.to_raw_address_bytes() != keys.hotkey_raw_address
-        || note.value().inner() != 0
+        || !matches!(output_zatoshi, 0 | crate::tx1::TX1_HOTKEY_OUTPUT_ZATOSHI)
         || !memo.starts_with(display.as_bytes())
         || memo[display.len()..].iter().any(|b| *b != 0)
     {
@@ -280,7 +289,7 @@ pub(crate) fn ledger_can_review(
             message: "recovered delegation output differs from the signing request".into(),
         });
     }
-    Ok(display.bytes().all(|b| (0x20..=0x7e).contains(&b)))
+    Ok(output_zatoshi != 0 && display.bytes().all(|b| (0x20..=0x7e).contains(&b)))
 }
 
 /// Recover the signed memo without changing the persisted or signer-facing PCZT.

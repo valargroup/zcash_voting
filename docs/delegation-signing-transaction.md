@@ -72,7 +72,7 @@ comes from the following bindings taken together:
 2. `rho_signed` binds that synthetic note to the eligible-note commitments,
    the VAN, and the voting round.
 3. The VAN commits to one hotkey address, the delegated weight, and the round.
-4. TX1 creates its zero-value output at that same hotkey address, and ZKP #1
+4. TX1 creates its 1-zatoshi output at that same hotkey address, and ZKP #1
    reconstructs the output commitment as `cmx_new`.
 5. The account's SpendAuth signature authorizes the resulting TX1 sighash.
 
@@ -137,7 +137,7 @@ There are three different kinds of notes in the construction:
 - The **signed note** is one additional synthetic note created only as TX1's
   spend. Its constrained `rho_signed` binds the signature to the delegation.
 
-TX1 also has a separate, zero-value output note addressed to the hotkey. That
+TX1 also has a separate, 1-zatoshi output note addressed to the hotkey. That
 output is not the signed note.
 
 ### Which eligible notes reach a bundle
@@ -259,7 +259,7 @@ signed note --> nf_signed --> TX1 sighash --> SpendAuth signature
      |
      +-- owned by the delegating account
 
-one hotkey address --> zero-value output --> cmx_new
+one hotkey address --> 1-zatoshi output --> cmx_new
 ```
 
 ## Transaction construction
@@ -328,27 +328,31 @@ The real output is:
 | Field | Value |
 | --- | --- |
 | Recipient | Voting hotkey address |
-| Value | `0` zatoshi |
+| Value | `1` zatoshi |
 | OVK | `None` by default; account external OVK with Ledger output review |
 | Memo | 512-byte delegation display memo |
 | `rseed_output` | Fresh randomness sampled by the builder |
 
-The implementation currently has a 1-zatoshi synthetic spend and a zero-value
-output. This produces a nominal positive 1-zatoshi shielded value balance.
-No real fee is paid because the PCZT never becomes a Zcash transaction.
+The 1-zatoshi synthetic spend and 1-zatoshi output give a zero shielded value
+balance. No real fee is paid because the PCZT never becomes a Zcash
+transaction. Ledger's Zcash app 3.11.1 and later hide zero-value outputs, so
+earlier releases' zero-value output left the device nothing to review.
 
-The zero-value output is protocol-relevant: ZKP #1 reconstructs `cmx_new` for
-that same output value. Implementations MUST NOT change it to a 1-zatoshi
-output without changing and versioning the proof statement.
+The output value is a free witness in ZKP #1, which reconstructs `cmx_new` for
+whatever value TX1 used, so both values verify under the same key. The vote
+chain fixes the value balance by the TX1 effects version, so the version must
+match the output: version 2 for a 1-zatoshi output, version 1 for the
+zero-value output of setups saved by earlier releases. Proving and target
+checks read the saved effects version to rebuild the same output.
 
 ### Ledger output review
 
 Call `DelegationPipeline::with_ledger_output_review()` or
 `DelegationKeys::with_ledger_output_review()` before the first delegation
-setup to enable Ledger output review. The synthetic spend remains 1 zatoshi
-and the hotkey output remains zero. The account's external outgoing viewing
-key (OVK) encrypts the output recovery data so Ledger can recover and display
-the hotkey output instead of omitting it as a dummy output.
+setup to enable Ledger output review. The synthetic spend and the hotkey
+output stay at 1 zatoshi. The account's external outgoing viewing key (OVK)
+encrypts the output recovery data so Ledger can recover and display the
+hotkey output.
 
 Anyone holding that OVK can recover the hotkey address and delegation memo
 from the submitted action. This does not grant authority to sign a delegation,
@@ -356,8 +360,9 @@ spend funds, or vote as the hotkey. Existing callers keep `OVK=None` unless
 they opt in. The circuit and vote-chain verification rules stay the same.
 
 When Ledger review is enabled, the signing boundary first checks whether the
-account's external OVK recovers the zero-value hotkey output and its printable
-memo. A compatible request survives retries and restarts byte for byte. For a
+account's external OVK recovers a 1-zatoshi hotkey output and its printable
+memo. A saved request whose output pays 0 zatoshi is treated as not
+reviewable, so an unsigned one is rebuilt to pay 1. A compatible request survives retries and restarts byte for byte. For a
 recognized default-profile request, the SDK can rebuild the same local bundle using the title from the saved authorization and the verified note amount. A changed display title after restart is safe.
 A single database transaction checks the old signing hash, local note identities,
 stored signatures and broadcast evidence before replacing the setup and clearing
@@ -441,9 +446,11 @@ The version byte is `1`. Each action is encoded in PCZT order as:
 
 The remaining TX1 effecting fields are fixed by this construction: V6 on
 NU6.3, lock time and expiry height zero, no transparent, Sapling, or Orchard
-bundle, and one Ironwood V3 bundle with default flags, a positive 1-zatoshi
-value balance, and exactly one action. V6 shielded signatures do not commit
-to the bundle anchor, so the anchor is not included.
+bundle, and one Ironwood V3 bundle with default flags and exactly one action.
+The version byte fixes the value balance: `2` for the current 1-zatoshi
+output and a zero balance, `1` for the zero-value output and positive
+1-zatoshi balance of setups saved by earlier releases. V6 shielded signatures
+do not commit to the bundle anchor, so the anchor is not included.
 
 The synthetic output is constructed without the governance account's outgoing
 viewing key. Its published `out_ciphertext` therefore cannot be recovered with
@@ -452,9 +459,11 @@ that account's FVK. The PCZT retains the output metadata needed by the signer.
 A verifier can reconstruct the ZIP-244 shielded sighash from this payload and
 the fixed profile. It must require the action to match the submitted `rk`,
 `nf_signed`, and `cmx_new`, recompute the sighash, and verify the SpendAuth
-signature against that digest. The shared fixture
+signature against that digest. The shared fixtures
+[`delegation_tx1_effects_v2.json`](../zcash_voting/test-vectors/delegation_tx1_effects_v2.json)
+and
 [`delegation_tx1_effects_v1.json`](../zcash_voting/test-vectors/delegation_tx1_effects_v1.json)
-pins this boundary for implementations in other repositories.
+pin this boundary for implementations in other repositories.
 
 ## Signing
 
@@ -596,7 +605,7 @@ The complete caller-oriented flows are implemented in
   [`zcash_voting/src/action.rs`](../zcash_voting/src/action.rs)
 - TX1 effect encoding and cross-repository fixture:
   [`zcash_voting/src/tx1.rs`](../zcash_voting/src/tx1.rs),
-  [`zcash_voting/test-vectors/delegation_tx1_effects_v1.json`](../zcash_voting/test-vectors/delegation_tx1_effects_v1.json)
+  [`zcash_voting/test-vectors/delegation_tx1_effects_v2.json`](../zcash_voting/test-vectors/delegation_tx1_effects_v2.json)
 - Prepared signing API:
   [`zcash_voting/src/delegate.rs`](../zcash_voting/src/delegate.rs)
 - Wallet integration example:

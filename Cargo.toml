@@ -17,7 +17,7 @@ default-members = [
 resolver = "2"
 
 [workspace.dependencies]
-voting-circuits = { version = "=0.15.0", default-features = false }
+voting-circuits = { version = "=0.15.1", default-features = false }
 voting-crypto-deps = { version = "=0.5.0", default-features = false }
 # Zakura publishes protocol as `zakura-protocol` with lib name `zcash_protocol`.
 # Packages select one of these through the `zakura` / `lrz` features.
@@ -43,3 +43,9 @@ split-debuginfo = "unpacked"
 
 [profile.dev.package."*"]
 debug = false
+
+# Temporary: voting-circuits 0.15.1, which lets the prover pay the hotkey
+# 1 zatoshi, is not published yet. Drop this once it is.
+[patch.crates-io]
+voting-circuits = { git = "https://github.com/valargroup/voting-circuits", rev = "6892bd6769509355d3e0d07e5a52023426e3b549" }
+voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits", rev = "6892bd6769509355d3e0d07e5a52023426e3b549" }

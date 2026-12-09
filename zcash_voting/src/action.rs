@@ -114,8 +114,12 @@ pub fn derive_hotkey_x_coords_from_raw_address(
     Ok((g_d_x, pk_d_x))
 }
 
-/// Reconstructs the commitment of the zero-value governance output sent to a
-/// full Orchard receiver.
+/// Reconstructs the commitment of the governance output that paid
+/// `output_value` to a full Orchard receiver.
+///
+/// `output_value` comes from the saved TX1's effects version, through
+/// [`crate::tx1::hotkey_output_value`], so setups saved by earlier releases
+/// still match.
 ///
 /// Unlike the VAN, this commitment binds the complete encoded transmission key,
 /// including its y-coordinate sign bit.
@@ -130,6 +134,7 @@ pub fn derive_hotkey_x_coords_from_raw_address(
 /// `build_governance_pczt` before changing this call.
 pub(crate) fn derive_governance_output_cmx(
     hotkey_raw_address: &[u8; 43],
+    output_value: NoteValue,
     output_rho: &[u8; 32],
     rseed_output: &[u8; 32],
     network: VotingNetwork,
@@ -153,7 +158,7 @@ pub(crate) fn derive_governance_output_cmx(
     let note_version =
         VotingShieldedProtocol::for_height(&network, snapshot_height)?.note_version();
     let output_note =
-        orchard::Note::from_parts(hotkey_address, NoteValue::ZERO, rho, rseed, note_version)
+        orchard::Note::from_parts(hotkey_address, output_value, rho, rseed, note_version)
             .into_option()
             .ok_or_else(|| VotingError::Internal {
                 message: "failed to reconstruct stored governance output note".to_string(),
@@ -527,8 +532,9 @@ pub(crate) fn build_governance_pczt(
     let (signed_note, rseed_signed_bytes) =
         make_dummy_note(sender_address, rho_for_note, &mut rng, shielded_protocol)?;
 
-    // Add output to hotkey address. The circuit commits to a zero-value output
-    // note for cmx_new, so Phase 1 must use the same value and rseed.
+    // Add output to hotkey address. The proof commits to this output note as
+    // cmx_new, so Phase 2 must use the same value and rseed. A nonzero value
+    // keeps the output visible on Ledger; see `crate::tx1`.
     let memo = {
         let memo_str = if ledger_output_review {
             crate::delegate::ledger_display_memo(round_name, total_weight)
@@ -571,7 +577,7 @@ pub(crate) fn build_governance_pczt(
             .add_output(
                 ledger_output_review.then(|| fvk.to_ovk(Scope::External)),
                 hotkey_addr.clone(),
-                NoteValue::ZERO,
+                NoteValue::from_raw(crate::tx1::TX1_HOTKEY_OUTPUT_ZATOSHI),
                 memo,
             )
             .map_err(|e| VotingError::Internal {
@@ -1085,7 +1091,7 @@ mod tests {
             .as_ref()
             .copied()
             .expect("PCZT should expose the output value");
-        assert_eq!(output_value, NoteValue::ZERO.inner());
+        assert_eq!(output_value, crate::tx1::TX1_HOTKEY_OUTPUT_ZATOSHI);
 
         let hotkey_raw: [u8; 43] = mock_hotkey_address().try_into().unwrap();
         let hotkey_addr = Address::from_raw_address_bytes(&hotkey_raw)
@@ -1147,8 +1153,10 @@ mod tests {
         assert!(pczt.orchard().actions().is_empty());
         assert_eq!(pczt.ironwood().actions().len(), 1);
         assert_eq!(*pczt.ironwood().flags(), 0x07);
-        assert_eq!(*pczt.ironwood().value_sum(), (1, false));
+        // A 1-zatoshi spend and a 1-zatoshi output: version 2's zero balance.
+        assert_eq!(*pczt.ironwood().value_sum(), (0, false));
         crate::tx1::validate_tx1_effects(&result.tx1_effects).unwrap();
+        assert_eq!(result.tx1_effects[0], crate::tx1::TX1_EFFECTS_VERSION);
 
         for (index, action) in pczt.ironwood().actions().iter().enumerate() {
             let action_start = 1 + (index * crate::tx1::TX1_ACTION_EFFECTS_LEN);

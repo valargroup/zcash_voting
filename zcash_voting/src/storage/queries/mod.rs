@@ -1918,6 +1918,8 @@ pub(crate) struct DelegationTargetBindingInputs {
     pub(crate) nf_signed: Vec<u8>,
     pub(crate) rseed_output: Vec<u8>,
     pub(crate) cmx_new: Vec<u8>,
+    /// The signed TX1's effects, whose version fixes the output note's value.
+    pub(crate) tx1_effects: Vec<u8>,
 }
 
 /// Loads the fields needed to reproduce a bundle's target-bound VAN and output
@@ -1930,7 +1932,7 @@ pub(crate) fn load_delegation_target_binding_inputs(
 ) -> Result<DelegationTargetBindingInputs, VotingError> {
     conn.query_row(
         "SELECT van_comm_rand, gov_comm, total_note_value, rho_signed, nf_signed, rseed_output, \
-         cmx_new FROM bundles \
+         cmx_new, tx1_effects FROM bundles \
          WHERE round_id = :round_id AND wallet_id = :wallet_id AND bundle_index = :bundle_index",
         named_params! {
             ":round_id": round_id,
@@ -1946,6 +1948,7 @@ pub(crate) fn load_delegation_target_binding_inputs(
                 nf_signed: row.get(4)?,
                 rseed_output: row.get(5)?,
                 cmx_new: row.get(6)?,
+                tx1_effects: row.get(7)?,
             })
         },
     )
