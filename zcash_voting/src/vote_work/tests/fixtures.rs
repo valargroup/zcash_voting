@@ -429,6 +429,7 @@ pub(super) fn executor_ready_to_cast_with_hotkey_and_control(
     };
     let cmx_new = crate::action::derive_governance_output_cmx(
         target.raw_orchard_address(),
+        crate::tx1::hotkey_output_value(crate::tx1::TX1_EFFECTS_VERSION).unwrap(),
         &nf_signed,
         &rseed_output,
         network,

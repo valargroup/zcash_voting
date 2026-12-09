@@ -58,6 +58,20 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Fixed
 
+- Ledger users on Zcash app 3.11.1 or later can sign vote delegations again.
+  The app hides zero-value outputs, and TX1's only output paid the voting
+  hotkey 0 zatoshi, so the device had nothing to review. TX1 now pays the
+  hotkey 1 zatoshi from its 1-zatoshi spend, for a zero value balance, and
+  encodes as `tx1_effects` version 2. `TX1_EFFECTS_VERSION` is now `2`.
+  - The delegation proof and its verifying key are unchanged. The vote chain
+    must accept version 2 before wallets send it, and it keeps accepting
+    version 1.
+  - Setups saved by earlier releases keep their zero-value output. Proving and
+    hotkey checks read the saved effects version, so those delegations still
+    prove and vote. With Ledger output review, an unsigned saved request is
+    rebuilt to pay 1 zatoshi before the device sees it.
+  - Requires `voting-circuits 0.15.1`.
+
 - A wallet can recover an unsigned delegation that Ledger cannot display and
   ask the voter to approve the replacement. Each saved bundle gets one
   device-triggered retry, including a new bundle planned at a previously used index.
