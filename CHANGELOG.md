@@ -58,6 +58,12 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Fixed
 
+- Delegation no longer fails for a wallet holding a note received at a
+  one-time address, such as a Vizor swap payout or refund. Note selection
+  leaves those notes out, so they carry no voting weight. Their receiving key
+  isn't the account's, so the delegation proof can't rebuild their address,
+  and the whole bundle used to fail with "reconstructed note does not match".
+
 - A wallet can recover an unsigned delegation that Ledger cannot display and
   ask the voter to approve the replacement. Each saved bundle gets one
   device-triggered retry, including a new bundle planned at a previously used index.
