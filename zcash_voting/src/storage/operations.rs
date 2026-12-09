@@ -1224,14 +1224,7 @@ impl VotingDb {
         keys: &DelegationKeys,
         _consensus_branch_id: u32,
     ) -> Result<GovernancePczt, VotingError> {
-        self.build_or_repair_governance_pczt(
-            round_id,
-            bundle_index,
-            notes,
-            keys,
-            consensus_branch_id,
-            None,
-        )
+        self.build_or_repair_governance_pczt(round_id, bundle_index, notes, keys, None)
     }
 
     pub(crate) fn build_or_repair_governance_pczt(
@@ -1240,7 +1233,6 @@ impl VotingDb {
         bundle_index: u32,
         notes: &[NoteInfo],
         keys: &DelegationKeys,
-        consensus_branch_id: u32,
         repair: Option<crate::delegate::keystone::LedgerRepair<'_>>,
     ) -> Result<GovernancePczt, VotingError> {
         let wallet_id = self.wallet_id();
