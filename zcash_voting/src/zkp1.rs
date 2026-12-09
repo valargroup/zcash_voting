@@ -16,8 +16,8 @@ use orchard::{
 use pasta_curves::group::ff::PrimeField;
 use pasta_curves::{pallas, vesta};
 use voting_circuits::delegation::{
-    build_delegation_bundle, delegation_cached_keys, ImtError, ImtProofData, ImtProvider,
-    PrecomputedRandomness, RealNoteInput,
+    build_delegation_bundle_with_output_value, delegation_cached_keys, ImtError, ImtProofData,
+    ImtProvider, PrecomputedRandomness, RealNoteInput,
 };
 use voting_crypto_deps::incrementalmerkletree::Hashable;
 use zcash_keys::keys::UnifiedFullViewingKey;
@@ -293,6 +293,8 @@ fn parse_merkle_path(witness: &WitnessData) -> Result<MerklePath, VotingError> {
 /// - `full_notes`: wallet notes up to [`BUNDLE_NOTE_SLOTS`] (from
 ///   `get_wallet_notes_at_snapshot`).
 /// - `hotkey_raw_address`: 43-byte raw Orchard address of the voting hotkey.
+///   The output note pays it the current TX1's 1 zatoshi, so this proves a
+///   TX1 built by this release (see [`crate::tx1`]).
 /// - `alpha_bytes`: 32-byte spend auth randomizer scalar.
 /// - `van_comm_rand_bytes`: 32-byte governance commitment blinding factor.
 /// - `vote_round_id_bytes`: 32-byte voting round identifier.
@@ -319,6 +321,7 @@ pub fn build_and_prove_delegation(
     observe_build_and_prove_delegation(
         full_notes,
         hotkey_raw_address,
+        NoteValue::from_raw(crate::tx1::TX1_HOTKEY_OUTPUT_ZATOSHI),
         alpha_bytes,
         van_comm_rand_bytes,
         vote_round_id_bytes,
@@ -335,6 +338,7 @@ pub fn build_and_prove_delegation(
 pub(crate) fn observe_build_and_prove_delegation(
     full_notes: &[NoteInfo],
     hotkey_raw_address: &[u8],
+    hotkey_output_value: NoteValue,
     alpha_bytes: &[u8],
     van_comm_rand_bytes: &[u8],
     vote_round_id_bytes: &[u8],
@@ -482,11 +486,12 @@ pub(crate) fn observe_build_and_prove_delegation(
             // Build the delegation bundle (circuit + instance).
             let mut rng = voting_crypto_deps::rand::rngs::OsRng;
             let bundle = observations.measure("zkp1.circuit_build", || {
-                build_delegation_bundle(
+                build_delegation_bundle_with_output_value(
                     real_inputs,
                     &fvk,
                     alpha,
                     output_recipient,
+                    hotkey_output_value,
                     vote_round_id,
                     nc_root,
                     van_comm_rand,
