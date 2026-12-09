@@ -432,7 +432,8 @@ PCZT. The current encoding is exactly 821 bytes:
 version[1] || action[0][820]
 ```
 
-The version byte is `1`. Each action is encoded in PCZT order as:
+The version byte is `2`, or `1` for setups saved by earlier releases (see below).
+Each action is encoded in PCZT order as:
 
 | Field | Length |
 | --- | ---: |
