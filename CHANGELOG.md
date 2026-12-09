@@ -63,6 +63,9 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   leaves those notes out, so they carry no voting weight. Their receiving key
   isn't the account's, so the delegation proof can't rebuild their address,
   and the whole bundle used to fail with "reconstructed note does not match".
+  A round whose bundles were saved by an earlier release while the wallet held
+  such a note may no longer match its saved plan. Clear that round if nothing
+  was broadcast. Otherwise finish it on the earlier release.
 
 - A wallet can recover an unsigned delegation that Ledger cannot display and
   ask the voter to approve the replacement. Each saved bundle gets one
