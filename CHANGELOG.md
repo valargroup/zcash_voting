@@ -8,6 +8,12 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Fixed
 
+- Delegation no longer fails for a wallet holding a note received at a
+  one-time address, such as a Vizor swap payout or refund. Note selection
+  leaves those notes out, so they carry no voting weight. Their receiving key
+  isn't the account's, so the delegation proof can't rebuild their address,
+  and the whole bundle used to fail with "reconstructed note does not match".
+
 - Ledger users on Zcash app 3.11.1 or later can sign vote delegations again.
   The app hides zero-value outputs, and TX1's only output paid the voting
   hotkey 0 zatoshi, so the device had nothing to review. TX1 now pays the
