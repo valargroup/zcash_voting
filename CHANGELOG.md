@@ -4,7 +4,23 @@ All notable changes to this workspace will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v5.4.2
+
+Version 5.4.2 lets Ledger users delegate again by paying the voting hotkey
+1 zatoshi in TX1, which needs a vote chain that accepts TX1 effects version 2.
+It also skips one-time swap notes during delegation and keeps voting working
+when the consensus branch ID changes.
+
+### Changed
+
+- Keep voting with the existing Ironwood V3 format independent of later
+  consensus branch IDs. Eligibility uses NU6.3 activation at the stored
+  snapshot height, and TX1 retains its fixed V6 / NU6.3 signing profile.
+  Legacy branch-ID arguments are now ignored instead of checked against the
+  compiled upgrade schedule; provider errors still propagate. Changes to
+  note, tree, or circuit formats still require explicit support.
+- Build against Common versions that add later network upgrades, such as a
+  wallet's NU8 patch. Those upgrades stay inactive on regtest.
 
 ### Fixed
 
@@ -52,15 +68,6 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   restarts. The voter reviews and approves the replacement on the device.
   A late device reply cannot recreate a deleted round or bundle, and a newly
   planned bundle at the same index gets its own retry.
-
-### Changed
-
-- Keep voting with the existing Ironwood V3 format independent of later
-  consensus branch IDs. Eligibility uses NU6.3 activation at the stored
-  snapshot height, and TX1 retains its fixed V6 / NU6.3 signing profile.
-  Legacy branch-ID arguments are now ignored instead of checked against the
-  compiled upgrade schedule; provider errors still propagate. Changes to
-  note, tree, or circuit formats still require explicit support.
 
 ## v5.4.0
 
