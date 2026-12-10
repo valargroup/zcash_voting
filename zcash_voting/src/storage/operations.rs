@@ -47,26 +47,6 @@ fn nullifier_bytes_to_base(bytes: &[u8], label: &str) -> Result<pallas::Base, Vo
     })
 }
 
-fn validate_consensus_branch_id_for_round(
-    params: &VotingRoundParams,
-    stored_network: Network,
-    keys: &DelegationKeys,
-    consensus_branch_id: u32,
-) -> Result<(), VotingError> {
-    validate_delegation_keys_for_round(params, stored_network, keys)?;
-
-    let expected = crate::lwd::branch_id_for_height(stored_network, params.snapshot_height)?;
-    if consensus_branch_id != expected {
-        return Err(VotingError::InvalidInput {
-            message: format!(
-                "consensus_branch_id 0x{consensus_branch_id:08X} does not match snapshot height {} branch id 0x{expected:08X}",
-                params.snapshot_height
-            ),
-        });
-    }
-    Ok(())
-}
-
 fn validate_delegation_keys_for_round(
     params: &VotingRoundParams,
     stored_network: Network,
@@ -196,9 +176,12 @@ pub(crate) fn validate_hotkey_address_for_bundle(
                     binding.nf_signed.len()
                 ),
             })?;
+    crate::tx1::validate_tx1_effects(&binding.tx1_effects)?;
+    let output_value = crate::tx1::hotkey_output_value(binding.tx1_effects[0])?;
     // The output note's rho is the spend's nullifier, not the spend's rho.
     let expected_cmx = crate::action::derive_governance_output_cmx(
         hotkey_raw_address,
+        output_value,
         &nf_signed,
         &rseed_output,
         stored_network,
@@ -1229,7 +1212,9 @@ impl VotingDb {
     /// Computes governance values and builds a PCZT whose governance action
     /// belongs to the selected shielded protocol.
     ///
-    /// - `consensus_branch_id`: branch ID active at the stored round snapshot height
+    /// - `consensus_branch_id`: ignored, retained for source compatibility.
+    ///   Eligibility uses the stored round network and snapshot height. TX1
+    ///   always uses the fixed signing profile described in [`crate::tx1`].
     /// - `keys`: wallet account and voting hotkey metadata for the delegation PCZT
     pub fn build_governance_pczt(
         &self,
@@ -1237,16 +1222,9 @@ impl VotingDb {
         bundle_index: u32,
         notes: &[NoteInfo],
         keys: &DelegationKeys,
-        consensus_branch_id: u32,
+        _consensus_branch_id: u32,
     ) -> Result<GovernancePczt, VotingError> {
-        self.build_or_repair_governance_pczt(
-            round_id,
-            bundle_index,
-            notes,
-            keys,
-            consensus_branch_id,
-            None,
-        )
+        self.build_or_repair_governance_pczt(round_id, bundle_index, notes, keys, None)
     }
 
     pub(crate) fn build_or_repair_governance_pczt(
@@ -1255,7 +1233,6 @@ impl VotingDb {
         bundle_index: u32,
         notes: &[NoteInfo],
         keys: &DelegationKeys,
-        consensus_branch_id: u32,
         repair: Option<crate::delegate::keystone::LedgerRepair<'_>>,
     ) -> Result<GovernancePczt, VotingError> {
         let wallet_id = self.wallet_id();
@@ -1268,13 +1245,13 @@ impl VotingDb {
             let conn = self.conn();
             let (params, stored_network) =
                 queries::load_round_params_with_network(&conn, round_id, &wallet_id)?;
-            validate_consensus_branch_id_for_round(
-                &params,
-                stored_network,
-                keys,
-                consensus_branch_id,
-            )?;
+            validate_delegation_keys_for_round(&params, stored_network, keys)?;
             queries::require_bundle_notes(&conn, round_id, &wallet_id, bundle_index, notes)?;
+            // Reject ineligible snapshots before setup or padded secrets can change.
+            crate::shielded_protocol::VotingShieldedProtocol::for_height(
+                &stored_network,
+                params.snapshot_height,
+            )?;
             (params, stored_network)
         };
         // Before any stored setup is reused, make sure it belongs to the hotkey
@@ -1307,7 +1284,6 @@ impl VotingDb {
             stored_network,
             &keys.fvk_bytes,
             &keys.hotkey_raw_address,
-            consensus_branch_id,
             keys.coin_type,
             &keys.seed_fingerprint,
             keys.account_index,
@@ -1981,6 +1957,10 @@ impl VotingDb {
         // the same nf_signed/cmx_new that Phase 1 committed to in the PCZT.
         let rseed_signed = queries::load_rseed_signed(&conn, round_id, wallet_id, bundle_index)?;
         let rseed_output = queries::load_rseed_output(&conn, round_id, wallet_id, bundle_index)?;
+        // The output value must match the TX1 this setup signs, which may
+        // predate the 1-zatoshi output.
+        let tx1_effects = queries::load_tx1_effects(&conn, round_id, wallet_id, bundle_index)?;
+        let hotkey_output_value = crate::tx1::hotkey_output_value(tx1_effects[0])?;
         let padded_secrets =
             queries::load_padded_note_secrets(&conn, round_id, wallet_id, bundle_index)?;
         // These are the zero-value circuit-side padded nullifiers derived
@@ -2115,6 +2095,7 @@ impl VotingDb {
         let result = crate::zkp1::observe_build_and_prove_delegation(
             notes,
             &keys.hotkey_raw_address,
+            hotkey_output_value,
             &alpha,
             &van_comm_rand,
             &vote_round_id_bytes,
@@ -5670,8 +5651,9 @@ mod tests {
         assert!(err.to_string().contains("note identity mismatch"));
     }
 
+    /// Ignoring a branch hint must not allow snapshots before Ironwood exists.
     #[test]
-    fn test_build_governance_pczt_rejects_branch_mismatch_before_padded_secrets() {
+    fn test_build_governance_pczt_rejects_pre_ironwood_snapshot_before_padded_secrets() {
         use orchard::keys::{FullViewingKey, SpendingKey};
 
         let db = test_db();
@@ -5694,7 +5676,7 @@ mod tests {
             .unwrap_err();
 
         assert!(
-            err.to_string().contains("does not match snapshot height"),
+            err.to_string().contains("before NU6.3/Ironwood activation"),
             "{err}"
         );
         let conn = db.conn();
@@ -6027,7 +6009,7 @@ mod tests {
             .unwrap_err();
 
         assert!(
-            err.to_string().contains("does not match snapshot height"),
+            err.to_string().contains("before NU6.3/Ironwood activation"),
             "{err}"
         );
         let conn = db.conn();

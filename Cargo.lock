@@ -3249,9 +3249,8 @@ dependencies = [
 
 [[package]]
 name = "voting-circuits"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05cb79a5279c7a6bd5fc9d43c1c96b8dc7812054fbfe51ec06807c3c6fa58b61"
+version = "0.15.1"
+source = "git+https://github.com/valargroup/voting-circuits?rev=6892bd6769509355d3e0d07e5a52023426e3b549#6892bd6769509355d3e0d07e5a52023426e3b549"
 dependencies = [
  "blake2b_simd",
  "itertools",
@@ -3262,8 +3261,7 @@ dependencies = [
 [[package]]
 name = "voting-crypto-deps"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b141493318a70f263c2ab9c782388a32abde06a9847dd99291cb7005b500a4f"
+source = "git+https://github.com/valargroup/voting-circuits?rev=6892bd6769509355d3e0d07e5a52023426e3b549#6892bd6769509355d3e0d07e5a52023426e3b549"
 dependencies = [
  "halo2_gadgets",
  "halo2_poseidon",
@@ -4471,7 +4469,7 @@ dependencies = [
 
 [[package]]
 name = "zcash_voting"
-version = "5.4.1"
+version = "5.4.2"
 dependencies = [
  "anyhow",
  "base64",

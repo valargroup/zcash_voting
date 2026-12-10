@@ -170,6 +170,57 @@ fn a_round_bound_keystone_target_validates_against_its_own_setup() {
         .expect("the bundle must reproduce from the round-bound target that built it");
 }
 
+/// A setup signed by an earlier release pays the hotkey 0 zatoshi under TX1
+/// effects version 1. Its stored effects version, not the current release,
+/// fixes the output value the hotkey check reproduces, so it still validates
+/// and is not rebuilt.
+#[test]
+fn a_setup_signed_with_a_zero_value_output_still_validates() {
+    let (db, note, fvk_bytes) = ironwood_setup_fixture();
+    let keys = keys_for_hotkey_byte(&fvk_bytes, 0x43);
+    db.build_governance_pczt(ROUND_ID, 0, &[note], &keys, nu6_3_branch_id())
+        .unwrap();
+    let identity = DelegationProofIdentity::new(db.sidecar_id(), W.to_string(), ROUND_ID, 0);
+    let binding =
+        queries::load_delegation_target_binding_inputs(&db.conn(), ROUND_ID, W, 0).unwrap();
+    let mut legacy_effects = binding.tx1_effects;
+    legacy_effects[0] = crate::tx1::ZERO_OUTPUT_TX1_EFFECTS_VERSION;
+    db.conn()
+        .execute(
+            "UPDATE bundles SET tx1_effects = ?1 WHERE round_id = ?2 AND wallet_id = ?3",
+            rusqlite::params![legacy_effects, ROUND_ID, W],
+        )
+        .unwrap();
+    assert!(matches!(
+        db.validate_delegation_proof_target(&identity, &keys),
+        Err(VotingError::DelegationTargetMismatch {
+            van_matches: true,
+            commitment_matches: false,
+            ..
+        })
+    ));
+
+    let (params, network) =
+        queries::load_round_params_with_network(&db.conn(), ROUND_ID, W).unwrap();
+    let legacy_cmx = crate::action::derive_governance_output_cmx(
+        &keys.hotkey_raw_address,
+        crate::tx1::hotkey_output_value(crate::tx1::ZERO_OUTPUT_TX1_EFFECTS_VERSION).unwrap(),
+        &binding.nf_signed.try_into().unwrap(),
+        &binding.rseed_output.try_into().unwrap(),
+        network,
+        params.snapshot_height,
+    )
+    .unwrap();
+    db.conn()
+        .execute(
+            "UPDATE bundles SET cmx_new = ?1 WHERE round_id = ?2 AND wallet_id = ?3",
+            rusqlite::params![legacy_cmx.to_vec(), ROUND_ID, W],
+        )
+        .unwrap();
+    db.validate_delegation_proof_target(&identity, &keys)
+        .expect("a version 1 setup must validate against its zero-value output");
+}
+
 /// The same wallet, once its delegation may be on chain, is refused instead
 /// — with every byte of the setup it will need kept.
 #[test]

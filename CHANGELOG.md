@@ -4,6 +4,49 @@ All notable changes to this workspace will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v5.4.2
+
+Version 5.4.2 lets Ledger users delegate again by paying the voting hotkey
+1 zatoshi in TX1, which needs a vote chain that accepts TX1 effects version 2.
+It also skips one-time swap notes during delegation and keeps voting working
+when the consensus branch ID changes.
+
+### Changed
+
+- Keep voting with the existing Ironwood V3 format independent of later
+  consensus branch IDs. Eligibility uses NU6.3 activation at the stored
+  snapshot height, and TX1 retains its fixed V6 / NU6.3 signing profile.
+  Legacy branch-ID arguments are now ignored instead of checked against the
+  compiled upgrade schedule; provider errors still propagate. Changes to
+  note, tree, or circuit formats still require explicit support.
+- Build against Common versions that add later network upgrades, such as a
+  wallet's NU8 patch. Those upgrades stay inactive on regtest.
+
+### Fixed
+
+- Delegation no longer fails for a wallet holding a note received at a
+  one-time address, such as a Vizor swap payout or refund. Note selection
+  leaves those notes out, so they carry no voting weight. Their receiving key
+  isn't the account's, so the delegation proof can't rebuild their address,
+  and the whole bundle used to fail with "reconstructed note does not match".
+  A round whose bundles were saved by an earlier release while the wallet held
+  such a note may no longer match its saved plan. Clear that round if nothing
+  was broadcast. Otherwise finish it on the earlier release.
+
+- Ledger users on Zcash app 3.11.1 or later can sign vote delegations again.
+  The app hides zero-value outputs, and TX1's only output paid the voting
+  hotkey 0 zatoshi, so the device had nothing to review. TX1 now pays the
+  hotkey 1 zatoshi from its 1-zatoshi spend, for a zero value balance, and
+  encodes as `tx1_effects` version 2. `TX1_EFFECTS_VERSION` is now `2`.
+  - The delegation proof and its verifying key are unchanged. The vote chain
+    must accept version 2 before wallets send it, and it keeps accepting
+    version 1.
+  - Setups saved by earlier releases keep their zero-value output. Proving and
+    hotkey checks read the saved effects version, so those delegations still
+    prove and vote. With Ledger output review, an unsigned saved request is
+    rebuilt to pay 1 zatoshi before the device sees it.
+  - Requires `voting-circuits 0.15.1`.
+
 ## v5.4.1
 
 ### Changed
