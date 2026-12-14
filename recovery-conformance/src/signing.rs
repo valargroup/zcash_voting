@@ -86,14 +86,14 @@ pub fn software_signer(seed: Vec<u8>) -> Arc<dyn SpendAuthSigner> {
             })?;
             let ask =
                 zcash_voting::backend::orchard::keys::SpendAuthorizingKey::from(usk.orchard());
-            let alpha = Option::<voting_crypto_deps::SpendAuthRandomizer>::from(
-                voting_crypto_deps::SpendAuthRandomizer::from_bytes(request.alpha),
+            let alpha = Option::<voting_crypto_deps::pasta_curves::pallas::Scalar>::from(
+                <voting_crypto_deps::pasta_curves::pallas::Scalar as voting_crypto_deps::pasta_curves::group::ff::PrimeField>::from_repr(request.alpha),
             )
             .ok_or_else(|| VotingError::InvalidInput {
                 message: "alpha is not a valid Pallas scalar".to_string(),
             })?;
             let signature = ask
-                .randomize(&alpha)
+                .randomize(&voting_crypto_deps::spend_auth_randomizer(&alpha))
                 .sign(voting_crypto_deps::rand::rngs::OsRng, &request.sighash);
             Ok((&signature).into())
         },
