@@ -52,6 +52,43 @@ struct ChunkSource {
     blocks: Vec<CompactBlock>,
 }
 
+impl ChunkSource {
+    /// The held blocks a `with_blocks` call asks for: those at or above
+    /// `from_height`, at most `limit` of them.
+    fn requested(
+        &self,
+        from_height: Option<zcash_protocol::consensus::BlockHeight>,
+        limit: Option<usize>,
+    ) -> impl Iterator<Item = &CompactBlock> {
+        let start = from_height.map_or(0, u32::from);
+        self.blocks
+            .iter()
+            .filter(move |block| u32::try_from(block.height).unwrap_or_default() >= start)
+            .take(limit.unwrap_or(usize::MAX))
+    }
+}
+
+// The two backends' `BlockSource` differ only in whether the callback borrows
+// the block, so each gets its own impl over the shared selection.
+#[cfg(feature = "zakura")]
+impl BlockSource for ChunkSource {
+    type Error = anyhow::Error;
+
+    fn with_blocks<F, WalletErrT>(
+        &self,
+        from_height: Option<zcash_protocol::consensus::BlockHeight>,
+        limit: Option<usize>,
+        mut with_block: F,
+    ) -> Result<(), ChainError<WalletErrT, Self::Error>>
+    where
+        F: FnMut(&CompactBlock) -> Result<(), ChainError<WalletErrT, Self::Error>>,
+    {
+        self.requested(from_height, limit)
+            .try_for_each(&mut with_block)
+    }
+}
+
+#[cfg(feature = "lrz")]
 impl BlockSource for ChunkSource {
     type Error = anyhow::Error;
 
@@ -64,19 +101,8 @@ impl BlockSource for ChunkSource {
     where
         F: FnMut(CompactBlock) -> Result<(), ChainError<WalletErrT, Self::Error>>,
     {
-        let start = from_height.map_or(0, u32::from);
-        let mut delivered = 0;
-        for block in &self.blocks {
-            if u32::try_from(block.height).unwrap_or_default() < start {
-                continue;
-            }
-            if limit.is_some_and(|limit| delivered >= limit) {
-                break;
-            }
-            with_block(block.clone())?;
-            delivered += 1;
-        }
-        Ok(())
+        self.requested(from_height, limit)
+            .try_for_each(|block| with_block(block.clone()))
     }
 }
 

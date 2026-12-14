@@ -23,7 +23,6 @@ use recovery_conformance::child::CrashLog;
 use recovery_conformance::environment::ZCASH_NETWORK;
 use recovery_conformance::helper_fleet::HelperFleetRoute;
 use recovery_conformance::provisioning::fetch_round;
-use recovery_conformance::round_run::pir_layout;
 use recovery_conformance::signing;
 use zcash_voting::{
     delegate::{gather_delegation_lwd_inputs, ResolveDelegationLwdParams},
@@ -201,7 +200,7 @@ pub async fn drive(config: &BenchRunConfig) -> Result<BenchOutcome> {
     let pir = Arc::new(
         PirFleet::new(
             &config.endpoints.pir_urls,
-            pir_layout(),
+            config.endpoints.pir_layout,
             Arc::new(HyperTransport::with_shared_route(Arc::clone(&route))),
         )
         .map_err(voting_error)?,
@@ -264,7 +263,16 @@ pub async fn drive(config: &BenchRunConfig) -> Result<BenchOutcome> {
         schedule_observed_at,
         config.tracking_budget_seconds,
     )
-    .context("the helper submission plan does not match Vizor")?;
+    // A failed driver step leaves the round without its shares, so this check
+    // fails too. Name the step failure, which is the cause.
+    .with_context(|| match report.failures.first() {
+        Some(failure) => format!(
+            "the helper submission plan does not match Vizor, after the round driver failed \
+             ({:?}: {})",
+            failure.failure.kind, failure.failure.message
+        ),
+        None => "the helper submission plan does not match Vizor".to_string(),
+    })?;
 
     // Announced here, not only in the final table. The foreground delivers all
     // encrypted payloads to helpers; the helpers reveal only the designated

@@ -25,6 +25,9 @@ pub struct Endpoints {
     /// lifecycle cycles them by reservation ordinal, so order is behaviour.
     pub vote_servers: Vec<String>,
     pub pir_urls: Vec<String>,
+    /// The layout the `pir_urls` servers serve; see
+    /// [`crate::stage_config::StageDeployment::pir_layout`].
+    pub pir_layout: zcash_voting::config::PirLayout,
     pub helper_urls: Vec<String>,
     pub lightwalletd: String,
 }

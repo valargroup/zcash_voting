@@ -16,7 +16,7 @@ fn deployment() -> StageDeployment {
             {"url": "https://stage.vote-chain-secondary.valargroup.org"}
         ],
         "pir_endpoints": [{"url": "https://stage.pir.valargroup.org"}],
-        "pir_layout": {"pir_depth": 19, "tier0_layers": 12, "tier1_layers": 7, "poly_len": 4096},
+        "pir_layout": {"pir_depth": 20, "tier0_layers": 12, "tier1_layers": 8, "poly_len": 4096},
         "supported_versions": {}
     }))
     .unwrap()
@@ -40,6 +40,7 @@ fn default_and_explicit_two_helpers_use_both_real_servers_without_rewriting() {
             deployment.vote_server_urls()
         );
         assert_eq!(selected.endpoints.pir_urls, deployment.pir_urls());
+        assert_eq!(selected.endpoints.pir_layout, deployment.pir_layout);
         assert!(selected.fleet.configured_urls().is_empty());
         for url in &selected.endpoints.helper_urls {
             assert!(selected

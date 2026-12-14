@@ -32,6 +32,12 @@ fn config(mode: RunMode) -> RoundRunConfig {
                 "https://b.example".to_string(),
             ],
             pir_urls: vec!["https://pir.example".to_string()],
+            pir_layout: zcash_voting::config::PirLayout {
+                pir_depth: 20,
+                tier0_layers: 12,
+                tier1_layers: 8,
+                poly_len: 4096,
+            },
             helper_urls: vec!["https://a.example".to_string()],
             lightwalletd: "https://lwd.example:443".to_string(),
         },

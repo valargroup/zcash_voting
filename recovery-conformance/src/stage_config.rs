@@ -55,20 +55,6 @@ pub struct SupportedVersions {
     pub vote_server: String,
 }
 
-/// PIR parameters the deployment advertises.
-///
-/// Carried because `RoundAuthPayloadV2` signs over the layout alongside the
-/// round id and `ea_pk`. A round entry signed against a different layout than
-/// the one the deployment publishes would fail verification in the wallet, so
-/// this is not incidental metadata.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub struct PirLayout {
-    pub pir_depth: u32,
-    pub tier0_layers: u32,
-    pub tier1_layers: u32,
-    pub poly_len: u32,
-}
-
 /// The parts of the stage dynamic config this suite reuses.
 ///
 /// Round entries are deliberately not modelled. They are `auth_version: 1` and
@@ -79,7 +65,11 @@ pub struct StageDeployment {
     pub vote_servers: Vec<Endpoint>,
     #[serde(default)]
     pub pir_endpoints: Vec<Endpoint>,
-    pub pir_layout: PirLayout,
+    /// The layout the published PIR endpoints serve. `RoundAuthPayloadV2`
+    /// signs over it alongside the round id and `ea_pk`, and the PIR client
+    /// refuses a server that advertises any other, so it is read from here
+    /// like the endpoints rather than pinned in the suite.
+    pub pir_layout: zcash_voting::config::PirLayout,
     pub supported_versions: SupportedVersions,
 }
 
