@@ -99,3 +99,45 @@ fn overflowing_snapshot_height_is_rejected() {
         Err(VotingError::InvalidInput { message }) if message.contains("does not fit in u32")
     ));
 }
+
+/// A node can enable NU8 without changing the default voting Regtest schedule.
+#[cfg(feature = "zakura")]
+#[test]
+fn nu8_keeps_ironwood_voting_at_the_upgrade_boundary() {
+    #[derive(Clone)]
+    struct RegtestWithNu8;
+
+    impl Parameters for RegtestWithNu8 {
+        fn network_type(&self) -> NetworkType {
+            NetworkType::Regtest
+        }
+
+        fn activation_height(&self, upgrade: NetworkUpgrade) -> Option<BlockHeight> {
+            match upgrade {
+                NetworkUpgrade::Nu8 => Some(BlockHeight::from_u32(12)),
+                _ => Network::Regtest.activation_height(upgrade),
+            }
+        }
+    }
+
+    fn check_boundary(network: &impl Parameters) {
+        let activation = u32::from(network.activation_height(NetworkUpgrade::Nu8).unwrap());
+        for (height, branch) in [(activation - 1, BranchId::Nu7), (activation, BranchId::Nu8)] {
+            assert_eq!(
+                BranchId::for_height(network, BlockHeight::from_u32(height)),
+                branch
+            );
+            let protocol = VotingShieldedProtocol::for_height(network, u64::from(height)).unwrap();
+            assert_eq!(protocol.bundle_version(), BundleVersion::ironwood_v3());
+            assert_eq!(protocol.note_version(), NoteVersion::V3);
+        }
+    }
+
+    assert_eq!(
+        Network::Regtest.activation_height(NetworkUpgrade::Nu8),
+        None
+    );
+    check_boundary(&RegtestWithNu8);
+    check_boundary(&Network::Mainnet);
+    check_boundary(&Network::Testnet);
+}
