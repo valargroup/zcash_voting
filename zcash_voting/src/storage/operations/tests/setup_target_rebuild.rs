@@ -204,7 +204,7 @@ fn a_setup_signed_with_a_zero_value_output_still_validates() {
         queries::load_round_params_with_network(&db.conn(), ROUND_ID, W).unwrap();
     let legacy_cmx = crate::action::derive_governance_output_cmx(
         &keys.hotkey_raw_address,
-        crate::tx1::hotkey_output_value(crate::tx1::ZERO_OUTPUT_TX1_EFFECTS_VERSION).unwrap(),
+        voting_circuits::delegation::DelegationOutputValue::Zero,
         &binding.nf_signed.try_into().unwrap(),
         &binding.rseed_output.try_into().unwrap(),
         network,

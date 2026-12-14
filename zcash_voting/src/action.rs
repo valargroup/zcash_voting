@@ -16,7 +16,7 @@ use orchard::note::{NoteVersion, RandomSeed, Rho};
 use orchard::pczt::Zip32Derivation;
 use orchard::value::NoteValue;
 use orchard::Address;
-use voting_circuits::delegation::synthetic_padding_note_parts;
+use voting_circuits::delegation::{synthetic_padding_note_parts, DelegationOutputValue};
 use voting_crypto_deps::zip32::Scope;
 use zcash_primitives::transaction::builder::PcztParts;
 use zcash_primitives::transaction::TxVersion;
@@ -134,7 +134,7 @@ pub fn derive_hotkey_x_coords_from_raw_address(
 /// `build_governance_pczt` before changing this call.
 pub(crate) fn derive_governance_output_cmx(
     hotkey_raw_address: &[u8; 43],
-    output_value: NoteValue,
+    output_value: DelegationOutputValue,
     output_rho: &[u8; 32],
     rseed_output: &[u8; 32],
     network: VotingNetwork,
@@ -157,12 +157,17 @@ pub(crate) fn derive_governance_output_cmx(
         })?;
     let note_version =
         VotingShieldedProtocol::for_height(&network, snapshot_height)?.note_version();
-    let output_note =
-        orchard::Note::from_parts(hotkey_address, output_value, rho, rseed, note_version)
-            .into_option()
-            .ok_or_else(|| VotingError::Internal {
-                message: "failed to reconstruct stored governance output note".to_string(),
-            })?;
+    let output_note = orchard::Note::from_parts(
+        hotkey_address,
+        NoteValue::from_raw(output_value.zatoshi()),
+        rho,
+        rseed,
+        note_version,
+    )
+    .into_option()
+    .ok_or_else(|| VotingError::Internal {
+        message: "failed to reconstruct stored governance output note".to_string(),
+    })?;
     let output_cmx: orchard::note::ExtractedNoteCommitment = output_note.commitment().into();
 
     Ok(output_cmx.to_bytes())

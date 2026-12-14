@@ -22,7 +22,7 @@
 #[allow(unused_imports)]
 pub(crate) use crate::backend::{orchard, pczt};
 use crate::VotingError;
-use orchard::value::NoteValue;
+use voting_circuits::delegation::DelegationOutputValue;
 use zcash_protocol::consensus::BranchId;
 
 /// Version byte for the current TX1 effects encoding.
@@ -30,8 +30,10 @@ pub const TX1_EFFECTS_VERSION: u8 = 2;
 /// Version byte of the TX1 effects earlier releases saved, which pay the
 /// hotkey 0 zatoshi.
 pub(crate) const ZERO_OUTPUT_TX1_EFFECTS_VERSION: u8 = 1;
-/// Zatoshi a current TX1 pays the voting hotkey.
-pub(crate) const TX1_HOTKEY_OUTPUT_ZATOSHI: u64 = 1;
+/// Value a current TX1 pays the voting hotkey.
+pub(crate) const TX1_HOTKEY_OUTPUT: DelegationOutputValue = DelegationOutputValue::OneZatoshi;
+/// [`TX1_HOTKEY_OUTPUT`] in zatoshi, for matching saved PCZT outputs.
+pub(crate) const TX1_HOTKEY_OUTPUT_ZATOSHI: u64 = TX1_HOTKEY_OUTPUT.zatoshi();
 /// Consensus branch ID that TX1 effects sign under.
 ///
 /// This is fixed rather than taken from the snapshot height because vote-chain
@@ -54,6 +56,15 @@ pub const TX1_EFFECTS_LEN: usize = 1 + (TX1_ACTION_COUNT * TX1_ACTION_EFFECTS_LE
 ///
 /// This does not parse or validate the individual action fields.
 pub fn validate_tx1_effects(effects: &[u8]) -> Result<(), VotingError> {
+    hotkey_output_value(effects).map(|_| ())
+}
+
+/// Validates the framing like [`validate_tx1_effects`] and returns the value
+/// this TX1 pays the voting hotkey, which its version fixes.
+///
+/// The proof's `cmx_new` and the saved output note must use this value to
+/// match what the wallet signed.
+pub(crate) fn hotkey_output_value(effects: &[u8]) -> Result<DelegationOutputValue, VotingError> {
     if effects.len() != TX1_EFFECTS_LEN {
         return Err(VotingError::InvalidInput {
             message: format!(
@@ -62,18 +73,9 @@ pub fn validate_tx1_effects(effects: &[u8]) -> Result<(), VotingError> {
             ),
         });
     }
-    hotkey_output_value(effects[0])?;
-    Ok(())
-}
-
-/// Returns the value a TX1 with this effects version pays the voting hotkey.
-///
-/// The proof's `cmx_new` and the saved output note must use this value to
-/// match what the wallet signed.
-pub(crate) fn hotkey_output_value(effects_version: u8) -> Result<NoteValue, VotingError> {
-    match effects_version {
-        TX1_EFFECTS_VERSION => Ok(NoteValue::from_raw(TX1_HOTKEY_OUTPUT_ZATOSHI)),
-        ZERO_OUTPUT_TX1_EFFECTS_VERSION => Ok(NoteValue::ZERO),
+    match effects[0] {
+        TX1_EFFECTS_VERSION => Ok(TX1_HOTKEY_OUTPUT),
+        ZERO_OUTPUT_TX1_EFFECTS_VERSION => Ok(DelegationOutputValue::Zero),
         other => Err(VotingError::InvalidInput {
             message: format!(
                 "unsupported tx1_effects version: expected {TX1_EFFECTS_VERSION} or \
@@ -213,14 +215,20 @@ mod tests {
 
     #[test]
     fn effects_version_fixes_the_hotkey_output_value() {
-        assert_eq!(hotkey_output_value(TX1_EFFECTS_VERSION).unwrap().inner(), 1);
+        let effects_with_version = |version| {
+            let mut effects = vec![0; TX1_EFFECTS_LEN];
+            effects[0] = version;
+            effects
+        };
         assert_eq!(
-            hotkey_output_value(ZERO_OUTPUT_TX1_EFFECTS_VERSION)
-                .unwrap()
-                .inner(),
-            0
+            hotkey_output_value(&effects_with_version(TX1_EFFECTS_VERSION)).unwrap(),
+            DelegationOutputValue::OneZatoshi
         );
-        assert!(hotkey_output_value(0).is_err());
+        assert_eq!(
+            hotkey_output_value(&effects_with_version(ZERO_OUTPUT_TX1_EFFECTS_VERSION)).unwrap(),
+            DelegationOutputValue::Zero
+        );
+        assert!(hotkey_output_value(&effects_with_version(0)).is_err());
     }
 
     #[test]

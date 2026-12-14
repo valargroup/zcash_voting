@@ -2778,7 +2778,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -3250,7 +3250,7 @@ dependencies = [
 [[package]]
 name = "voting-circuits"
 version = "0.15.1"
-source = "git+https://github.com/valargroup/voting-circuits?rev=6892bd6769509355d3e0d07e5a52023426e3b549#6892bd6769509355d3e0d07e5a52023426e3b549"
+source = "git+https://github.com/valargroup/voting-circuits?rev=21721be955bf73fdb31a7c4a5f096ae19d768e57#21721be955bf73fdb31a7c4a5f096ae19d768e57"
 dependencies = [
  "blake2b_simd",
  "itertools",
@@ -3261,7 +3261,7 @@ dependencies = [
 [[package]]
 name = "voting-crypto-deps"
 version = "0.5.0"
-source = "git+https://github.com/valargroup/voting-circuits?rev=6892bd6769509355d3e0d07e5a52023426e3b549#6892bd6769509355d3e0d07e5a52023426e3b549"
+source = "git+https://github.com/valargroup/voting-circuits?rev=21721be955bf73fdb31a7c4a5f096ae19d768e57#21721be955bf73fdb31a7c4a5f096ae19d768e57"
 dependencies = [
  "halo2_gadgets",
  "halo2_poseidon",

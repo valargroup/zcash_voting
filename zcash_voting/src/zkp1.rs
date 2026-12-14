@@ -16,8 +16,8 @@ use orchard::{
 use pasta_curves::group::ff::PrimeField;
 use pasta_curves::{pallas, vesta};
 use voting_circuits::delegation::{
-    build_delegation_bundle_with_output_value, delegation_cached_keys, ImtError, ImtProofData,
-    ImtProvider, PrecomputedRandomness, RealNoteInput,
+    build_delegation_bundle_with_output_value, delegation_cached_keys, DelegationOutputValue,
+    ImtError, ImtProofData, ImtProvider, PrecomputedRandomness, RealNoteInput,
 };
 use voting_crypto_deps::incrementalmerkletree::Hashable;
 use zcash_keys::keys::UnifiedFullViewingKey;
@@ -321,7 +321,7 @@ pub fn build_and_prove_delegation(
     observe_build_and_prove_delegation(
         full_notes,
         hotkey_raw_address,
-        NoteValue::from_raw(crate::tx1::TX1_HOTKEY_OUTPUT_ZATOSHI),
+        crate::tx1::TX1_HOTKEY_OUTPUT,
         alpha_bytes,
         van_comm_rand_bytes,
         vote_round_id_bytes,
@@ -338,7 +338,7 @@ pub fn build_and_prove_delegation(
 pub(crate) fn observe_build_and_prove_delegation(
     full_notes: &[NoteInfo],
     hotkey_raw_address: &[u8],
-    hotkey_output_value: NoteValue,
+    hotkey_output_value: DelegationOutputValue,
     alpha_bytes: &[u8],
     van_comm_rand_bytes: &[u8],
     vote_round_id_bytes: &[u8],
