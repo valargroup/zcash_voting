@@ -15,7 +15,7 @@ const STAGE_EXCERPT: &str = r#"{
   "pir_endpoints": [
     { "url": "https://stage.pir.valargroup.org", "label": "PIR primary" }
   ],
-  "pir_layout": { "pir_depth": 19, "tier0_layers": 12, "tier1_layers": 7, "poly_len": 4096 },
+  "pir_layout": { "pir_depth": 20, "tier0_layers": 12, "tier1_layers": 8, "poly_len": 4096 },
   "supported_versions": {
     "pir": ["v0"],
     "vote_protocol": "v0",
@@ -41,7 +41,7 @@ fn the_published_stage_shape_parses() {
     assert_eq!(deployment.supported_versions.vote_server, "v1");
     // The v2 round-auth signature binds the layout, so a round entry signed
     // against the wrong one fails verification in the wallet.
-    assert_eq!(deployment.pir_layout.pir_depth, 19);
+    assert_eq!(deployment.pir_layout.pir_depth, 20);
     assert_eq!(deployment.pir_layout.poly_len, 4096);
 }
 
@@ -81,7 +81,7 @@ fn a_deployment_with_no_vote_servers_is_refused_up_front() {
       "config_version": 1,
       "vote_servers": [],
       "pir_endpoints": [{ "url": "https://pir.example", "label": "a" }],
-      "pir_layout": { "pir_depth": 19, "tier0_layers": 12, "tier1_layers": 7, "poly_len": 4096 },
+      "pir_layout": { "pir_depth": 20, "tier0_layers": 12, "tier1_layers": 8, "poly_len": 4096 },
       "supported_versions": { "pir": ["v0"], "vote_protocol": "v0", "tally": "v0", "vote_server": "v1" }
     }"#;
     assert!(matches!(
@@ -96,7 +96,7 @@ fn a_deployment_with_no_pir_endpoints_is_refused_up_front() {
       "config_version": 1,
       "vote_servers": [{ "url": "https://vote.example", "label": "a" }],
       "pir_endpoints": [],
-      "pir_layout": { "pir_depth": 19, "tier0_layers": 12, "tier1_layers": 7, "poly_len": 4096 },
+      "pir_layout": { "pir_depth": 20, "tier0_layers": 12, "tier1_layers": 8, "poly_len": 4096 },
       "supported_versions": { "pir": ["v0"], "vote_protocol": "v0", "tally": "v0", "vote_server": "v1" }
     }"#;
     assert!(matches!(
@@ -163,6 +163,7 @@ fn a_fleet_plan_leaves_every_other_endpoint_alone() {
     );
     assert_eq!(fleeted.vote_servers, plain.vote_servers);
     assert_eq!(fleeted.pir_urls, plain.pir_urls);
+    assert_eq!(fleeted.pir_layout, plain.pir_layout);
     assert_eq!(fleeted.chain_rpc, plain.chain_rpc);
     assert_eq!(fleeted.lightwalletd, plain.lightwalletd);
 }

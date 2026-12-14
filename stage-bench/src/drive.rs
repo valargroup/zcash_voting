@@ -23,7 +23,6 @@ use recovery_conformance::child::CrashLog;
 use recovery_conformance::environment::ZCASH_NETWORK;
 use recovery_conformance::helper_fleet::HelperFleetRoute;
 use recovery_conformance::provisioning::fetch_round;
-use recovery_conformance::round_run::pir_layout;
 use recovery_conformance::signing;
 use zcash_voting::{
     delegate::{gather_delegation_lwd_inputs, ResolveDelegationLwdParams},
@@ -201,7 +200,7 @@ pub async fn drive(config: &BenchRunConfig) -> Result<BenchOutcome> {
     let pir = Arc::new(
         PirFleet::new(
             &config.endpoints.pir_urls,
-            pir_layout(),
+            config.endpoints.pir_layout,
             Arc::new(HyperTransport::with_shared_route(Arc::clone(&route))),
         )
         .map_err(voting_error)?,

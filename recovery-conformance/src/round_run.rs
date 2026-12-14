@@ -329,7 +329,7 @@ async fn drive(
     let pir = Arc::new(
         PirFleet::new(
             &config.endpoints.pir_urls,
-            pir_layout(),
+            config.endpoints.pir_layout,
             Arc::new(HyperTransport::with_shared_route(route)),
         )
         .map_err(voting_error)?,
@@ -819,16 +819,6 @@ pub fn proposal_ids() -> Vec<u32> {
         .collect()
 }
 
-/// The PIR layout the staging deployment publishes.
-pub fn pir_layout() -> zcash_voting::config::PirLayout {
-    zcash_voting::config::PirLayout {
-        pir_depth: 19,
-        tier0_layers: 12,
-        tier1_layers: 7,
-        poly_len: 4096,
-    }
-}
-
 fn voting_error(error: zcash_voting::VotingError) -> anyhow::Error {
     anyhow::anyhow!("{error:?}")
 }
@@ -873,6 +863,7 @@ pub fn endpoints_from(deployment: &crate::stage_config::StageDeployment) -> Endp
         chain_rpc: crate::environment::STAGING_CHAIN_RPC.to_string(),
         vote_servers: deployment.vote_server_urls(),
         pir_urls: deployment.pir_urls(),
+        pir_layout: deployment.pir_layout,
         // Helpers are not PIR. The share endpoint lives on the vote server
         // (`/shielded-vote/v1/shares`), and only the primary answers it on
         // staging — the secondary and the PIR host both return 404. Pointing

@@ -35,6 +35,12 @@ fn config(run_dir: &std::path::Path) -> BenchRunConfig {
             chain_rpc: "https://stage.vote-rpc-primary.valargroup.org".to_string(),
             vote_servers: vec!["https://stage.vote-chain-primary.valargroup.org".to_string()],
             pir_urls: vec!["https://stage.pir.valargroup.org".to_string()],
+            pir_layout: zcash_voting::config::PirLayout {
+                pir_depth: 20,
+                tier0_layers: 12,
+                tier1_layers: 8,
+                poly_len: 4096,
+            },
             helper_urls: vec!["https://stage.vote-chain-primary.valargroup.org".to_string()],
             lightwalletd: "https://testnet.zec.rocks:443".to_string(),
         },
