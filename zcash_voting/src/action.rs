@@ -690,7 +690,14 @@ pub(crate) fn build_governance_pczt(
             // (no transparent inputs). Without a lock_time, it returns None → error.
             lock_time: 0,
             expiry_height: BlockHeight::from_u32(0), // no expiry (never broadcast)
+            // TX1 spends and returns one zatoshi under the V6 signing profile.
+            #[cfg(feature = "zakura")]
+            fee: zcash_protocol::value::Zatoshis::ZERO,
+            #[cfg(feature = "zakura")]
+            zip233_amount: zcash_protocol::value::Zatoshis::ZERO,
             transparent: None,
+            #[cfg(feature = "zakura")]
+            pq_transparent: None,
             sapling: None,
             orchard: orchard_bundle,
             ironwood: ironwood_bundle,

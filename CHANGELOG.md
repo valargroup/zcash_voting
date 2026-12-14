@@ -6,6 +6,13 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v5.5.0
+
+The default backend moves to Common 7 and wallet 0.2.0-rc.2. Upgrade
+`vote-commitment-tree` to 0.10.0 and its client to 0.12.0 together.
+Read the [migration guide](docs/migrating-to-5.5.md) before opening a
+wallet. The changes below include fixes also shipped in 5.4.1 and 5.4.2.
+
 ### Added
 
 - Delegation requests now tell the vote chain which circuit key made their
@@ -71,7 +78,7 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
     hotkey checks read the saved effects version, so those delegations still
     prove and vote. With Ledger output review, an unsigned saved request is
     rebuilt to pay 1 zatoshi before the device sees it.
-  - Requires `voting-circuits 0.15.1`.
+  - This release uses `voting-circuits 0.16.0`.
 
 - Delegation no longer fails for a wallet holding a note received at a
   one-time address, such as a Vizor swap payout or refund. Note selection
@@ -94,6 +101,76 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   failed with "no delegation target binding" before a vote was built.
   Imported bundles now check only the VAN, which still binds the hotkey, the
   bundle's value and the round. Locally prepared bundles are checked as before.
+
+## v5.4.2
+
+Version 5.4.2 lets Ledger users delegate again by paying the voting hotkey
+1 zatoshi in TX1, which needs a vote chain that accepts TX1 effects version 2.
+It also skips one-time swap notes during delegation and keeps voting working
+when the consensus branch ID changes.
+
+### Changed
+
+- Keep voting with the existing Ironwood V3 format independent of later
+  consensus branch IDs. Eligibility uses NU6.3 activation at the stored
+  snapshot height, and TX1 retains its fixed V6 / NU6.3 signing profile.
+  Legacy branch-ID arguments are now ignored instead of checked against the
+  compiled upgrade schedule; provider errors still propagate. Changes to
+  note, tree, or circuit formats still require explicit support.
+- Build against Common versions that add later network upgrades, such as a
+  wallet's NU8 patch. Those upgrades stay inactive on regtest.
+
+### Fixed
+
+- Delegation no longer fails for a wallet holding a note received at a
+  one-time address, such as a Vizor swap payout or refund. Note selection
+  leaves those notes out, so they carry no voting weight. Their receiving key
+  isn't the account's, so the delegation proof can't rebuild their address,
+  and the whole bundle used to fail with "reconstructed note does not match".
+  A round whose bundles were saved by an earlier release while the wallet held
+  such a note may no longer match its saved plan. Clear that round if nothing
+  was broadcast. The earlier release can't finish it either, because this
+  bug failed the bundle holding that note.
+
+- Ledger users on Zcash app 3.11.1 or later can sign vote delegations again.
+  The app hides zero-value outputs, and TX1's only output paid the voting
+  hotkey 0 zatoshi, so the device had nothing to review. TX1 now pays the
+  hotkey 1 zatoshi from its 1-zatoshi spend, for a zero value balance, and
+  encodes as `tx1_effects` version 2. `TX1_EFFECTS_VERSION` is now `2`, and
+  `build_and_prove_delegation` proves that 1-zatoshi output.
+  - The delegation proof and its verifying key are unchanged. The vote chain
+    must accept version 2 before wallets send it, and it keeps accepting
+    version 1.
+  - Setups saved by earlier releases keep their zero-value output. Proving and
+    hotkey checks read the saved effects version, so those delegations still
+    prove and vote. With Ledger output review, an unsigned saved request is
+    rebuilt to pay 1 zatoshi before the device sees it.
+  - Requires `voting-circuits 0.15.1`.
+
+## v5.4.1
+
+### Changed
+
+- Fetch PIR proofs five at a time (one bundle's note slots), one fetch at a
+  time per process. Wallets with many notes or slow uplinks no longer upload
+  every 1.6 MB tier-1 query at once. Every chunk is still sent after a failure
+  and nothing is saved unless all succeed, so the number of queries a server
+  sees never depends on which proofs failed.
+- Let the first PIR attempt use the whole 60-second budget instead of 15
+  seconds. Connection setup is still bounded at 5 seconds, and a retry still
+  runs after an early failure such as a severed upload.
+
+### Fixed
+
+- Wallets can recover unsigned delegations saved before Ledger output review was
+  enabled. Recovery preserves the authorized title, amount, and voting commitment,
+  and keeps the note witnesses needed to prove the replacement.
+- After verifying the Ledger account, a wallet that receives status `0x6a80` on
+  Ironwood instruction `0x58` can call `recover_rejected_ledger_request` with
+  the rejected signing hash. Each saved bundle gets one such retry across
+  restarts. The voter reviews and approves the replacement on the device.
+  A late device reply cannot recreate a deleted round or bundle, and a newly
+  planned bundle at the same index gets its own retry.
 
 ## v5.4.0
 

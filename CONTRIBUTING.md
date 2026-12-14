@@ -27,8 +27,8 @@ polling, or recovery, read
 
 `main` is the development line for the next release. Shipped release series are
 maintained on release branches (`release/v3.x`, `release/v4.0.x`,
-`release/v5.0.x`, `release/v5.1.x`, `release/v5.2.x`, `release/v5.3.x`, and
-`release/v5.4.x` are currently supported). Semver-compatible
+`release/v5.0.x`, `release/v5.1.x`, `release/v5.2.x`, `release/v5.3.x`,
+`release/v5.4.x`, and `release/v5.5.x` are currently supported). Semver-compatible
 fixes reach them through reviewed automated backports rather than direct pushes. New lines
 use the `release/vMAJOR.MINOR.x` naming pattern. Read
 [Release branches and backports](docs/release-branches.md) before deciding where
@@ -39,4 +39,5 @@ Keep the `zakura-wallet-lib 0.1.0-rc9.6` upgrade on 5.3.x, since it changes the
 Zakura wallet types that 5.2.x clients build against.
 Keep the Common 5.4 upgrade on 5.4.x, since it changes the public type family
 that 5.3.x clients build against.
+Keep the Common 7 and wallet 0.2 upgrade on 5.5.x and later.
 The 5.1.x line retains its existing dependencies for client compatibility.
