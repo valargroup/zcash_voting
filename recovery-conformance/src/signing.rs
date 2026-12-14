@@ -86,12 +86,12 @@ pub fn software_signer(seed: Vec<u8>) -> Arc<dyn SpendAuthSigner> {
             })?;
             let ask =
                 zcash_voting::backend::orchard::keys::SpendAuthorizingKey::from(usk.orchard());
-            let alpha = Option::<voting_crypto_deps::pasta_curves::pallas::Scalar>::from(
-            <voting_crypto_deps::pasta_curves::pallas::Scalar as voting_crypto_deps::pasta_curves::group::ff::PrimeField>::from_repr(request.alpha),
-        )
-        .ok_or_else(|| VotingError::InvalidInput {
-            message: "alpha is not a valid Pallas scalar".to_string(),
-        })?;
+            let alpha = Option::<voting_crypto_deps::SpendAuthRandomizer>::from(
+                voting_crypto_deps::SpendAuthRandomizer::from_bytes(request.alpha),
+            )
+            .ok_or_else(|| VotingError::InvalidInput {
+                message: "alpha is not a valid Pallas scalar".to_string(),
+            })?;
             let signature = ask
                 .randomize(&alpha)
                 .sign(voting_crypto_deps::rand::rngs::OsRng, &request.sighash);
@@ -117,7 +117,8 @@ pub fn wallet_matches_seed(wallet_db: &std::path::Path, seed: &[u8]) -> Result<b
     )
     .map_err(|error| anyhow::anyhow!("deriving the viewing key: {error:?}"))?
     .to_unified_full_viewing_key()
-    .encode(&crate::environment::ZCASH_NETWORK);
+    .encode(&crate::environment::ZCASH_NETWORK)
+    .map_err(|error| anyhow::anyhow!("encoding the viewing key: {error:?}"))?;
     Ok(stored == derived)
 }
 

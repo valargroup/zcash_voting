@@ -62,7 +62,7 @@ impl BlockSource for ChunkSource {
         mut with_block: F,
     ) -> Result<(), ChainError<WalletErrT, Self::Error>>
     where
-        F: FnMut(CompactBlock) -> Result<(), ChainError<WalletErrT, Self::Error>>,
+        F: FnMut(&CompactBlock) -> Result<(), ChainError<WalletErrT, Self::Error>>,
     {
         let start = from_height.map_or(0, u32::from);
         let mut delivered = 0;
@@ -73,7 +73,7 @@ impl BlockSource for ChunkSource {
             if limit.is_some_and(|limit| delivered >= limit) {
                 break;
             }
-            with_block(block.clone())?;
+            with_block(block)?;
             delivered += 1;
         }
         Ok(())
