@@ -54,6 +54,8 @@ labels and the rules for what may ship on a maintenance line, and
 
 ## Wallet API Lifecycle
 
+**Upgrading from 5.4?** See [Migrating to 5.5](docs/migrating-to-5.5.md) before opening an existing wallet.
+
 **Upgrading from 5.3?** See [Migrating from 5.3 to 5.4](docs/migrating-to-5.4.md)
 for the Common 5.4 dependency matrix and wallet API changes.
 

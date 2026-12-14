@@ -17,10 +17,12 @@ Apply each label whose maintenance line should receive this change:
 - `A:backport/v5.2.x` for `release/v5.2.x`
 - `A:backport/v5.3.x` for `release/v5.3.x`
 - `A:backport/v5.4.x` for `release/v5.4.x`
+- `A:backport/v5.5.x` for `release/v5.5.x`
 
 Keep the Common 4 and LRZ wallet dependency upgrade off the 5.1.x line.
 Keep the `zakura-wallet-lib 0.1.0-rc9.6` upgrade off the 5.2.x line.
 Keep the Common 5.4 upgrade off the 5.3.x line.
+Keep Common 7 and the wallet 0.2 upgrade off the 5.4.x line.
 
 Otherwise, leave the target labels unset. See
 [Release branches and backports](docs/release-branches.md).

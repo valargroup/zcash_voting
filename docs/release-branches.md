@@ -14,8 +14,11 @@ The currently supported maintenance lines are:
 - `release/v5.0.x`, selected by `A:backport/v5.0.x`;
 - `release/v5.1.x`, selected by `A:backport/v5.1.x`;
 - `release/v5.2.x`, selected by `A:backport/v5.2.x`;
-- `release/v5.3.x`, selected by `A:backport/v5.3.x`; and
-- `release/v5.4.x`, selected by `A:backport/v5.4.x`.
+- `release/v5.3.x`, selected by `A:backport/v5.3.x`;
+- `release/v5.4.x`, selected by `A:backport/v5.4.x`; and
+- `release/v5.5.x`, selected by `A:backport/v5.5.x`.
+
+Keep [Common 7 and the wallet upgrade](migrating-to-5.5.md) on 5.5.x and later.
 
 The 5.1.x line retains its existing dependency family for compatibility.
 The 5.2.x line introduces the coordinated Zakura Common and LRZ wallet

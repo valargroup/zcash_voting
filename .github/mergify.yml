@@ -69,3 +69,12 @@ pull_request_rules:
       backport:
         branches:
           - release/v5.4.x
+
+  - name: backport marked changes to release/v5.5.x
+    conditions:
+      - base=main
+      - label=A:backport/v5.5.x
+    actions:
+      backport:
+        branches:
+          - release/v5.5.x
