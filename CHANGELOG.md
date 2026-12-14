@@ -65,7 +65,8 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   and the whole bundle used to fail with "reconstructed note does not match".
   A round whose bundles were saved by an earlier release while the wallet held
   such a note may no longer match its saved plan. Clear that round if nothing
-  was broadcast. Otherwise finish it on the earlier release.
+  was broadcast. The earlier release can't finish it either, because this
+  bug failed the bundle holding that note.
 
 - A wallet can recover an unsigned delegation that Ledger cannot display and
   ask the voter to approve the replacement. Each saved bundle gets one
