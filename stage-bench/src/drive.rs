@@ -263,7 +263,16 @@ pub async fn drive(config: &BenchRunConfig) -> Result<BenchOutcome> {
         schedule_observed_at,
         config.tracking_budget_seconds,
     )
-    .context("the helper submission plan does not match Vizor")?;
+    // A failed driver step leaves the round without its shares, so this check
+    // fails too. Name the step failure, which is the cause.
+    .with_context(|| match report.failures.first() {
+        Some(failure) => format!(
+            "the helper submission plan does not match Vizor, after the round driver failed \
+             ({:?}: {})",
+            failure.failure.kind, failure.failure.message
+        ),
+        None => "the helper submission plan does not match Vizor".to_string(),
+    })?;
 
     // Announced here, not only in the final table. The foreground delivers all
     // encrypted payloads to helpers; the helpers reveal only the designated
@@ -783,9 +792,13 @@ fn round_event(event: &RoundDriveEvent) -> PhaseEvent {
             phase.detail = Some(format!("{disposition:?}"));
             phase
         }
-        RoundDriveEvent::StepFailed { step, kind, .. } => {
+        RoundDriveEvent::StepFailed {
+            step,
+            kind,
+            message,
+        } => {
             let mut phase = describe("round::step_failed", step);
-            phase.detail = Some(format!("{kind:?}"));
+            phase.detail = Some(format!("{kind:?}: {message}"));
             phase
         }
         RoundDriveEvent::AwaitingRepoll { step, delay } => {
