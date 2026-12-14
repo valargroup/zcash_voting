@@ -121,7 +121,8 @@ proof persistence even if the host changes the database's selected wallet
 while the operation is waiting or running. Supplied bundle notes and delegation
 keys are validated against that captured wallet before any persisted proof is
 accepted for reuse. Validation reproduces both the target-bound VAN commitment
-and the zero-value output note commitment from the complete 43-byte Orchard
+and the hotkey output note commitment, at the value the saved TX1 effects
+version fixes, from the complete 43-byte Orchard
 receiver. The latter binds the transmission key's encoded y-coordinate sign,
 which the VAN's affine x-coordinate does not retain, so a same-network,
 same-round target substitution cannot reuse another target's proof. Progress,

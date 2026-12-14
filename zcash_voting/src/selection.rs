@@ -546,7 +546,7 @@ where
         });
     }
 
-    let voting_protocol = VotingShieldedProtocol::for_height(db.params(), snapshot_block_height)?;
+    let voting_protocol = VotingShieldedProtocol::for_height(db.params(), snapshot_height)?;
     let voting_note_version = voting_protocol.note_version();
     let selected = db
         .get_unspent_ironwood_notes_at_historical_height(account.id(), snapshot_block_height)
@@ -560,6 +560,13 @@ where
         .into_iter()
         .filter(|note| note.note().version() == voting_note_version)
     {
+        // A note received at a one-time key, such as a Vizor swap payout or
+        // refund, has a receiving key the delegation proof can't rebuild
+        // from the account key. Leave it out rather than fail the bundle.
+        #[cfg(feature = "zakura")]
+        if note.one_time_key_id().is_some() {
+            continue;
+        }
         let value = note.note().value().inner();
         let position = u64::from(note.note_commitment_tree_position());
         let output_index: u32 = note.output_index().into();
@@ -694,6 +701,10 @@ fn parse_account_uuid(account_uuid: &str) -> Result<AccountUuid, VotingError> {
     })?;
     Ok(AccountUuid::from_uuid(uuid))
 }
+
+#[cfg(all(test, feature = "zakura"))]
+#[path = "selection/tests/one_time_keys.rs"]
+mod one_time_key_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1166,7 +1177,7 @@ mod tests {
         }
     }
 
-    fn account_internal_id(
+    pub(super) fn account_internal_id(
         conn: &Connection,
         account_uuid: &zcash_client_sqlite::AccountUuid,
     ) -> i64 {
@@ -1233,7 +1244,7 @@ mod tests {
         )
     }
 
-    fn insert_ironwood_note(
+    pub(super) fn insert_ironwood_note(
         conn: &Connection,
         account_ref: i64,
         orchard_fvk: &orchard::keys::FullViewingKey,
@@ -1297,7 +1308,7 @@ mod tests {
         conn.last_insert_rowid()
     }
 
-    fn setup_test_account(
+    pub(super) fn setup_test_account(
         conn: &mut Connection,
         network: crate::Network,
     ) -> (
