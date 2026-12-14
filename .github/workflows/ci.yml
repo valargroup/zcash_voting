@@ -270,6 +270,33 @@ jobs:
           cargo package -p vote-commitment-tree-client --list
           cargo package -p zcash_voting --list
 
+  staging-tools:
+    name: Staging tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.138
+      # Both packages sit outside the workspace default members, so no other
+      # job builds them.
+      - name: Check Zakura staging tools
+        run: make stage-bench-check recovery-conformance-check
+      - name: Test Zakura staging tools
+        run: make stage-bench-unit recovery-conformance-unit NEXTEST_PROFILE=ci
+      - name: Check LRZ staging tools
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/lrz
+        run: |
+          cargo check -p recovery-conformance -p stage-bench --all-targets \
+            --no-default-features \
+            --features recovery-conformance/lrz,stage-bench/lrz \
+            --locked
+
   msrv:
     name: Rust 1.97
     runs-on: ubuntu-latest
