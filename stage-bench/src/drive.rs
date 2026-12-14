@@ -792,13 +792,9 @@ fn round_event(event: &RoundDriveEvent) -> PhaseEvent {
             phase.detail = Some(format!("{disposition:?}"));
             phase
         }
-        RoundDriveEvent::StepFailed {
-            step,
-            kind,
-            message,
-        } => {
+        RoundDriveEvent::StepFailed { step, kind, .. } => {
             let mut phase = describe("round::step_failed", step);
-            phase.detail = Some(format!("{kind:?}: {message}"));
+            phase.detail = Some(format!("{kind:?}"));
             phase
         }
         RoundDriveEvent::AwaitingRepoll { step, delay } => {
