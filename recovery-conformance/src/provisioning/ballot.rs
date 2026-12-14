@@ -1,7 +1,7 @@
 //! The ballot this suite votes, and the round description built from it.
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use zcash_voting::ballot::{Ballot, BallotOption, BallotProposal};
 
 /// Notes the fixed voter wallet holds.
 ///
@@ -79,13 +79,13 @@ pub struct SnapshotAnchor {
 impl RoundDescription {
     /// Builds the description for a round with the suite's ballot shape.
     ///
-    /// `proposals_hash` is computed here rather than supplied. The chain only
-    /// checks that it is non-empty — it never recomputes it — but it feeds the
-    /// Poseidon round-id derivation, so it must be *stable* even though it need
-    /// not be canonical. Deriving it from the ballot means two runs asking for
-    /// the same ballot cannot silently produce different round identities.
+    /// `proposals_hash` is computed here rather than supplied: it is the
+    /// canonical ballot digest of the content this description sends. Chains
+    /// that enforce the ballot digest reject any other value, and chains that
+    /// do not accept it too. It also feeds the Poseidon round-id derivation, so
+    /// the round identity changes whenever the ballot content does.
     pub fn new(anchor: &SnapshotAnchor, vote_end_time: i64, proposals: Vec<RoundProposal>) -> Self {
-        let proposals_hash = proposals_hash(&proposals);
+        let proposals_hash = canonical_ballot(&proposals).digest().to_hex();
         Self {
             snapshot_height: anchor.height,
             snapshot_blockhash: anchor.blockhash_hex.clone(),
@@ -147,25 +147,35 @@ fn option(index: u32, label: &str) -> RoundOption {
     }
 }
 
-/// SHA-256 over a stable encoding of the ballot.
+/// The ballot the chain stores for a [`RoundDescription`] with these proposals.
 ///
-/// The encoding is this suite's own: `id:label,label|id:label...`. It is not a
-/// consensus rule — the chain never recomputes this — so it only has to be
-/// deterministic and to change whenever the ballot changes, so that a different
-/// ballot cannot reuse a round identity.
-fn proposals_hash(proposals: &[RoundProposal]) -> String {
-    let mut encoded = String::new();
-    for proposal in proposals {
-        encoded.push_str(&proposal.id.to_string());
-        encoded.push(':');
-        for option in &proposal.options {
-            encoded.push_str(&option.index.to_string());
-            encoded.push('=');
-            encoded.push_str(&option.label);
-            encoded.push(',');
-        }
-        encoded.push('|');
+/// The description sends no round title, round description, or discussion URL,
+/// and its proposals no ZIP number or forum URL. The chain stores those as empty
+/// strings, so they must be empty here too. Adding one of them to the
+/// description means adding it here.
+fn canonical_ballot(proposals: &[RoundProposal]) -> Ballot {
+    Ballot {
+        title: String::new(),
+        description: String::new(),
+        discussion_url: String::new(),
+        proposals: proposals
+            .iter()
+            .map(|proposal| BallotProposal {
+                id: proposal.id,
+                title: proposal.title.clone(),
+                description: proposal.description.clone().unwrap_or_default(),
+                zip_number: String::new(),
+                forum_url: String::new(),
+                options: proposal
+                    .options
+                    .iter()
+                    .map(|option| BallotOption {
+                        index: option.index,
+                        label: option.label.clone(),
+                        description: option.description.clone().unwrap_or_default(),
+                    })
+                    .collect(),
+            })
+            .collect(),
     }
-    let digest = Sha256::digest(encoded.as_bytes());
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
