@@ -47,5 +47,5 @@ debug = false
 # Temporary: voting-circuits 0.15.1, which lets the prover pay the hotkey
 # 1 zatoshi, is not published yet. Drop this once it is.
 [patch.crates-io]
-voting-circuits = { git = "https://github.com/valargroup/voting-circuits", rev = "6892bd6769509355d3e0d07e5a52023426e3b549" }
-voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits", rev = "6892bd6769509355d3e0d07e5a52023426e3b549" }
+voting-circuits = { git = "https://github.com/valargroup/voting-circuits", rev = "21721be955bf73fdb31a7c4a5f096ae19d768e57" }
+voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits", rev = "21721be955bf73fdb31a7c4a5f096ae19d768e57" }

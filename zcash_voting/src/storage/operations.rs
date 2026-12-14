@@ -176,8 +176,7 @@ pub(crate) fn validate_hotkey_address_for_bundle(
                     binding.nf_signed.len()
                 ),
             })?;
-    crate::tx1::validate_tx1_effects(&binding.tx1_effects)?;
-    let output_value = crate::tx1::hotkey_output_value(binding.tx1_effects[0])?;
+    let output_value = crate::tx1::hotkey_output_value(&binding.tx1_effects)?;
     // The output note's rho is the spend's nullifier, not the spend's rho.
     let expected_cmx = crate::action::derive_governance_output_cmx(
         hotkey_raw_address,
@@ -1960,7 +1959,7 @@ impl VotingDb {
         // The output value must match the TX1 this setup signs, which may
         // predate the 1-zatoshi output.
         let tx1_effects = queries::load_tx1_effects(&conn, round_id, wallet_id, bundle_index)?;
-        let hotkey_output_value = crate::tx1::hotkey_output_value(tx1_effects[0])?;
+        let hotkey_output_value = crate::tx1::hotkey_output_value(&tx1_effects)?;
         let padded_secrets =
             queries::load_padded_note_secrets(&conn, round_id, wallet_id, bundle_index)?;
         // These are the zero-value circuit-side padded nullifiers derived

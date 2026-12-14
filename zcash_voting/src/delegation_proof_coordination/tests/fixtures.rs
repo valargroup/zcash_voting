@@ -100,7 +100,7 @@ fn seed_wallet(db: &VotingDb, wallet_id: &str, proof_byte: u8) {
     let rseed_output = [0x44; 32];
     let cmx_new = crate::action::derive_governance_output_cmx(
         &delegation_keys.hotkey_raw_address,
-        crate::tx1::hotkey_output_value(crate::tx1::TX1_EFFECTS_VERSION).unwrap(),
+        crate::tx1::TX1_HOTKEY_OUTPUT,
         &nf_signed,
         &rseed_output,
         Network::Testnet,
