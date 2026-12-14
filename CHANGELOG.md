@@ -31,7 +31,8 @@ when the consensus branch ID changes.
   and the whole bundle used to fail with "reconstructed note does not match".
   A round whose bundles were saved by an earlier release while the wallet held
   such a note may no longer match its saved plan. Clear that round if nothing
-  was broadcast. Otherwise finish it on the earlier release.
+  was broadcast. The earlier release can't finish it either, because this
+  bug failed the bundle holding that note.
 
 - Ledger users on Zcash app 3.11.1 or later can sign vote delegations again.
   The app hides zero-value outputs, and TX1's only output paid the voting
