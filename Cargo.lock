@@ -3250,7 +3250,8 @@ dependencies = [
 [[package]]
 name = "voting-circuits"
 version = "0.15.1"
-source = "git+https://github.com/valargroup/voting-circuits?rev=21721be955bf73fdb31a7c4a5f096ae19d768e57#21721be955bf73fdb31a7c4a5f096ae19d768e57"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eabe50275d1fdbece504faec5a90a5ea29c64f341d4c6d5364c9410af9208d65"
 dependencies = [
  "blake2b_simd",
  "itertools",
@@ -3261,7 +3262,8 @@ dependencies = [
 [[package]]
 name = "voting-crypto-deps"
 version = "0.5.0"
-source = "git+https://github.com/valargroup/voting-circuits?rev=21721be955bf73fdb31a7c4a5f096ae19d768e57#21721be955bf73fdb31a7c4a5f096ae19d768e57"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b141493318a70f263c2ab9c782388a32abde06a9847dd99291cb7005b500a4f"
 dependencies = [
  "halo2_gadgets",
  "halo2_poseidon",

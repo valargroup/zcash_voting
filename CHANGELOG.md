@@ -37,7 +37,8 @@ when the consensus branch ID changes.
   The app hides zero-value outputs, and TX1's only output paid the voting
   hotkey 0 zatoshi, so the device had nothing to review. TX1 now pays the
   hotkey 1 zatoshi from its 1-zatoshi spend, for a zero value balance, and
-  encodes as `tx1_effects` version 2. `TX1_EFFECTS_VERSION` is now `2`.
+  encodes as `tx1_effects` version 2. `TX1_EFFECTS_VERSION` is now `2`, and
+  `build_and_prove_delegation` proves that 1-zatoshi output.
   - The delegation proof and its verifying key are unchanged. The vote chain
     must accept version 2 before wallets send it, and it keeps accepting
     version 1.
