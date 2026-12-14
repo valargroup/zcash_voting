@@ -1,6 +1,6 @@
 //! Reports the NU6.3 (Ironwood) activation height, which bounds how far a
 //! voter wallet must scan: no votable note can exist before it.
-use zcash_protocol::consensus::{NetworkUpgrade, Parameters};
+use zcash_voting::backend::zcash_protocol::consensus::{NetworkUpgrade, Parameters};
 use zcash_voting::Network;
 
 fn main() {
