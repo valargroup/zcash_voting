@@ -6,6 +6,14 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v5.5.1
+
+### Changed
+
+- Pin the default backend to wallet 0.2.0-rc.3 so clients can report settled
+  PQ transparent balances without requesting a second key from the signer.
+  This update adds no database migration relative to 5.5.0.
+
 ## v5.5.0
 
 The default backend moves to Common 7 and wallet 0.2.0-rc.2. Upgrade
