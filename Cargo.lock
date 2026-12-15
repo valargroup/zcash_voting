@@ -3650,15 +3650,9 @@ dependencies = [
 
 [[package]]
 name = "zakura-client-backend"
-<<<<<<< HEAD
-version = "0.2.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23f5c573552348264dd60c019d5756e6f2bb64d08a0a1fe5cf8a8b5022e3300c"
-=======
 version = "0.2.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c02a9ed1440a946351984aca70ecf493d5e25c0d736455d9947a626d16b6283c"
->>>>>>> 1ad5445 (Prepare zcash_voting 5.5.2-rc.1 for wallet 0.2.0-rc.4 and Common 7.0.1-rc.1 (#441))
 dependencies = [
  "byteorder",
  "getset",
@@ -3703,15 +3697,9 @@ dependencies = [
 
 [[package]]
 name = "zakura-client-sqlite"
-<<<<<<< HEAD
-version = "0.2.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96072485d34a37cf1713adec33f5fabb38a83efb749162657a386e321df2e1ee"
-=======
 version = "0.2.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7027431d2c60639060bde2612435409d7452c9bcf509f8c3fcd6c48ea0d6142f"
->>>>>>> 1ad5445 (Prepare zcash_voting 5.5.2-rc.1 for wallet 0.2.0-rc.4 and Common 7.0.1-rc.1 (#441))
 dependencies = [
  "bitflags 2.13.1",
  "bs58",
@@ -3859,15 +3847,9 @@ dependencies = [
 
 [[package]]
 name = "zakura-one-time-ivk"
-<<<<<<< HEAD
-version = "0.2.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8a2a3481df87195a5d7bfd4b078e5d7d0c8ca41e76d6b7af4ab6970861d599c"
-=======
 version = "0.2.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "44a74f73851ae32fc6fcc0a056f9312b70ae0bc8fbe35780e5bed4f0dd3e811c"
->>>>>>> 1ad5445 (Prepare zcash_voting 5.5.2-rc.1 for wallet 0.2.0-rc.4 and Common 7.0.1-rc.1 (#441))
 dependencies = [
  "blake2b_simd",
  "ff",
@@ -3949,15 +3931,9 @@ dependencies = [
 
 [[package]]
 name = "zakura-pczt"
-<<<<<<< HEAD
-version = "0.2.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4c76573a692dd10cc4c7ee25c0df3717dc7adef8c6df7d6780adbbada8bbe51"
-=======
 version = "0.2.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "71b10889d6dad63396daed470c2ea338a94a66274a73ea429820b2c182825ca1"
->>>>>>> 1ad5445 (Prepare zcash_voting 5.5.2-rc.1 for wallet 0.2.0-rc.4 and Common 7.0.1-rc.1 (#441))
 dependencies = [
  "blake2b_simd",
  "ff",
@@ -3981,15 +3957,9 @@ dependencies = [
 
 [[package]]
 name = "zakura-pir-protocol"
-<<<<<<< HEAD
-version = "0.2.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "548cfd0828941dc22e54e2183789c9d5556f6dcbc21df427d9416afd4ae94bce"
-=======
 version = "0.2.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b34a513b611be2f8b437fb6ea90c2612799ae4bd4912d6a593299438e8cf2ca"
->>>>>>> 1ad5445 (Prepare zcash_voting 5.5.2-rc.1 for wallet 0.2.0-rc.4 and Common 7.0.1-rc.1 (#441))
 dependencies = [
  "base64",
  "hex",
@@ -4003,15 +3973,9 @@ dependencies = [
 
 [[package]]
 name = "zakura-pq-keys"
-<<<<<<< HEAD
-version = "0.2.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73b4bc1f3daf16fdebcb563282fb431c87541111ad3371976561b752949073ec"
-=======
 version = "0.2.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "652da13f61f7b65afe128d86a59772e2c15511473e49bd151fd1a035f9b945cf"
->>>>>>> 1ad5445 (Prepare zcash_voting 5.5.2-rc.1 for wallet 0.2.0-rc.4 and Common 7.0.1-rc.1 (#441))
 dependencies = [
  "secrecy",
  "zakura-protocol",
@@ -4234,15 +4198,9 @@ dependencies = [
 
 [[package]]
 name = "zakura-wallet-lib"
-<<<<<<< HEAD
-version = "0.2.0-rc.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46818a66e2986f33ecf4b457855e67002d50f757037d8d7851c3fddce3e7868e"
-=======
 version = "0.2.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb7c40fd464b55ce5ea7cf18f9fbf0e5bed48ec6e457f93e866497a9cf6ba8d2"
->>>>>>> 1ad5445 (Prepare zcash_voting 5.5.2-rc.1 for wallet 0.2.0-rc.4 and Common 7.0.1-rc.1 (#441))
 dependencies = [
  "orchard",
  "pczt",
@@ -4605,11 +4563,7 @@ dependencies = [
 
 [[package]]
 name = "zcash_voting"
-<<<<<<< HEAD
-version = "5.5.0"
-=======
 version = "5.5.2-rc.1"
->>>>>>> 1ad5445 (Prepare zcash_voting 5.5.2-rc.1 for wallet 0.2.0-rc.4 and Common 7.0.1-rc.1 (#441))
 dependencies = [
  "anyhow",
  "base64",
