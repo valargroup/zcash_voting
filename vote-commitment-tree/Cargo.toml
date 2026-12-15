@@ -14,7 +14,7 @@ zakura = ["imt-tree/zakura", "voting-crypto-deps/vct", "voting-circuits/default"
 lrz = ["imt-tree/upstream", "voting-crypto-deps/lrz-vct", "voting-circuits/lrz"]
 
 [dependencies]
-imt-tree = { git = "https://github.com/valargroup/vote-nullifier-pir.git", rev = "03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25", version = "=0.9.1-rc.1", default-features = false }
+imt-tree = { version = "=0.9.1-rc.1", default-features = false }
 voting-crypto-deps = { workspace = true }
 incrementalmerkletree = "0.8.1"
 shardtree = "0.7"

@@ -1443,7 +1443,8 @@ dependencies = [
 [[package]]
 name = "imt-tree"
 version = "0.9.1-rc.1"
-source = "git+https://github.com/valargroup/vote-nullifier-pir.git?rev=03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25#03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ce94ee9cfcb88289faf931b1576827b079b675cd273bad2bc029e154f2fa7ce"
 dependencies = [
  "anyhow",
  "hex",
@@ -1910,7 +1911,8 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 [[package]]
 name = "pir-client"
 version = "0.11.1-rc.1"
-source = "git+https://github.com/valargroup/vote-nullifier-pir.git?rev=03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25#03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17aced63aaa299f308ce07edc7b311871586756d8acf360559ee866a99faceb4"
 dependencies = [
  "anyhow",
  "futures",
@@ -1927,7 +1929,8 @@ dependencies = [
 [[package]]
 name = "pir-types"
 version = "0.10.1-rc.1"
-source = "git+https://github.com/valargroup/vote-nullifier-pir.git?rev=03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25#03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c12e03e123215eb8d3c82d458eaccac9051899d4f7c50719057c54148363321e"
 dependencies = [
  "anyhow",
  "imt-tree",
@@ -3313,7 +3316,8 @@ dependencies = [
 [[package]]
 name = "voting-circuits"
 version = "0.16.1-rc.1"
-source = "git+https://github.com/valargroup/voting-circuits.git?rev=0a7e567e4f5fed307a9a65b2572115a08a93277e#0a7e567e4f5fed307a9a65b2572115a08a93277e"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "365763dc94312f5a71bed34f3a105b0ca4d294673fef9700aee075823abdbe79"
 dependencies = [
  "blake2b_simd",
  "itertools",
@@ -3324,7 +3328,8 @@ dependencies = [
 [[package]]
 name = "voting-crypto-deps"
 version = "0.6.1-rc.1"
-source = "git+https://github.com/valargroup/voting-circuits.git?rev=0a7e567e4f5fed307a9a65b2572115a08a93277e#0a7e567e4f5fed307a9a65b2572115a08a93277e"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ff118409ddb5fe45c738203981e9692d9406a249c3e39f6642c88529433b0b2"
 dependencies = [
  "halo2_gadgets",
  "halo2_poseidon",

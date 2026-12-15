@@ -51,8 +51,8 @@ prost = "0.14"
 sha2 = "0.10"
 ed25519-dalek = "2"
 
-pir-client = { git = "https://github.com/valargroup/vote-nullifier-pir.git", rev = "03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25", version = "=0.11.1-rc.1", default-features = false }
-pir-types = { git = "https://github.com/valargroup/vote-nullifier-pir.git", rev = "03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25", version = "=0.10.1-rc.1", default-features = false }
+pir-client = { version = "=0.11.1-rc.1", default-features = false }
+pir-types = { version = "=0.10.1-rc.1", default-features = false }
 # Select the shared-Spiral release accepted by pir-client's broader range.
 valar-ypir = { version = "=0.2.1", default-features = false }
 
