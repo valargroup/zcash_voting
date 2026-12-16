@@ -6,6 +6,14 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v5.5.2-rc.2 (2026-12-16)
+
+### Changed
+
+- Use Common 7.0.1-rc.3 and wallet 0.2.0-rc.7 with the matching voting circuits
+  and PIR libraries. Update `vote-commitment-tree` to 0.10.1-rc.2 and
+  `vote-commitment-tree-client` to 0.12.1-rc.2. Voting formats are unchanged.
+
 ## v5.5.2-rc.1 (2026-12-15)
 
 ### Changed
