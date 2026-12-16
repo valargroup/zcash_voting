@@ -43,3 +43,12 @@ split-debuginfo = "unpacked"
 
 [profile.dev.package."*"]
 debug = false
+
+# Temporary: drop this and regenerate Cargo.lock once the voting-circuits and
+# vote-nullifier-pir release candidates are published.
+[patch.crates-io]
+voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits.git", rev = "beec93d8fe24601cf8a3badeb422859a45e43336" }
+voting-circuits = { git = "https://github.com/valargroup/voting-circuits.git", rev = "beec93d8fe24601cf8a3badeb422859a45e43336" }
+imt-tree = { git = "https://github.com/valargroup/vote-nullifier-pir.git", rev = "1d86b6a19af70465c979b29dee2b79ac90d89184" }
+pir-types = { git = "https://github.com/valargroup/vote-nullifier-pir.git", rev = "1d86b6a19af70465c979b29dee2b79ac90d89184" }
+pir-client = { git = "https://github.com/valargroup/vote-nullifier-pir.git", rev = "1d86b6a19af70465c979b29dee2b79ac90d89184" }
