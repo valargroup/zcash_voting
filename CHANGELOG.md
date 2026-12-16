@@ -6,6 +6,14 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v5.5.2-rc.3 (2026-12-16)
+
+### Changed
+
+- Align the default backend with wallet libraries 0.2.0-rc.8 so applications
+  can share one PCZT version with offline signers. The voting formats, database
+  schema, circuits and commitment tree are unchanged.
+
 ## v5.5.2-rc.2 (2026-12-16)
 
 ### Changed
