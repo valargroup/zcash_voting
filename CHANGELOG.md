@@ -6,6 +6,24 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v5.5.2-rc.1 (2026-12-15)
+
+### Changed
+
+- Align the default backend with Common 7.0.1-rc.1 and wallet 0.2.0-rc.4.
+  Update `vote-commitment-tree` to 0.10.1-rc.1 and its client to 0.12.1-rc.1
+  together. Both share the new voting circuit and private retrieval dependencies.
+  The voting database schema and wire formats are unchanged. The wallet
+  database adds coinbase status for compact PQ transparent transactions.
+
+## v5.5.1
+
+### Changed
+
+- Pin the default backend to wallet 0.2.0-rc.3 so clients can report settled
+  PQ transparent balances without requesting a second key from the signer.
+  This update adds no database migration relative to 5.5.0.
+
 ## v5.5.0
 
 The default backend moves to Common 7 and wallet 0.2.0-rc.2. Upgrade
