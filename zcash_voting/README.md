@@ -404,15 +404,15 @@ two complete backend modes: `zakura` and `lrz`. Unlike its former generic
 capability selectors, those features never weak-reference both optional
 backend families. External-consumer regression tests verify that selecting
 `zcash_voting/lrz` puts no Zakura forks in Cargo lockfiles or resolved
-metadata. The selected wallet facade release is `zakura-wallet-lib 0.2.0-rc.8`.
+metadata. The selected wallet facade release is `zakura-wallet-lib 0.2.0-rc.10`.
 
 `Cargo.toml` is the source of truth for version and feature requirements, and
 `Cargo.lock` records the exact package sources and versions used by this branch.
 This release requires Rust 1.97 or newer.
 
-The default backend uses Zakura Common 7.0.1-rc.3, `voting-circuits 0.16.1-rc.2`,
-`voting-crypto-deps 0.6.1-rc.2`, `vote-commitment-tree 0.10.1-rc.2`, and
-`vote-commitment-tree-client 0.12.1-rc.2`. The alternate backend selects upstream
+The default backend uses Zakura Common 7.0.1-rc.3, `voting-circuits 0.16.1-rc.3`,
+`voting-crypto-deps 0.6.1-rc.3`, `vote-commitment-tree 0.10.1-rc.3`, and
+`vote-commitment-tree-client 0.12.1-rc.3`. The alternate backend selects upstream
 `orchard 0.16` and the stable upstream wallet releases through the same facade.
 See [Migrating from 5.4 to 5.5](../docs/migrating-to-5.5.md) for the current
 dependency matrices and wallet database guidance, and the

@@ -6,6 +6,14 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v5.5.2-rc.4 (2026-12-18)
+
+### Changed
+
+- Use wallet and SQLite 0.2.0-rc.10 with client backend 0.2.0-rc.9 and PCZT
+  0.2.0-rc.8. Update the voting circuits, PIR and commitment tree dependencies
+  to their matching rc.3 releases. Voting formats and the database schema are unchanged.
+
 ## v5.5.2-rc.3 (2026-12-16)
 
 ### Changed
