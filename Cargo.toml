@@ -17,8 +17,8 @@ default-members = [
 resolver = "2"
 
 [workspace.dependencies]
-voting-circuits = { version = "=0.16.1-rc.2", default-features = false }
-voting-crypto-deps = { version = "=0.6.1-rc.2", default-features = false }
+voting-circuits = { version = "=0.16.1-rc.3", default-features = false }
+voting-crypto-deps = { version = "=0.6.1-rc.3", default-features = false }
 # Zakura publishes protocol as `zakura-protocol` with lib name `zcash_protocol`.
 # Packages select one of these through the `zakura` / `lrz` features.
 zcash_protocol = { version = "=7.0.1-rc.3", package = "zakura-protocol", default-features = false }
