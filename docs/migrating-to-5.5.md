@@ -2,9 +2,14 @@
 
 ## Before opening a wallet
 
-Version 5.5.2-rc.4 uses `zakura-wallet-lib` 0.2.0-rc.10. Upgrading from
-5.5.2-rc.3 requires only the dependency updates below. Upgrading from 5.4
-adds coinbase status to the wallet database for compact PQ transparent transactions.
+Version 5.5.2-rc.5 uses `zakura-wallet-lib` 0.2.0-rc.12. When upgrading
+from 5.5.2-rc.4, update the wallet facade, backend and SQLite together.
+SQLite adds a table for temporary change reservations and preserves existing
+address exposure records. The voting database and voting formats are unchanged
+from 5.5.2-rc.4.
+
+Upgrading from 5.4 also adds coinbase status to the wallet database for
+compact PQ transparent transactions.
 Back up the wallet before upgrading. Once the new SQLite library initializes
 the wallet, older builds cannot open it. Test upgrades on a copy if you need
 to keep using a 5.4 build.
@@ -26,9 +31,9 @@ Update direct dependencies together. Common 5.4 and Common 7 expose
 different Rust types, so an application sharing keys, notes or protocol
 types with the default backend needs to use the same family.
 
-| Crate | 5.5.1 | 5.5.2-rc.4 |
+| Crate | 5.5.1 | 5.5.2-rc.5 |
 | --- | --- | --- |
-| zcash_voting | 5.5.1 | 5.5.2-rc.4 |
+| zcash_voting | 5.5.1 | 5.5.2-rc.5 |
 | vote-commitment-tree | 0.10.0 | 0.10.1-rc.3 |
 | vote-commitment-tree-client | 0.12.0 | 0.12.1-rc.3 |
 | voting-crypto-deps | 0.6.0 | 0.6.1-rc.3 |
@@ -37,8 +42,8 @@ types with the default backend needs to use the same family.
 | pir-types | 0.10.0 | 0.10.1-rc.3 |
 | pir-client | 0.11.0 | 0.11.1-rc.3 |
 | Zakura Common crates | 7.0.0 | 7.0.1-rc.3 |
-| Zakura wallet and SQLite | 0.2.0-rc.3 | 0.2.0-rc.10 |
-| Zakura client backend | 0.2.0-rc.3 | 0.2.0-rc.9 |
+| Zakura wallet and SQLite | 0.2.0-rc.3 | 0.2.0-rc.12 |
+| Zakura client backend | 0.2.0-rc.3 | 0.2.0-rc.12 |
 | Zakura PCZT | 0.2.0-rc.3 | 0.2.0-rc.8 |
 
 The upstream LRZ backend keeps its existing type family. Select one backend
