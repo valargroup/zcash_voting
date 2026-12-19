@@ -6,6 +6,15 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v5.5.2-rc.5 (2026-12-19)
+
+### Changed
+
+- Use the wallet facade, client backend and SQLite 0.2.0-rc.12 together.
+  Wallets can now use temporary change reservations and the updated confirmation
+  rules for shielding PQ transparent funds. The wallet database adds a table
+  for change reservations. Voting formats and the voting database are unchanged.
+
 ## v5.5.2-rc.4 (2026-12-18)
 
 ### Changed
