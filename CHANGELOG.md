@@ -6,6 +6,14 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v5.5.2-rc.6 (2026-12-21)
+
+### Changed
+
+- Use the wallet facade, client backend and SQLite 0.2.0-rc.13 together.
+  Applications that match exhaustively on `NoteSelection` must handle
+  `ProactiveConsolidation`. Voting formats and database schemas are unchanged.
+
 ## v5.5.2-rc.5 (2026-12-19)
 
 ### Changed
