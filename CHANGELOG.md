@@ -6,6 +6,15 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v5.5.2-rc.7 (2026-12-22)
+
+### Changed
+
+- Use the wallet facade, client backend and SQLite 0.2.0-rc.14 together with
+  PCZT 0.2.0-rc.9. Wallets can opt in to spending a public transparent coin only
+  once it's been seen unspent through the latest block. Voting formats and
+  database schemas are unchanged.
+
 ## v5.5.2-rc.6 (2026-12-21)
 
 ### Changed
