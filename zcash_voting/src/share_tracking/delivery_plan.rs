@@ -26,13 +26,14 @@ const PLAN_FORMAT_VERSION: u32 = 1;
 mod submission_snapshot;
 pub(crate) use submission_snapshot::{load_delivery_plans, DeliveryPlanRequest};
 
-/// Persist every plan before dispatch. The write transaction pins the ballot
-/// and vote generations. Plans and the immediate designation can still change
-/// as we visit each proposal, so those checks stay inside the loop.
+/// All plans in the bundle commit together. No other writer can change the
+/// ballot, commitments or designation between reading them and the final
+/// cross-proposal audit. Any failure rolls back the entire transaction.
 pub(crate) fn prepare_delivery_plans(
     db: &VotingDb,
     requests: &[DeliveryPlanRequest<'_>],
     params: ShareDeliveryPlanningParams<'_>,
+    observations: &crate::ObservationScope,
 ) -> Result<Vec<ShareDeliveryPlan>, VotingError> {
     let Some(first) = requests.first() else {
         return Err(VotingError::InvalidInput {
@@ -47,19 +48,59 @@ pub(crate) fn prepare_delivery_plans(
         });
     }
     let wallet_id = db.wallet_id();
-    db.write_transaction("prepare helper-share plans", |tx| {
-        let decisions = durable_decisions(tx, first.round_id, &wallet_id)?;
-        requests
-            .iter()
-            .map(|request| prepare_proposal_plan(tx, &wallet_id, &decisions, request, &params))
-            .collect()
-    })
+    observations.bind_round_id(first.round_id);
+    let bundle = observations
+        .for_bundle(first.bundle_index)
+        .stage("vote::prepare_bundle_delivery");
+    let observations = bundle.scope();
+    let plans = db.write_transaction("prepare helper-share plans", |tx| {
+        observations.measure("vote::prepare_plans_locked", || {
+            let round_id = first.round_id;
+            let decisions = durable_decisions(tx, round_id, &wallet_id)?;
+            let key = bundle_immediate_share(
+                tx,
+                round_id,
+                &wallet_id,
+                &decisions,
+                params.proposal_ids,
+                requests,
+            )?;
+            let mut plans = Vec::with_capacity(requests.len());
+            for request in requests {
+                let proposal = observations.attributed(crate::ObservationAttribution {
+                    proposal_id: Some(request.proposal_id),
+                    ..Default::default()
+                });
+                plans.push(proposal.measure("vote.prepare_share_delivery", || {
+                    prepare_proposal_plan(tx, &wallet_id, key, request, &params)
+                })?);
+            }
+            // Existing rows are immutable. Each new row has been read back and
+            // checked individually. Audit the union once, before committing.
+            observations.measure("vote::audit_immediate_plans", || {
+                validate_round_immediate_plans(tx, round_id, &wallet_id, key)
+            })?;
+            Ok(plans)
+        })
+    });
+    bundle.finish(
+        if plans.is_ok() {
+            crate::ObservationOutcome::Succeeded
+        } else {
+            crate::ObservationOutcome::Failed
+        },
+        plans
+            .as_ref()
+            .err()
+            .map(crate::observability::voting_error_kind),
+    );
+    plans
 }
 
 fn prepare_proposal_plan(
     tx: &Connection,
     wallet_id: &str,
-    decisions: &BTreeMap<u32, Decision>,
+    immediate_key: Option<ImmediateShareKey>,
     request: &DeliveryPlanRequest<'_>,
     params: &ShareDeliveryPlanningParams<'_>,
 ) -> Result<ShareDeliveryPlan, VotingError> {
@@ -98,17 +139,8 @@ fn prepare_proposal_plan(
         });
     }
 
-    let (immediate_key, immediate_position) = derive_immediate_share(
-        tx,
-        round_id,
-        wallet_id,
-        bundle_index,
-        proposal_id,
-        decisions,
-        params.proposal_ids,
-        payloads,
-    )?;
-    validate_round_immediate_plans(tx, round_id, wallet_id, immediate_key)?;
+    let immediate_position =
+        immediate_position_for_commitment(immediate_key, bundle_index, proposal_id, payloads)?;
 
     if let Some(existing) = load_plan_with_conn(
         tx,
@@ -218,21 +250,19 @@ fn prepare_proposal_plan(
     })?;
     validate_share_delivery_plan(&persisted, payloads.len())?;
     validate_immediate_plan(&persisted, immediate_position)?;
-    validate_round_immediate_plans(tx, round_id, wallet_id, immediate_key)?;
     Ok(persisted)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn derive_immediate_share(
+/// Resolve one stable designation from the authenticated roster. Only the
+/// bundle containing its owner may persist a new designation.
+fn bundle_immediate_share(
     conn: &Connection,
     round_id: &str,
     wallet_id: &str,
-    bundle_index: u32,
-    proposal_id: u32,
     intents: &BTreeMap<u32, Decision>,
     proposal_ids: &[u32],
-    payloads: &[SharePayload],
-) -> Result<(Option<ImmediateShareKey>, Option<u32>), VotingError> {
+    requests: &[DeliveryPlanRequest<'_>],
+) -> Result<Option<ImmediateShareKey>, VotingError> {
     if proposal_ids.is_empty() {
         return Err(VotingError::InvalidInput {
             message: "helper-share planning requires the round's complete proposal roster"
@@ -266,40 +296,34 @@ fn derive_immediate_share(
                 .to_string(),
         });
     }
-    if !matches!(intents.get(&proposal_id), Some(Decision::Choice(_))) {
-        return Err(VotingError::InvalidInput {
-            message: format!(
-                "committed proposal {proposal_id} is not a chosen member of the round roster"
-            ),
-        });
-    }
-
-    // The round-immediate designation is durable once made: it is read from
-    // its own row and never re-derived while that row exists, so a designated
-    // proposal that later leaves the roster keeps it and no plan names a
-    // second one. Derivation from the complete ballot only seeds it, the
-    // first time the designated vote's own plan is prepared, in this
-    // transaction.
-    let existing = super::immediate_designation::round_immediate_share(conn, round_id, wallet_id)?;
-    let immediate_key = match existing {
-        Some(key) => Some(key),
-        None => {
-            immediate_key_for_choices(conn, round_id, wallet_id, &classification.choice_proposals)?
-        }
-    };
-    if existing.is_none() {
-        if let Some(key) = immediate_key {
-            if key.bundle_index == bundle_index && key.proposal_id == proposal_id {
-                super::immediate_designation::designate_round_immediate_share(
-                    conn, round_id, wallet_id, key,
-                )?;
-            }
+    for request in requests {
+        let proposal_id = request.proposal_id;
+        if !matches!(intents.get(&proposal_id), Some(Decision::Choice(_))) {
+            return Err(VotingError::InvalidInput {
+                message: format!(
+                    "committed proposal {proposal_id} is not a chosen member of the round roster"
+                ),
+            });
         }
     }
-    let immediate_position =
-        immediate_position_for_commitment(immediate_key, bundle_index, proposal_id, payloads)?;
 
-    Ok((immediate_key, immediate_position))
+    // An existing designation survives later changes to the roster.
+    if let Some(key) = super::round_immediate_share(conn, round_id, wallet_id)? {
+        return Ok(Some(key));
+    }
+    let expected =
+        immediate_key_for_choices(conn, round_id, wallet_id, &classification.choice_proposals)?;
+    if let Some(key) = expected {
+        if requests.iter().any(|request| {
+            request.bundle_index == key.bundle_index && request.proposal_id == key.proposal_id
+        }) {
+            return super::immediate_designation::designate_round_immediate_share(
+                conn, round_id, wallet_id, key,
+            )
+            .map(Some);
+        }
+    }
+    Ok(expected)
 }
 
 /// The round's decisions as helper planning sees them: the recorded ballot

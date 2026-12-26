@@ -133,6 +133,12 @@ covering every proposal in it; proving and share delivery are per proposal. A
 wide ballot pays the first three times and the second a hundred times, and one
 table would make the cheaper axis look like the expensive one.
 
+The bundle table reports helper plan preparation from start through commit
+in `plans(s)`. Its `locked(s)` column measures only the work inside the write
+transaction, excluding lock acquisition and commit. These intervals overlap.
+Each proposal timer measures its own plan work. The bundle outcome tells you
+whether the transaction committed or rolled back.
+
 **An incomplete capture says so, loudly.** If any snapshot dropped records,
 summary updates, or stage starts, every concurrency and percentile below it is a
 floor rather than a measurement, and the table refuses to imply otherwise.

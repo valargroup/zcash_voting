@@ -506,46 +506,16 @@ impl CommittedVote {
             })
     }
 
-    /// Prepare all proposals in a single transaction. Each observation reports
-    /// the outcome of the commit, including rollback on a later stale vote.
+    /// Prepare all proposals in one transaction. Only the bundle stage reports
+    /// the commit outcome. Proposal stages measure the individual plan work.
     pub(crate) fn prepare_bundle_delivery(
         votes: &[Self],
         db: &VotingDb,
         params: crate::share_tracking::ShareDeliveryPlanningParams<'_>,
         observations: &crate::ObservationScope,
     ) -> Result<Vec<crate::share_tracking::ShareDeliveryPlan>, VotingError> {
-        if let Some(first) = votes.first() {
-            observations.bind_round_id(&first.round_id);
-        }
-        let stages: Vec<_> = votes
-            .iter()
-            .map(|vote| {
-                observations
-                    .attributed(crate::ObservationAttribution {
-                        bundle_index: Some(vote.bundle_index),
-                        proposal_id: Some(vote.commit.proposal_id),
-                        ..Default::default()
-                    })
-                    .stage("vote.prepare_share_delivery")
-            })
-            .collect();
         let requests: Vec<_> = votes.iter().map(Self::delivery_plan_request).collect();
-        let plans = crate::share_tracking::prepare_delivery_plans(db, &requests, params);
-        let outcome = if plans.is_ok() {
-            crate::ObservationOutcome::Succeeded
-        } else {
-            crate::ObservationOutcome::Failed
-        };
-        for stage in stages {
-            stage.finish(
-                outcome,
-                plans
-                    .as_ref()
-                    .err()
-                    .map(crate::observability::voting_error_kind),
-            );
-        }
-        plans
+        crate::share_tracking::prepare_delivery_plans(db, &requests, params, observations)
     }
 
     fn delivery_plan_request(&self) -> crate::share_tracking::DeliveryPlanRequest<'_> {

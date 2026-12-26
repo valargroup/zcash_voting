@@ -442,14 +442,33 @@ fn bundle_work_and_proposal_work_are_reported_separately() {
     delegation["attribution"] =
         serde_json::json!({ "bundle_index": 0, "proposal_id": null, "share_index": null });
 
-    let metrics = Metrics::derive(
-        &[snapshot("round", 0, vec![batch, delegation, share], 0)],
-        &[],
-    );
+    let mut records = vec![batch, delegation, share];
+    for (id, stage, duration) in [
+        (4, "vote::prepare_bundle_delivery", 200),
+        (5, "vote::prepare_plans_locked", 120),
+        (6, "vote::audit_immediate_plans", 30),
+    ] {
+        let mut timing = record(id, None, stage, 0, duration, "succeeded");
+        timing["attribution"] = records[0]["attribution"].clone();
+        records.push(timing);
+    }
+    let metrics = Metrics::derive(&[snapshot("round", 0, records, 0)], &[]);
 
     assert_eq!(metrics.bundles.len(), 1);
     let bundle = &metrics.bundles[0];
     assert_eq!(bundle.bundle_index, 0);
+    assert_eq!(
+        bundle.stages["vote::prepare_bundle_delivery"].cumulative_us,
+        200
+    );
+    assert_eq!(
+        bundle.stages["vote::prepare_plans_locked"].cumulative_us,
+        120
+    );
+    assert_eq!(
+        bundle.stages["vote::audit_immediate_plans"].cumulative_us,
+        30
+    );
     assert_eq!(
         bundle.stages["vote::prepare_atomic_vote_batch"].cumulative_us,
         700
