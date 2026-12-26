@@ -164,6 +164,8 @@ impl SnapshotBuilder {
             (bundle_index, proposal_id, share_index),
             crate::round_planning::snapshot::ShareFacts {
                 accepted,
+                accepted_count: usize::from(accepted),
+                target_count: 1,
                 outcome_unknown: false,
                 confirmed: phase == SharePhase::Confirmed,
                 created_at: 100,

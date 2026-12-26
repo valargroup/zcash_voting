@@ -53,6 +53,8 @@ pub(crate) struct VoteSnapshot {
 #[derive(Clone, Debug)]
 pub(crate) struct ShareFacts {
     pub(crate) accepted: bool,
+    pub(crate) accepted_count: usize,
+    pub(crate) target_count: u32,
     pub(crate) outcome_unknown: bool,
     pub(crate) confirmed: bool,
     pub(crate) created_at: u64,
@@ -167,6 +169,8 @@ pub(crate) fn load_snapshot(
             .map(|share| {
                 let key = (share.bundle_index, share.proposal_id, share.share_index);
                 let facts = ShareFacts {
+                    accepted_count: share.sent_to_urls.len(),
+                    target_count: share.target_count,
                     accepted: share.confirmed || !share.sent_to_urls.is_empty(),
                     outcome_unknown: !share.ambiguous_urls.is_empty()
                         || !share.attempting_urls.is_empty(),

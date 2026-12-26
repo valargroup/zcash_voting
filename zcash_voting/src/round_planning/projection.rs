@@ -300,12 +300,6 @@ fn share_delivery(
         fully_replicated_shares: 0,
         confirmed_shares: 0,
     };
-    let receipts: BTreeMap<_, _> = snapshot
-        .shares
-        .iter()
-        .map(|row| ((row.bundle_index, row.proposal_id, row.share_index), row))
-        .collect();
-
     // Each current choice needs a vote on every bundle. Already dispatched
     // votes survive a missing intent or roster change on their own bundle only.
     let mut required_votes = BTreeSet::new();
@@ -328,33 +322,45 @@ fn share_delivery(
         if vote.is_some() {
             summary.status = ShareDeliveryStatus::Delivering;
         }
-        let Some(recovery) = vote.and_then(|v| v.recovery.as_ref()) else {
-            summary.total_shares += VOTE_COMMITMENT_SHARE_COUNT as u64;
-            continue;
-        };
-        let expected = if recovery.single_share {
-            &recovery.encrypted_shares[..1.min(recovery.encrypted_shares.len())]
-        } else {
-            &recovery.encrypted_shares
-        };
+        let expected: std::borrow::Cow<'_, [u32]> =
+            if let Some(facts) = vote.and_then(|v| v.confirmed.as_ref()) {
+                std::borrow::Cow::Borrowed(&facts.share_indexes)
+            } else if let Some(recovery) = vote.and_then(|v| v.recovery.as_ref()) {
+                let count = if recovery.single_share {
+                    1
+                } else {
+                    recovery.encrypted_shares.len()
+                };
+                std::borrow::Cow::Owned(
+                    recovery
+                        .encrypted_shares
+                        .iter()
+                        .take(count)
+                        .map(|s| s.share_index)
+                        .collect(),
+                )
+            } else {
+                summary.total_shares += VOTE_COMMITMENT_SHARE_COUNT as u64;
+                continue;
+            };
         summary.total_shares += expected.len() as u64;
         if !vote.is_some_and(|v| v.phase == VotePhase::Confirmed) {
             continue;
         }
-        for share in expected {
-            let Some(row) = receipts.get(&(bundle, proposal, share.share_index)) else {
+        for &index in expected.iter() {
+            let Some(row) = snapshot.share_facts.get(&(bundle, proposal, index)) else {
                 continue;
             };
             if row.confirmed {
                 summary.confirmed_shares += 1;
             }
-            if row.confirmed || !row.sent_to_urls.is_empty() {
+            if row.accepted {
                 summary.accepted_shares += 1;
             }
             // A legacy zero target needs a live fleet to resolve. Only
             // confirmation proves completion for such a row here.
             let target = (row.target_count as usize).min(SHARE_HELPER_TARGET_COUNT_CAP);
-            if row.confirmed || (target > 0 && row.sent_to_urls.len() >= target) {
+            if row.confirmed || (target > 0 && row.accepted_count >= target) {
                 summary.fully_replicated_shares += 1;
             }
         }
