@@ -499,38 +499,33 @@ impl CommittedVote {
         params: crate::share_tracking::ShareDeliveryPlanningParams<'_>,
         observations: &crate::ObservationScope,
     ) -> Result<crate::share_tracking::ShareDeliveryPlan, VotingError> {
-        observations.bind_round_id(&self.round_id);
-        let attributed = observations.attributed(crate::ObservationAttribution {
-            bundle_index: Some(self.bundle_index),
-            proposal_id: Some(self.commit.proposal_id),
-            ..Default::default()
-        });
-        let stage = attributed.stage("vote.prepare_share_delivery");
-        let operation_result: Result<crate::share_tracking::ShareDeliveryPlan, VotingError> =
-            (|| {
-                crate::share_tracking::prepare_share_delivery_plan(
-                    db,
-                    &self.round_id,
-                    self.bundle_index,
-                    self.commit.proposal_id,
-                    &self.commitment_bundle_json,
-                    &self.commit.share_payloads,
-                    params,
-                )
-            })();
-        let outcome = if operation_result.is_ok() {
-            crate::ObservationOutcome::Succeeded
-        } else {
-            crate::ObservationOutcome::Failed
-        };
-        stage.finish(
-            outcome,
-            operation_result
-                .as_ref()
-                .err()
-                .map(crate::observability::voting_error_kind),
-        );
-        operation_result
+        Self::prepare_bundle_delivery(std::slice::from_ref(self), db, params, observations)?
+            .pop()
+            .ok_or_else(|| VotingError::Internal {
+                message: "missing delivery plan for committed vote".into(),
+            })
+    }
+
+    /// Prepare all proposals in one transaction. Only the bundle stage reports
+    /// the commit outcome. Proposal stages measure the individual plan work.
+    pub(crate) fn prepare_bundle_delivery(
+        votes: &[Self],
+        db: &VotingDb,
+        params: crate::share_tracking::ShareDeliveryPlanningParams<'_>,
+        observations: &crate::ObservationScope,
+    ) -> Result<Vec<crate::share_tracking::ShareDeliveryPlan>, VotingError> {
+        let requests: Vec<_> = votes.iter().map(Self::delivery_plan_request).collect();
+        crate::share_tracking::prepare_delivery_plans(db, &requests, params, observations)
+    }
+
+    fn delivery_plan_request(&self) -> crate::share_tracking::DeliveryPlanRequest<'_> {
+        crate::share_tracking::DeliveryPlanRequest {
+            round_id: &self.round_id,
+            bundle_index: self.bundle_index,
+            proposal_id: self.commit.proposal_id,
+            generation: &self.commitment_bundle_json,
+            payloads: &self.commit.share_payloads,
+        }
     }
 
     /// Returns the confirmed form of this vote, if its chain confirmation is

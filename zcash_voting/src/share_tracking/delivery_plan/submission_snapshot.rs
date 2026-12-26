@@ -1,6 +1,7 @@
 //! Operation-scoped, consistent reads for a confirmed unit's delivery plans.
 
 use super::*;
+use rusqlite::TransactionBehavior;
 
 /// One handle whose immutable plan must match the durable recovery generation.
 pub(crate) struct DeliveryPlanRequest<'a> {

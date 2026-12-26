@@ -224,17 +224,26 @@ pub fn render(manifest: &Manifest, metrics: &Metrics) -> String {
         let _ = writeln!(out, "\n-- per bundle --");
         let _ = writeln!(
             out,
-            "  {:>8} {:>12} {:>10} {:>10} {:>10} {:>10}",
-            "bundle", "delegate(s)", "zkp1(s)", "batch(s)", "chain(s)", "steps(s)"
+            "  {:>8} {:>12} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10}",
+            "bundle",
+            "delegate(s)",
+            "zkp1(s)",
+            "batch(s)",
+            "plans(s)",
+            "locked(s)",
+            "chain(s)",
+            "steps(s)"
         );
         for bundle in &metrics.bundles {
             let _ = writeln!(
                 out,
-                "  {:>8} {:>12.2} {:>10.2} {:>10.2} {:>10.2} {:>10.2}",
+                "  {:>8} {:>12.2} {:>10.2} {:>10.2} {:>10.2} {:>10.2} {:>10.2} {:>10.2}",
                 bundle.bundle_index,
                 stage_seconds(&bundle.stages, "delegation::setup"),
                 stage_seconds(&bundle.stages, "zkp1::build_and_prove_delegation"),
                 stage_seconds(&bundle.stages, "vote::prepare_atomic_vote_batch"),
+                stage_seconds(&bundle.stages, "vote::prepare_bundle_delivery"),
+                stage_seconds(&bundle.stages, "vote::prepare_plans_locked"),
                 stage_seconds(&bundle.stages, "chain::advance_until_terminal_in_epoch"),
                 stage_seconds(&bundle.stages, "round::advance_step"),
             );
