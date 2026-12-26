@@ -6,6 +6,8 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v5.5.2-rc.9 (2026-12-26)
+
 ### Changed
 
 - Start the bundle that opens share delivery earlier when it would otherwise
