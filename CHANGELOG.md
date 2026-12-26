@@ -6,6 +6,13 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+### Changed
+
+- Start the next bundle while confirmed votes finish delivering shares.
+  Parallel runs can have up to twice the configured bundle limit in flight.
+  The original limit still bounds proving and chain work. Serial runs and
+  helper request limits are unchanged.
+
 ## v5.5.2-rc.10 (2026-12-26)
 
 ### Changed
