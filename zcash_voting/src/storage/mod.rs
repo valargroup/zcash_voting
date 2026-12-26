@@ -102,6 +102,7 @@ pub(crate) struct SidecarConnection {
     /// The open span this connection belongs to; see [`OpenSidecar`].
     epoch: u64,
     conn: Mutex<Connection>,
+    planning: std::sync::OnceLock<Option<Mutex<crate::round_planning::cache::Cache>>>,
     /// Chain-submission coordination for the sidecar's open span, shared by
     /// every connection to the file so in-flight and identity locks hold
     /// across separately opened handles operating on the same durable rows.
@@ -237,6 +238,26 @@ pub struct VotingDb {
 }
 
 impl VotingDb {
+    pub(crate) fn planning_cache(&self) -> Option<&Mutex<crate::round_planning::cache::Cache>> {
+        self.inner
+            .planning
+            .get_or_init(|| {
+                let conn = self.conn();
+                if !conn.is_autocommit() {
+                    return None;
+                }
+                if let Err(error) = crate::round_planning::cache::install(&conn) {
+                    eprintln!(
+                        "Round planning cache disabled for this connection (SQLite code {:?})",
+                        error.sqlite_error_code()
+                    );
+                    return None;
+                }
+                Some(Mutex::default())
+            })
+            .as_ref()
+    }
+
     /// Open (or create) the voting database at the given path.
     /// Runs migrations automatically.
     /// Call `set_wallet_id` before performing any round operations.
@@ -274,6 +295,7 @@ impl VotingDb {
                 id,
                 epoch,
                 conn: Mutex::new(conn),
+                planning: Default::default(),
                 chain_submission_coordination,
             }),
             wallet_id: Mutex::new(String::new()),

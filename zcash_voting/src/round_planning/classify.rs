@@ -458,7 +458,7 @@ pub(crate) fn classify(
     // conflict, and rostered proposals were planned above, so only
     // intent-less and unrostered proposals reach this pass. A confirmed
     // vote's shares are owed to the helpers whatever the roster now says.
-    for (&(bundle_index, proposal_id), vote) in &snapshot.votes {
+    for (&(bundle_index, proposal_id), vote) in snapshot.votes.iter() {
         if intents.contains_key(&proposal_id) && roster.contains(&proposal_id) {
             continue;
         }
@@ -516,11 +516,12 @@ pub(crate) fn classify(
     for (&bundle_index, phase) in &delegation {
         let combined = snapshot.votes.iter().any(|(&(bundle, _), vote)| {
             bundle == bundle_index
-                && vote
-                    .recovery
-                    .as_ref()
-                    .and_then(|recovery| recovery.batch.as_ref())
-                    .is_some_and(|batch| batch.delegation_van.is_some())
+                && (vote.confirmed.as_ref().is_some_and(|facts| facts.combined)
+                    || vote
+                        .recovery
+                        .as_ref()
+                        .and_then(|recovery| recovery.batch.as_ref())
+                        .is_some_and(|batch| batch.delegation_van.is_some()))
         });
         if combined {
             continue;
@@ -556,33 +557,18 @@ pub(crate) fn classify(
     }
 
     // Confirm already-submitted helper shares.
-    for &(bundle_index, proposal_id, share_index, phase) in &snapshot.share_phases {
-        if stale_vote_keys.contains(&(bundle_index, proposal_id)) {
+    for (&(bundle_index, proposal_id, share_index), share) in snapshot.share_facts.iter() {
+        if share.confirmed || stale_vote_keys.contains(&(bundle_index, proposal_id)) {
             continue;
         }
-        match phase {
-            crate::phases::SharePhase::Submitted => {
-                let row = snapshot.shares.iter().find(|share| {
-                    share.bundle_index == bundle_index
-                        && share.proposal_id == proposal_id
-                        && share.share_index == share_index
-                });
-                let accepted =
-                    row.is_none_or(|share| share.confirmed || !share.sent_to_urls.is_empty());
-                let outcome_unknown = row.is_some_and(|share| {
-                    !share.ambiguous_urls.is_empty() || !share.attempting_urls.is_empty()
-                });
-                obligations.push(Obligation::Confirm {
-                    bundle_index,
-                    proposal_id,
-                    share_index,
-                    accepted,
-                    outcome_unknown,
-                    prerequisite: None,
-                });
-            }
-            crate::phases::SharePhase::Confirmed => {}
-        }
+        obligations.push(Obligation::Confirm {
+            bundle_index,
+            proposal_id,
+            share_index,
+            accepted: share.accepted,
+            outcome_unknown: share.outcome_unknown,
+            prerequisite: None,
+        });
     }
 
     /// Whether a fresh cast on `bundle_index` must sign its own delegation.
@@ -642,21 +628,21 @@ fn missing_share_indexes(
     proposal_id: u32,
 ) -> Result<Vec<u32>, VotingError> {
     let round_id = snapshot.round_id.as_str();
-    let Some(recovery) = snapshot
-        .votes
-        .get(&(bundle_index, proposal_id))
-        .and_then(|vote| vote.recovery.as_ref())
-    else {
+    let vote = snapshot.votes.get(&(bundle_index, proposal_id));
+    let expected_share_indexes = if let Some(facts) = vote.and_then(|v| v.confirmed.as_ref()) {
+        facts.share_indexes.iter().copied().collect::<BTreeSet<_>>()
+    } else if let Some(recovery) = vote.and_then(|v| v.recovery.as_ref()) {
+        crate::share::recover_payloads(recovery)?
+            .iter()
+            .map(|payload| payload.enc_share.share_index)
+            .collect()
+    } else {
         return Err(VotingError::InvalidInput {
             message: format!(
                 "confirmed vote for round {round_id} bundle {bundle_index} proposal {proposal_id} is missing recovery material for helper-share submission"
             ),
         });
     };
-    let expected_share_indexes = crate::share::recover_payloads(recovery)?
-        .iter()
-        .map(|payload| payload.enc_share.share_index)
-        .collect::<BTreeSet<_>>();
     if expected_share_indexes.is_empty() {
         return Err(VotingError::InvalidInput {
             message: format!(
@@ -665,10 +651,9 @@ fn missing_share_indexes(
         });
     }
     let recorded_share_indexes = snapshot
-        .share_phases
-        .iter()
-        .filter(|(b, p, _, _)| *b == bundle_index && *p == proposal_id)
-        .map(|(_, _, share_index, _)| *share_index)
+        .share_facts
+        .range((bundle_index, proposal_id, 0)..=(bundle_index, proposal_id, u32::MAX))
+        .map(|(&(_, _, share_index), _)| share_index)
         .collect::<BTreeSet<_>>();
     Ok(expected_share_indexes
         .difference(&recorded_share_indexes)

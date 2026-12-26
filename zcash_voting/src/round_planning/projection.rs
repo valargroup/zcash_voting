@@ -121,7 +121,7 @@ pub(crate) fn project(
         .values()
         .any(|phase| *phase != DelegationPhase::Prepared)
         || !votes.is_empty()
-        || !snapshot.share_phases.is_empty();
+        || !snapshot.share_facts.is_empty();
     let all_decided = proposal_ids.iter().all(|&pid| match intents.get(&pid) {
         Some(Decision::Skipped) => true,
         Some(Decision::Choice(choice)) => {
@@ -145,16 +145,16 @@ pub(crate) fn project(
                     )
             })
             || snapshot
-                .share_phases
-                .iter()
-                .any(|(bundle_index, proposal_id, _, _)| {
+                .share_facts
+                .keys()
+                .any(|(bundle_index, proposal_id, _)| {
                     !stale_vote_keys.contains(&(*bundle_index, *proposal_id))
                         && matches!(intents.get(proposal_id), Some(Decision::Choice(_)))
                 });
     let completed_for_display = completed_vote_artifact && !blocking_recovery;
     let voted_at = snapshot
-        .shares
-        .iter()
+        .share_facts
+        .values()
         .map(|share| share.created_at)
         .filter(|created_at| *created_at > 0)
         .max();
@@ -235,7 +235,7 @@ pub(crate) fn project(
     work_summary.needs_delegation_signing =
         !work_summary.delegation_bundles_needing_signing.is_empty();
 
-    let has_unconfirmed_shares = snapshot.shares.iter().any(|share| !share.confirmed);
+    let has_unconfirmed_shares = snapshot.share_facts.values().any(|share| !share.confirmed);
 
     // Once a persisted plan carries the designation it is what will be
     // executed, whatever the current roster derives; report that marker, and
@@ -244,12 +244,10 @@ pub(crate) fn project(
         round_immediate_share_key(bundles.iter().copied().max(), &obligations.choice_proposals)
     });
     let immediate_share_confirmed = immediate_share_key.as_ref().is_some_and(|key| {
-        snapshot.shares.iter().any(|share| {
-            share.bundle_index == key.bundle_index
-                && share.proposal_id == key.proposal_id
-                && share.share_index == key.share_index
-                && share.confirmed
-        })
+        snapshot
+            .share_facts
+            .get(&(key.bundle_index, key.proposal_id, key.share_index))
+            .is_some_and(|share| share.confirmed)
     });
 
     Ok(RoundPlan {
@@ -302,12 +300,6 @@ fn share_delivery(
         fully_replicated_shares: 0,
         confirmed_shares: 0,
     };
-    let receipts: BTreeMap<_, _> = snapshot
-        .shares
-        .iter()
-        .map(|row| ((row.bundle_index, row.proposal_id, row.share_index), row))
-        .collect();
-
     // Each current choice needs a vote on every bundle. Already dispatched
     // votes survive a missing intent or roster change on their own bundle only.
     let mut required_votes = BTreeSet::new();
@@ -316,7 +308,7 @@ fn share_delivery(
             required_votes.insert((bundle, proposal));
         }
     }
-    for (&key, vote) in &snapshot.votes {
+    for (&key, vote) in snapshot.votes.iter() {
         if super::vote_phase_is_lifecycle_owned(vote.phase) {
             required_votes.insert(key);
         }
@@ -330,33 +322,45 @@ fn share_delivery(
         if vote.is_some() {
             summary.status = ShareDeliveryStatus::Delivering;
         }
-        let Some(recovery) = vote.and_then(|v| v.recovery.as_ref()) else {
-            summary.total_shares += VOTE_COMMITMENT_SHARE_COUNT as u64;
-            continue;
-        };
-        let expected = if recovery.single_share {
-            &recovery.encrypted_shares[..1.min(recovery.encrypted_shares.len())]
-        } else {
-            &recovery.encrypted_shares
-        };
+        let expected: std::borrow::Cow<'_, [u32]> =
+            if let Some(facts) = vote.and_then(|v| v.confirmed.as_ref()) {
+                std::borrow::Cow::Borrowed(&facts.share_indexes)
+            } else if let Some(recovery) = vote.and_then(|v| v.recovery.as_ref()) {
+                let count = if recovery.single_share {
+                    1
+                } else {
+                    recovery.encrypted_shares.len()
+                };
+                std::borrow::Cow::Owned(
+                    recovery
+                        .encrypted_shares
+                        .iter()
+                        .take(count)
+                        .map(|s| s.share_index)
+                        .collect(),
+                )
+            } else {
+                summary.total_shares += VOTE_COMMITMENT_SHARE_COUNT as u64;
+                continue;
+            };
         summary.total_shares += expected.len() as u64;
         if !vote.is_some_and(|v| v.phase == VotePhase::Confirmed) {
             continue;
         }
-        for share in expected {
-            let Some(row) = receipts.get(&(bundle, proposal, share.share_index)) else {
+        for &index in expected.iter() {
+            let Some(row) = snapshot.share_facts.get(&(bundle, proposal, index)) else {
                 continue;
             };
             if row.confirmed {
                 summary.confirmed_shares += 1;
             }
-            if row.confirmed || !row.sent_to_urls.is_empty() {
+            if row.accepted {
                 summary.accepted_shares += 1;
             }
             // A legacy zero target needs a live fleet to resolve. Only
             // confirmation proves completion for such a row here.
             let target = (row.target_count as usize).min(SHARE_HELPER_TARGET_COUNT_CAP);
-            if row.confirmed || (target > 0 && row.sent_to_urls.len() >= target) {
+            if row.confirmed || (target > 0 && row.accepted_count >= target) {
                 summary.fully_replicated_shares += 1;
             }
         }
