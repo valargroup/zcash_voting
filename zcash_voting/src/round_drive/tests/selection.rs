@@ -174,3 +174,97 @@ fn every_bundle_obligation_is_bundle_scoped() {
         assert_eq!(lock_scope(&step), StepLockScope::Bundle);
     }
 }
+
+#[test]
+fn designated_bundle_starts_in_the_first_wave_behind_due_retries() {
+    let mut candidates: Vec<_> = (0..15)
+        .map(|bundle_index| NextStep::CastVote {
+            bundle_index,
+            proposal_id: 1,
+            choice: 0,
+        })
+        .collect();
+    let retry = candidates[3].clone();
+    crate::round_drive::selection::prioritize_immediate_bundle(
+        &mut candidates,
+        14,
+        5,
+        std::slice::from_ref(&retry),
+    );
+    let wave = next_dispatches(&candidates, &[], &[retry], 5, 5, true);
+    assert_eq!(
+        wave.iter().map(bundle_index).collect::<Vec<_>>(),
+        [3, 14, 0, 1, 2]
+    );
+}
+
+#[test]
+fn unavailable_designated_bundle_leaves_other_work_in_order() {
+    let mut candidates = steps();
+    crate::round_drive::selection::prioritize_immediate_bundle(&mut candidates, 14, 5, &[]);
+    assert_eq!(candidates, steps());
+}
+
+#[test]
+fn only_promote_a_cast_that_would_miss_the_next_wave() {
+    use crate::round_drive::selection::prioritize_immediate_bundle;
+    let cast = |bundle_index| NextStep::CastVote {
+        bundle_index,
+        proposal_id: 1,
+        choice: 0,
+    };
+    for count in [2, 5, 6, 15, 60] {
+        let mut candidates: Vec<_> = (0..count).map(cast).collect();
+        prioritize_immediate_bundle(&mut candidates, count - 1, 5, &[]);
+        let wave = next_dispatches(&candidates, &[], &[], 5, 60, true);
+        let expected = if count <= 5 {
+            (0..count).collect()
+        } else {
+            vec![count - 1, 0, 1, 2, 3]
+        };
+        assert_eq!(wave.iter().map(bundle_index).collect::<Vec<_>>(), expected);
+    }
+    // Two active bundles leave three slots. A retry and a continuation
+    // after the designated cast in plan order claim two of them.
+    let mut candidates: Vec<_> = (0..5).map(cast).collect();
+    let preferred = [cast(4), cast(3)];
+    prioritize_immediate_bundle(&mut candidates, 2, 3, &preferred);
+    assert_eq!(
+        next_dispatches(&candidates, &[], &preferred, 3, 10, true),
+        [cast(4), cast(3), cast(2)]
+    );
+}
+
+#[test]
+fn multiple_proposals_and_retries_on_one_bundle_occupy_one_slot() {
+    let mut candidates = vec![
+        NextStep::CastVote {
+            bundle_index: 0,
+            proposal_id: 1,
+            choice: 0,
+        },
+        NextStep::CastVote {
+            bundle_index: 0,
+            proposal_id: 2,
+            choice: 0,
+        },
+        NextStep::CastVote {
+            bundle_index: 1,
+            proposal_id: 1,
+            choice: 0,
+        },
+        NextStep::CastVote {
+            bundle_index: 2,
+            proposal_id: 1,
+            choice: 0,
+        },
+    ];
+    let original = candidates.clone();
+    crate::round_drive::selection::prioritize_immediate_bundle(
+        &mut candidates,
+        2,
+        3,
+        &original[..2],
+    );
+    assert_eq!(candidates, original);
+}

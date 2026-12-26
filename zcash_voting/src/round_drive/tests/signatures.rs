@@ -181,6 +181,48 @@ async fn the_handoff_names_every_unsigned_bundle_not_only_one_wave() {
 }
 
 #[tokio::test]
+async fn promoted_bundle_receives_the_first_signing_context() {
+    // Only the first dispatch signs for itself. All other bundles need stored signatures.
+    let database = database_with_bundles(15);
+    // Preparation stays in plan order. Only fresh casts may move ahead.
+    for bundle in 0..15 {
+        crate::storage::queries::store_proof(
+            &database.conn(),
+            ROUND_ID,
+            WALLET_ID,
+            bundle,
+            &[0x61; 96],
+            None,
+        )
+        .unwrap();
+    }
+    let executor = executor_over(Arc::clone(&database));
+    decide_ballot(&executor);
+    let control = ChainSubmissionControl::new(1);
+    let events = RecordingReporter::default();
+
+    let report = RoundDriver::new(&executor)
+        .with_policy(RoundDrivePolicy {
+            max_bundle_concurrency: std::num::NonZeroUsize::new(5).unwrap(),
+            ..RoundDrivePolicy::default()
+        })
+        .run(
+            &DriftingSigningHost::new(Arc::clone(&database)),
+            &control,
+            &events,
+        )
+        .await;
+
+    let RoundQuiescence::NeedsDelegationSignatures { bundles } = report.quiescence else {
+        panic!(
+            "expected missing stored signatures, got {:?}",
+            report.quiescence
+        );
+    };
+    assert_eq!(bundles, (0..14).collect::<Vec<_>>());
+}
+
+#[tokio::test]
 async fn each_bundle_is_judged_by_its_own_signer_context() {
     // `RoundHostSource` is sampled once per dispatch, and nothing requires two
     // samples to agree. Reading only the first context let a wave whose first

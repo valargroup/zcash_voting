@@ -18,6 +18,38 @@ fn runtime_with(workers: usize, jobs: usize) -> Runtime {
 }
 
 #[test]
+fn each_admitted_job_reports_worker_wait_before_computation() {
+    let runtime = runtime_with(1, 1);
+    let observations = crate::ObservationScope::new(Some(Default::default())).invocation();
+    runtime.execute(&observations, || Ok(())).unwrap();
+    runtime.execute_many(2, 1, &observations, Ok).unwrap();
+
+    let report = observations
+        .finish("prove", None, crate::ObservationOutcome::Succeeded)
+        .unwrap();
+    let stages = report
+        .records
+        .iter()
+        .map(|record| record.stage.as_ref())
+        .filter(|stage| {
+            matches!(
+                *stage,
+                "proving::admission_wait" | "proving::worker_queue_wait" | "proving::heavy_job"
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        stages,
+        [
+            "proving::admission_wait",
+            "proving::worker_queue_wait",
+            "proving::heavy_job"
+        ]
+        .repeat(3)
+    );
+}
+
+#[test]
 fn independent_callers_share_the_heavy_job_limit_and_worker_pool() {
     let runtime = runtime_with(3, 2);
     let active = AtomicUsize::new(0);
