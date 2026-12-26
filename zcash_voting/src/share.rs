@@ -170,6 +170,15 @@ impl ShareDeliveryState {
         Ok(())
     }
 
+    /// Earlier waves stay first. Within this wave keep the original dispatch
+    /// order, including if the process stops before all requests have finished.
+    pub(crate) fn order_acceptances(&mut self, wave: &[String]) {
+        if !wave.is_empty() {
+            self.accepted_urls
+                .sort_by_key(|url| wave.iter().position(|target| target == url));
+        }
+    }
+
     pub(crate) fn mark_outcome_unknown(&mut self, url: &str) -> Result<(), VotingError> {
         let url = crate::helper::url::canonicalize_helper_base_url(url)?;
         self.mark_outcome_unknown_canonical(url);
@@ -650,6 +659,26 @@ pub(crate) fn resolve_delivery_attempt(
     .map(|_| ())
 }
 
+/// Persist one acknowledgement without letting reply timing choose polling order.
+pub(crate) fn accept_initial_delivery(
+    db: &VotingDb,
+    params: &ShareDeliveryAttemptParams<'_>,
+    generation: ShareGeneration<'_>,
+    wave: &[String],
+) -> Result<bool, VotingError> {
+    db.add_sent_servers_for_generation(
+        generation.scope().wallet_id(),
+        params.round_id,
+        params.bundle_index,
+        params.proposal_id,
+        params.share_index,
+        &[params.server_url.to_string()],
+        Some(generation.nullifier()),
+        false,
+        wave,
+    )
+}
+
 pub(crate) fn resolve_delivery_attempt_for_generation(
     db: &VotingDb,
     params: &ShareDeliveryAttemptParams<'_>,
@@ -668,6 +697,7 @@ pub(crate) fn resolve_delivery_attempt_for_generation(
             &url,
             Some(generation.nullifier()),
             reset_submit_at,
+            &[],
         ),
         ShareDeliveryAttemptOutcome::Ambiguous => db.add_ambiguous_servers_for_generation(
             generation.scope().wallet_id(),

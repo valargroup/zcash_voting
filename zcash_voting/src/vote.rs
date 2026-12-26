@@ -623,11 +623,13 @@ impl CommittedVote {
             request,
             &self.commitment_bundle_json,
             &scope,
+            &|| {},
             cancel,
         )
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn submit_share_to_helpers_for_generation(
         &self,
         db: &VotingDb,
@@ -635,6 +637,7 @@ impl CommittedVote {
         request: crate::share_tracking::CommittedShareSubmissionRequest<'_>,
         expected_commitment_bundle_json: &str,
         scope: &crate::share::ShareOperationScope,
+        accepted: &(dyn Fn() + Send + Sync),
         cancel: &(dyn Fn() -> bool + Send + Sync),
     ) -> Result<crate::share_tracking::ShareSubmissionReport, VotingError> {
         crate::share_tracking::submit_committed_share_to_helpers(
@@ -648,6 +651,7 @@ impl CommittedVote {
             request,
             expected_commitment_bundle_json,
             scope,
+            accepted,
             cancel,
         )
         .await

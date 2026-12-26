@@ -415,12 +415,10 @@ Regression coverage:
    because a share accepted while this call waits is being accepted by a sibling
    call in the same process, which is condition 2.
 
-   Within one share's fan-out the boundary is the completion of its wave: the
-   executor resolves a wave's outcomes only after all of its POSTs return,
-   deliberately and serially, so that a stale generation aborts before a later
-   write can mask it. That ordering is not changed here; the difference it costs
-   is at most one wave's slowest reply, is bounded by the wait budget regardless,
-   and is zero for a single-target placement.
+   A newly arriving call can observe the first durable acceptance while other
+   helpers are still responding. A call already waiting for the holder still
+   uses the holder's completion signal or the existing wait budget. Returning
+   delivery capacity does not signal the gate.
 
    It deliberately stops at ordering *inside* one call: holding a call's own
    shares behind its designated one would break the no-proposal-barrier property
@@ -1170,15 +1168,17 @@ continue to own sibling-progress and partial-report behavior.
 Up to 50 share tasks across all wallets and committed votes in the process may
 hold a delivery permit at once. Admission uses one process-wide budget of 6400
 units, charging each share `max(128, 50 * min(planned target_count, C))` units
-atomically. Thus up to 50 shares with targets of two or fewer, 32 shares with
-targets of four, or 25 shares with targets of five can run at once. A legacy plan
-whose stored target is higher than `C` is charged as five, since delivery never
-seeks more than `C` acceptances. Mixed fleets share the same budget. The charge
-uses the validated persisted plan and is retained until outcomes are journaled, including across
-fallback waves. Waiting for this budget occurs before share preparation and the
-fan-out deadline, and cancellation releases the complete charge. This bounds the
-aggregate planned fan-out of admitted queue workflows to 128 without changing
-placement targets. Separately, a process-wide semaphore limits initial POST
+atomically. Before any replies, this admits 50 shares with targets of two
+or fewer, 32 with targets of four, or 25 with targets of five. Legacy plans
+above the cap are charged for five. Mixed fleets share the same budget.
+
+Each newly saved acceptance releases up to 50 units. A live share retains at
+least 128 units and at least 50 per remaining target, including targets needing
+replacement. A refusal, unknown outcome or failed write releases no units early.
+This bounds outstanding initial placements to 128 while allowing a new share
+to start before all siblings of an accepted POST have replied. Admission still
+precedes preparation and the fan-out deadline. Completion or cancellation
+releases the remaining charge. A separate semaphore limits initial POST
 operations to 128, including lower-level delivery calls outside this queue.
 Waiting for a POST permit observes cancellation every 50 milliseconds and stops when one second or less
 remains in the fan-out budget. An unsent reservation is cleared as a
@@ -1649,11 +1649,14 @@ helper can be retried in a later pass. A definite failure of an overdue
 outcome-unknown re-POST leaves that earlier unknown state in place, while a
 failure of an accepted fallback leaves the earlier acceptance intact. Recovery
 persists each outcome transition before contacting another helper. Initial
-delivery reserves every target in a wave durably before dispatch, waits for
-all POST operations in that wave to finish, then persists their outcomes one
-at a time in wave order before reserving or dispatching the next wave. Until
-an outcome is persisted, its helper remains in `attempting_urls`, even if its
-POST has already completed.
+delivery reserves every target in a wave durably before dispatch. Each
+successful POST saves its acceptance against the original generation before
+returning capacity. Previously accepted helpers retain their order. New
+acceptances are stored in dispatch order within the wave, independent of
+response timing. After all POSTs return, the executor records remaining
+outcomes in wave order before reserving any replacements. An unsaved outcome
+leaves its helper in `attempting_urls`. A stale write fails the share and
+cannot update the replacement generation.
 
 A process interruption during an in-flight initial or recovery request leaves
 the helper in `attempting_urls`. On restart, that state is exposed as
@@ -2067,7 +2070,13 @@ is covered by `queued_delivery_rejects_a_deleted_round_before_posting`,
 `queued_delivery_does_not_validate_against_a_different_wallet`.
 `helper_fanout_bounds_admitted_workflows` covers the 50-share/one-target boundary
 across four commitments, plus the 32-share/four-target and 25-share/five-target
-boundaries across two commitments.
+initial boundaries across two commitments.
+`saved_acceptances_admit_another_share_while_siblings_are_pending` checks
+that two durable copies free enough room for the next five-target share.
+`rejected_target_keeps_room_for_a_slow_replacement` covers a rejection
+and replacement that together use 58 seconds of the 60-second budget.
+`interrupted_wave_keeps_saved_copies_and_does_not_replay_siblings` covers
+an interruption after a partial return of capacity.
 `slow_successful_fanout_keeps_queued_shares_outside_the_deadline` delivers all
 320 placements through 25-second successful POSTs without generating ambiguity.
 `mixed_fleet_admission_cancellation_releases_the_full_charge` covers shared
