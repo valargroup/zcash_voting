@@ -878,6 +878,7 @@ impl TryFrom<session::RoundPlan> for RoundPlanView {
     fn try_from(plan: session::RoundPlan) -> Result<Self, Self::Error> {
         Ok(Self {
             round_id: plan.round_id,
+            share_delivery: plan.share_delivery,
             pending_recovery: plan.pending_recovery,
             blocking_recovery: plan.blocking_recovery,
             blocking_share_work: plan.blocking_share_work,
@@ -2807,6 +2808,13 @@ mod tests {
     #[test]
     fn round_plan_view_maps_all_supported_next_steps() {
         let plan = session::RoundPlan {
+            share_delivery: session::ShareDeliverySummary {
+                status: session::ShareDeliveryStatus::PartiallyReplicated,
+                total_shares: 16,
+                accepted_shares: 16,
+                fully_replicated_shares: 12,
+                confirmed_shares: 3,
+            },
             round_id: "round-1".to_string(),
             pending_recovery: true,
             blocking_recovery: true,
@@ -2927,6 +2935,18 @@ mod tests {
         };
 
         let view = RoundPlanView::try_from(plan).unwrap();
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(
+            json["share_delivery"],
+            serde_json::json!({
+                "status": "partially_replicated",
+                "total_shares": 16,
+                "accepted_shares": 16,
+                "fully_replicated_shares": 12,
+                "confirmed_shares": 3,
+            })
+        );
+        assert_eq!(serde_json::from_value::<RoundPlanView>(json).unwrap(), view);
         assert_eq!(view.round_id, "round-1");
         assert!(view.pending_recovery);
         assert!(view.blocking_recovery);

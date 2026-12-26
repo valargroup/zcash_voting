@@ -1331,6 +1331,16 @@ per share suffices for initial-delivery success, independently of redundancy and
 confirmation. Diagnostics never change durable state or the returned domain
 result.
 
+The round plan's `share_delivery` reports durable receipts. Ambiguous and
+interrupted attempts alone never count. Each confirmed share satisfies both
+acceptance and replication. Replication otherwise requires the saved nonzero
+target capped at the protocol maximum. A legacy zero target remains unknown
+until confirmation. This historical summary has no live fleet input. Tracking
+still uses the current configured helpers and effective target after churn.
+Delivery does not guarantee inclusion. Confirmation records the existing
+helper quorum observation. See
+`share_delivery_survives_restart_and_distinguishes_confirmation`.
+
 The common committed-share delivery boundary binds the actual round, bundle,
 proposal, and share identity to its local observation client before fallible
 work. Concurrent shares and atomic-batch members retain their own identities
