@@ -85,7 +85,7 @@ pub(super) fn store_recovery(db: &VotingDb, recovery: &VoteRecoveryBundle, confi
         &db.conn(),
         ROUND_ID,
         &db.wallet_id(),
-        0,
+        recovery.bundle_index,
         recovery.proposal_id,
         2,
         &crate::vote::stored_vote_commitment_bytes(recovery).unwrap(),
@@ -94,9 +94,10 @@ pub(super) fn store_recovery(db: &VotingDb, recovery: &VoteRecoveryBundle, confi
     db.conn()
         .execute(
             "UPDATE votes SET commitment_bundle_json = :json, vc_tree_position = :position
-         WHERE round_id = :round AND wallet_id = :wallet AND bundle_index = 0
+         WHERE round_id = :round AND wallet_id = :wallet AND bundle_index = :bundle
            AND proposal_id = :proposal",
             rusqlite::named_params! {
+                ":bundle": recovery.bundle_index,
                 ":json": serialize_recovery(recovery).unwrap(),
                 ":position": confirmed.then_some(recovery.vc_tree_position as i64),
                 ":round": ROUND_ID, ":wallet": db.wallet_id(), ":proposal": recovery.proposal_id,

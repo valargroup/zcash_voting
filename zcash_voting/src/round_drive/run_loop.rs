@@ -9,7 +9,7 @@ use crate::{
 };
 
 use super::{
-    dispatch,
+    delivery, dispatch,
     policy::{FailureIsolation, ProgressBaseline},
     progress::{RoundDriveEvent, RoundDriveReporter},
     quiescence::{quiesce_before_dispatch, requires_background_tracking, RoundQuiescence},
@@ -70,6 +70,8 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
         } else {
             self.policy.max_bundle_concurrency.get()
         };
+        let allow_overlap = limit > 1;
+        let mut overlap = delivery::Overlap::default();
         let mut flights = FuturesUnordered::new();
         let mut active = BTreeSet::new();
         let mut admitted = BTreeSet::new();
@@ -80,6 +82,7 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
             if interrupted() {
                 stopping = Some((0, RoundQuiescence::Cancelled));
             }
+            let capacity = overlap.capacity(limit);
             if stopping.is_none() {
                 match self.plan_off_the_worker() {
                     Err(error) => {
@@ -163,7 +166,7 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
                         // Only a multi-wave parallel pass can tie up every slot
                         // while the designated bundle waits for the next wave.
                         // Preserve bounded single-wave and serial dispatch order.
-                        let available = limit.saturating_sub(flights.len());
+                        let available = capacity.saturating_sub(flights.len());
                         if limit > 1
                             && available > 0
                             && self.policy.max_dispatches.saturating_sub(run.dispatches) > available
@@ -181,14 +184,14 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
                             }
                         }
                         if stopping.is_none()
-                            && flights.len() < limit
+                            && flights.len() < capacity
                             && run.dispatches < self.policy.max_dispatches
                         {
                             let steps = selection::next_dispatches(
                                 &candidates,
                                 &run.skipped,
                                 &preferred,
-                                limit - flights.len(),
+                                capacity - flights.len(),
                                 self.policy.max_dispatches - run.dispatches,
                                 true,
                             );
@@ -232,7 +235,9 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
                                             active.insert(selection::bundle_index(&step));
                                             admitted.insert(selection::bundle_index(&step));
                                             deadlines.retain(|(waiting, _)| waiting != &step);
-                                            flights.push(dispatch::run(
+                                            let signal =
+                                                allow_overlap.then(|| overlap.track(sequence));
+                                            let step = dispatch::run(
                                                 self.executor,
                                                 sequence,
                                                 step,
@@ -240,7 +245,8 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
                                                 control,
                                                 entry_epoch,
                                                 events,
-                                            ));
+                                            );
+                                            flights.push(delivery::scoped(signal, step));
                                         }
                                     }
                                 }
@@ -266,9 +272,10 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
                 let delay = repoll_delay(
                     &deadlines,
                     &active,
-                    flights.len() < limit && run.dispatches < self.policy.max_dispatches,
+                    flights.len() < capacity && run.dispatches < self.policy.max_dispatches,
                 );
                 tokio::select! {
+                    _ = overlap.changed(), if allow_overlap && !flights.is_empty() => continue,
                     completion = flights.next(), if !flights.is_empty() => completion,
                     _ = sleep_until_interrupted(delay, control, entry_epoch) => continue,
                 }
@@ -276,6 +283,7 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
             let Some((sequence, step, dispatched)) = completion else {
                 continue;
             };
+            overlap.finish(sequence);
             active.remove(&selection::bundle_index(&step));
             let before = run.effect_lengths();
             let terminal = match dispatched {
