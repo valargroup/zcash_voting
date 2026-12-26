@@ -237,14 +237,13 @@ impl<T: ChainTransport> RoundExecutor<T> {
             if scope.interrupted() {
                 return self.step_cancelled(scope, ledger);
             }
-            for vote in &votes {
-                vote.observe_prepare_share_delivery(
-                    &self.database,
-                    planning_params(&preflight, host, &proposal_ids),
-                    &scope.observations,
-                )
-                .map_err(|error| self.step_voting_failure(error, Some(&scope.step), &ledger))?;
-            }
+            CommittedVote::prepare_bundle_delivery(
+                &votes,
+                &self.database,
+                planning_params(&preflight, host, &proposal_ids),
+                &scope.observations,
+            )
+            .map_err(|error| self.step_voting_failure(error, Some(&scope.step), &ledger))?;
             progress.report(RoundStepProgress::HelperPlansPrepared(
                 votes.iter().map(vote_key).collect(),
             ));

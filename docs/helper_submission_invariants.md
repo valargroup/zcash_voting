@@ -1539,7 +1539,14 @@ plans, and an open ballot must not keep an already-dispatched vote from being
 polled or recovered; each vote's plan is loaded or created after confirmation,
 right before its shares are delivered. A fresh `CastVote` still makes its
 plans durable before the broadcast (regression test
-`a_dispatched_vote_is_reconciled_before_its_ballot_is_terminal`).
+`a_dispatched_vote_is_reconciled_before_its_ballot_is_terminal`). The executor
+prepares a bundle in one write transaction. It reads the ballot decisions
+once and checks each vote against its stored generation. Before committing,
+it checks all saved plans for the round together, including plans outside
+the current bundle. A conflicting marker aborts the transaction
+(`an_invalid_saved_marker_rolls_back_other_proposals`). A stale member
+rolls back new plans and any new immediate designation for the whole bundle
+(`a_stale_second_vote_rolls_back_the_bundle_and_recovery_can_retry`).
 `RoundPlan::immediate_share_key` reports the designation a persisted plan
 carries whenever one exists (regression test
 `the_plan_reports_the_persisted_immediate_share_after_its_proposal_leaves_the_roster`).
