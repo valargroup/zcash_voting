@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusqlite::{named_params, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{named_params, Connection, OptionalExtension};
 
 use crate::{
     helper::url::canonical_helper_url_list,
@@ -26,21 +26,50 @@ const PLAN_FORMAT_VERSION: u32 = 1;
 mod submission_snapshot;
 pub(crate) use submission_snapshot::{load_delivery_plans, DeliveryPlanRequest};
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn prepare_share_delivery_plan(
+/// Persist every plan before dispatch. The write transaction pins the ballot
+/// and vote generations. Plans and the immediate designation can still change
+/// as we visit each proposal, so those checks stay inside the loop.
+pub(crate) fn prepare_delivery_plans(
     db: &VotingDb,
-    round_id: &str,
-    bundle_index: u32,
-    proposal_id: u32,
-    expected_commitment_bundle_json: &str,
-    payloads: &[SharePayload],
+    requests: &[DeliveryPlanRequest<'_>],
     params: ShareDeliveryPlanningParams<'_>,
-) -> Result<ShareDeliveryPlan, VotingError> {
+) -> Result<Vec<ShareDeliveryPlan>, VotingError> {
+    let Some(first) = requests.first() else {
+        return Err(VotingError::InvalidInput {
+            message: "helper-share planning requires a committed vote".into(),
+        });
+    };
+    if requests.iter().any(|request| {
+        request.round_id != first.round_id || request.bundle_index != first.bundle_index
+    }) {
+        return Err(VotingError::InvalidInput {
+            message: "helper-share plans must belong to one round and bundle".into(),
+        });
+    }
     let wallet_id = db.wallet_id();
-    let mut conn = db.conn();
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|e| VotingError::from_sqlite("begin helper-share plan transaction failed", &e))?;
+    db.write_transaction("prepare helper-share plans", |tx| {
+        let decisions = durable_decisions(tx, first.round_id, &wallet_id)?;
+        requests
+            .iter()
+            .map(|request| prepare_proposal_plan(tx, &wallet_id, &decisions, request, &params))
+            .collect()
+    })
+}
+
+fn prepare_proposal_plan(
+    tx: &Connection,
+    wallet_id: &str,
+    decisions: &BTreeMap<u32, Decision>,
+    request: &DeliveryPlanRequest<'_>,
+    params: &ShareDeliveryPlanningParams<'_>,
+) -> Result<ShareDeliveryPlan, VotingError> {
+    let DeliveryPlanRequest {
+        round_id,
+        bundle_index,
+        proposal_id,
+        generation: expected_commitment_bundle_json,
+        payloads,
+    } = *request;
     let commitment_bundle_json: String = tx
         .query_row(
             "SELECT commitment_bundle_json FROM votes
@@ -70,29 +99,27 @@ pub(crate) fn prepare_share_delivery_plan(
     }
 
     let (immediate_key, immediate_position) = derive_immediate_share(
-        &tx,
+        tx,
         round_id,
-        &wallet_id,
+        wallet_id,
         bundle_index,
         proposal_id,
+        decisions,
         params.proposal_ids,
         payloads,
     )?;
-    validate_round_immediate_plans(&tx, round_id, &wallet_id, immediate_key)?;
+    validate_round_immediate_plans(tx, round_id, wallet_id, immediate_key)?;
 
     if let Some(existing) = load_plan_with_conn(
-        &tx,
+        tx,
         round_id,
-        &wallet_id,
+        wallet_id,
         bundle_index,
         proposal_id,
         &commitment_bundle_json,
     )? {
         validate_share_delivery_plan(&existing, payloads.len())?;
         validate_immediate_plan(&existing, immediate_position)?;
-        tx.commit().map_err(|e| {
-            VotingError::from_sqlite("commit helper-share plan read transaction failed", &e)
-        })?;
         return Ok(existing);
     }
 
@@ -179,9 +206,9 @@ pub(crate) fn prepare_share_delivery_plan(
         message: format!("persist helper-share plan failed: {e}"),
     })?;
     let persisted = load_plan_with_conn(
-        &tx,
+        tx,
         round_id,
-        &wallet_id,
+        wallet_id,
         bundle_index,
         proposal_id,
         &commitment_bundle_json,
@@ -191,9 +218,7 @@ pub(crate) fn prepare_share_delivery_plan(
     })?;
     validate_share_delivery_plan(&persisted, payloads.len())?;
     validate_immediate_plan(&persisted, immediate_position)?;
-    validate_round_immediate_plans(&tx, round_id, &wallet_id, immediate_key)?;
-    tx.commit()
-        .map_err(|e| VotingError::from_sqlite("commit helper-share plan transaction failed", &e))?;
+    validate_round_immediate_plans(tx, round_id, wallet_id, immediate_key)?;
     Ok(persisted)
 }
 
@@ -204,6 +229,7 @@ fn derive_immediate_share(
     wallet_id: &str,
     bundle_index: u32,
     proposal_id: u32,
+    intents: &BTreeMap<u32, Decision>,
     proposal_ids: &[u32],
     payloads: &[SharePayload],
 ) -> Result<(Option<ImmediateShareKey>, Option<u32>), VotingError> {
@@ -214,8 +240,7 @@ fn derive_immediate_share(
         });
     }
 
-    let intents = durable_decisions(conn, round_id, wallet_id)?;
-    let classification = classify_ballot_intents(proposal_ids, &intents)?;
+    let classification = classify_ballot_intents(proposal_ids, intents)?;
     if !classification.open_proposals.is_empty() {
         return Err(VotingError::InvalidInput {
             message: format!(

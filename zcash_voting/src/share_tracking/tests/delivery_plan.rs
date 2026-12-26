@@ -549,6 +549,59 @@ async fn a_lifecycle_owned_vote_without_an_intent_still_plans_and_delivers_its_s
 }
 
 #[test]
+fn a_stale_second_vote_rolls_back_the_bundle_and_recovery_can_retry() {
+    use crate::vote::CommittedVote;
+
+    let db = db_with_round_and_bundle();
+    seed_recoverable_vote_for_proposal(&db, 1, 0);
+    seed_recoverable_vote_for_proposal(&db, 2, 1);
+    let configured = helpers(3);
+    let fleet = HelperFleetPreflight::from_readiness(&configured, &configured).unwrap();
+    let recover = || [1, 2].map(|id| CommittedVote::recover(&db, ROUND_ID, 0, id).unwrap());
+    let prepare = |votes: &[CommittedVote]| {
+        CommittedVote::prepare_bundle_delivery(
+            votes,
+            &db,
+            planning_params_for(&fleet, &[1, 2]),
+            &crate::ObservationScope::disabled(),
+        )
+    };
+    let votes = recover();
+    // Keep the stored JSON valid while changing the exact generation on disk.
+    db.conn()
+        .execute(
+            "UPDATE votes SET commitment_bundle_json = commitment_bundle_json || ' '
+         WHERE round_id = ?1 AND wallet_id = ?2 AND bundle_index = 0 AND proposal_id = 2",
+            rusqlite::params![ROUND_ID, db.wallet_id()],
+        )
+        .unwrap();
+    assert!(
+        matches!(prepare(&votes), Err(VotingError::InvalidInput { message })
+        if message.contains("committed vote changed"))
+    );
+    let plan_count =
+        || {
+            db.conn().query_row(
+        "SELECT COUNT(*) FROM helper_share_plans WHERE round_id = ?1 AND wallet_id = ?2",
+        rusqlite::params![ROUND_ID, db.wallet_id()], |row| row.get::<_, i64>(0),
+    ).unwrap()
+        };
+    assert_eq!(plan_count(), 0);
+    assert!(
+        crate::share_tracking::round_immediate_share(&db.conn(), ROUND_ID, &db.wallet_id())
+            .unwrap()
+            .is_none()
+    );
+
+    let current = recover();
+    let plans = prepare(&current).unwrap();
+    assert_eq!(plan_count(), 2);
+    assert!(plans[0].share_plans[0].immediate);
+    assert!(plans[1].share_plans.iter().all(|share| !share.immediate));
+    assert_eq!(prepare(&current).unwrap(), plans);
+}
+
+#[test]
 fn the_designated_votes_own_plan_writes_the_designation_and_every_plan_reads_it() {
     let db = db_with_round_and_bundle();
     seed_recoverable_vote_for_proposal(&db, 1, 0);
