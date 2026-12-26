@@ -38,7 +38,9 @@ Import `zcash_voting::prelude::*` and use the SDK-owned lifecycle:
 4. Restore pending shares with `share::pending_rounds_for_accounts` and run
    `ShareTrackingDriver` in the background. It owns polling and recovery cadence
    through vote end. Default foreground execution confirms only the designated
-   immediate share, not every share in the round.
+   immediate share. Read `RoundPlan::share_delivery` to display how many
+   shares helpers accepted, fully replicated, and confirmed. Use
+   `has_unconfirmed_shares` to decide whether background tracking is needed.
 
 Fresh local delegation and choices use `delegate-and-cast-vote-batch` together.
 Existing delegations use `cast-vote-batch` for multiple due proposals and

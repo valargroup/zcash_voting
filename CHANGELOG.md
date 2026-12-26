@@ -6,19 +6,23 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
-### Changed
-
-- Reuse validated vote and helper delivery summaries while planning on the
-  same connection. Refresh changed bundles and reload after external writes.
-
-- Prepare helper delivery plans together before broadcasting a vote bundle.
-  Report bundle preparation and the work inside its write transaction separately
-  from each proposal’s own planning time.
+## v5.5.2-rc.8 (2026-12-26)
 
 ### Added
 
-- Round plans now report how many shares helpers accepted, how many reached
-  their placement target and how many the helper quorum confirmed.
+- Round plans now count how many distinct shares helpers have accepted,
+  how many have reached their placement target, and how many a helper quorum
+  has confirmed. Callers that construct plans or deserialize saved views
+  should follow the [5.5 upgrade guide](docs/migrating-to-5.5.md#round-plans).
+
+### Changed
+
+- Repeated plans on the same connection reuse validated summaries for
+  confirmed votes and helper deliveries. The planner refreshes changed
+  bundles and reloads the round after writes from another connection.
+- The SDK prepares helper delivery plans together before broadcasting a vote
+  bundle. Timing reports separate bundle preparation and its database writes
+  from the time spent planning each proposal.
 
 ## v5.5.2-rc.7 (2026-12-22)
 
