@@ -325,10 +325,10 @@ impl RoundSnapshot {
     }
 
     /// The persisted recovery bundles on `bundle_index`, in proposal order.
-    pub(crate) fn bundle_recoveries(&self, bundle_index: u32) -> Vec<VoteRecoveryBundle> {
+    pub(crate) fn bundle_recoveries(&self, bundle_index: u32) -> Vec<&VoteRecoveryBundle> {
         self.votes
             .range((bundle_index, 0)..=(bundle_index, u32::MAX))
-            .filter_map(|(_, vote)| vote.recovery.clone())
+            .filter_map(|(_, vote)| vote.recovery.as_ref())
             .collect()
     }
 }

@@ -1846,6 +1846,52 @@ fn insert_batch_row_fixture(
 }
 
 #[test]
+fn planning_rejects_proposal_ids_that_would_alias_a_saved_vote() {
+    for invalid_id in [1_i64 - (1_i64 << 32), 1_i64 + (1_i64 << 32)] {
+        let db = db_with_bundle();
+        store_two_action_batch_recovery_fixture(&db);
+        db.conn().execute(
+            "INSERT INTO votes (round_id, wallet_id, bundle_index, proposal_id, choice, created_at)
+             VALUES (?1, ?2, 0, ?3, 1, 0)",
+            rusqlite::params![ROUND, W, invalid_id],
+        ).unwrap();
+        let error = db
+            .read_transaction("read malformed vote", |tx| {
+                crate::round_planning::load_round_snapshot(tx, W, ROUND).map(|_| ())
+            })
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("read vote recovery row"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn planning_borrows_batch_members_in_signed_order() {
+    let db = db_with_bundle();
+    let digest = store_two_action_batch_recovery_fixture_for(&db, (2, 1), (1, 0));
+    let snapshot = db
+        .read_transaction("read vote batch", |tx| {
+            crate::round_planning::load_round_snapshot(tx, W, ROUND)
+        })
+        .unwrap();
+
+    let members = crate::vote::assemble_vote_batch_recoveries(
+        ROUND,
+        0,
+        digest,
+        snapshot.bundle_recoveries(0),
+    )
+    .unwrap();
+    assert_eq!(members.len(), 2);
+    for (member, proposal) in members.into_iter().zip([2, 1]) {
+        let saved = snapshot.votes[&(0, proposal)].recovery.as_ref().unwrap();
+        assert!(std::ptr::eq(member, saved));
+    }
+}
+
+#[test]
 fn planning_rechecks_batch_members_in_the_next_transaction() {
     let db = db_with_bundle();
     db.store_delegation_tx_hash(ROUND, 0, "dtx").unwrap();

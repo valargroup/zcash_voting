@@ -301,12 +301,12 @@ pub(crate) fn classify(
                          unit: &VoteUnit|
      -> Result<(), VotingError> {
         if unit.phase == VotePhase::Submitted
-            && unit.members.iter().any(|member| member.recovery.is_none())
+            && unit.members.iter().any(|member| !member.has_recovery)
         {
             let proposal_id = unit
                 .members
                 .iter()
-                .find(|member| member.recovery.is_none())
+                .find(|member| !member.has_recovery)
                 .map(|member| member.proposal_id)
                 .expect("checked above");
             return Err(VotingError::InvalidInput {

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use crate::phases::VotePhase;
 use crate::session::Decision;
 use crate::types::VotingError;
-use crate::vote::{assemble_vote_batch_recoveries, VoteRecoveryBundle};
+use crate::vote::assemble_vote_batch_recoveries;
 
 use super::snapshot::{RoundSnapshot, VoteSnapshot};
 
@@ -28,8 +28,8 @@ pub(crate) enum VoteUnitId {
 #[derive(Clone, Debug)]
 pub(crate) struct VoteMember {
     pub(crate) proposal_id: u32,
-    /// The persisted recovery bundle, when the vote holds one.
-    pub(crate) recovery: Option<VoteRecoveryBundle>,
+    /// Whether the snapshot has recovery material for this vote.
+    pub(crate) has_recovery: bool,
 }
 
 /// A singleton vote or an atomic batch, with the facts planning reads.
@@ -96,7 +96,7 @@ pub(crate) fn group_vote_units(
             VotePhase::Committed | VotePhase::Submitted | VotePhase::SubmissionManaged => vote
                 .recovery
                 .as_ref()
-                .and_then(|recovery| recovery.batch.clone()),
+                .and_then(|recovery| recovery.batch.as_ref()),
             VotePhase::Prepared
             | VotePhase::SubmittedWithoutHash
             | VotePhase::SubmissionRejected
@@ -178,7 +178,7 @@ pub(crate) fn group_vote_units(
             }
             members.push(VoteMember {
                 proposal_id: recovery.proposal_id,
-                recovery: member.recovery.clone(),
+                has_recovery: member.recovery.is_some(),
             });
         }
 
@@ -218,7 +218,7 @@ fn singleton_unit(bundle_index: u32, proposal_id: u32, vote: &VoteSnapshot) -> V
         bundle_index,
         members: vec![VoteMember {
             proposal_id,
-            recovery: vote.recovery.clone(),
+            has_recovery: vote.recovery.is_some(),
         }],
         phase: vote.phase,
     }

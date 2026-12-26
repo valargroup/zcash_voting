@@ -989,12 +989,12 @@ fn hash_vote_recovery(
 
 fn vote_generation(
     identity: &ChainSubmissionIdentity,
-    recoveries: &[VoteRecoveryBundle],
+    recoveries: &[impl std::borrow::Borrow<VoteRecoveryBundle>],
 ) -> ChainSubmissionGeneration {
     let mut transcript = GenerationTranscript::new();
     hash_identity(&mut transcript, identity);
     transcript.sequence("votes", recoveries, |transcript, index, recovery| {
-        hash_vote_recovery(transcript, &format!("votes.{index}"), recovery);
+        hash_vote_recovery(transcript, &format!("votes.{index}"), recovery.borrow());
     });
     ChainSubmissionGeneration::new(identity.clone(), transcript.finish())
 }
@@ -1055,7 +1055,7 @@ pub(super) fn derive_vote_batch(
     conn: &rusqlite::Connection,
     identity: &ChainSubmissionIdentity,
 ) -> Result<DerivedChainSubmission, VotingError> {
-    let (bound, recoveries) = validated_vote_batch(conn, identity, None)?;
+    let (bound, recoveries) = validated_vote_batch(conn, identity)?;
     let mut requests = Vec::with_capacity(recoveries.len());
     for recovery in &recoveries {
         requests.push(crate::vote::wire_submission_from_recovery(recovery)?);
@@ -1100,53 +1100,66 @@ pub(crate) fn generation_for_vote_batch(
     conn: &rusqlite::Connection,
     identity: &ChainSubmissionIdentity,
 ) -> Result<BoundGeneration, VotingError> {
-    validated_vote_batch(conn, identity, None).map(|(bound, _)| bound)
+    validated_vote_batch(conn, identity).map(|(bound, _)| bound)
 }
 
+/// Validate the ordered batch against the snapshot without copying proof or share bytes.
 pub(crate) fn snapshot_batch_generation(
     conn: &rusqlite::Connection,
     identity: &ChainSubmissionIdentity,
     decoded: &crate::round_planning::SnapshotRecoveries<'_>,
 ) -> Result<BoundGeneration, VotingError> {
-    validated_vote_batch(conn, identity, Some(decoded)).map(|(bound, _)| bound)
+    let (round_id, digest) = batch_context(conn, identity)?;
+    let rows = decoded.for_round(conn, identity.wallet_id(), &round_id)?;
+    let bundle = identity.bundle_index();
+    let candidates = rows
+        .range((bundle, 0)..=(bundle, u32::MAX))
+        .map(|(_, recovery)| recovery)
+        .collect();
+    let recoveries =
+        crate::vote::assemble_vote_batch_recoveries(&round_id, bundle, digest, candidates)?;
+    bind_vote_batch(conn, identity, &round_id, digest, &recoveries, Some(rows))
+}
+
+fn batch_context(
+    conn: &rusqlite::Connection,
+    identity: &ChainSubmissionIdentity,
+) -> Result<(String, [u8; 32]), VotingError> {
+    let Some(digest) = identity.target().batch_digest() else {
+        return Err(VotingError::InvalidInput {
+            message: "vote batch generation requires a vote_batch identity".to_string(),
+        });
+    };
+    Ok((validate_identity_context(conn, identity)?, digest))
 }
 
 fn validated_vote_batch(
     conn: &rusqlite::Connection,
     identity: &ChainSubmissionIdentity,
-    decoded: Option<&crate::round_planning::SnapshotRecoveries<'_>>,
 ) -> Result<(BoundGeneration, Vec<VoteRecoveryBundle>), VotingError> {
-    let Some(ordered_batch_digest) = identity.target().batch_digest() else {
-        return Err(VotingError::InvalidInput {
-            message: "vote batch generation requires a vote_batch identity".to_string(),
-        });
-    };
-    let round_id = validate_identity_context(conn, identity)?;
-    let members = decoded
-        .map(|rows| rows.for_round(conn, identity.wallet_id(), &round_id))
-        .transpose()?;
+    let (round_id, digest) = batch_context(conn, identity)?;
+    let recoveries = crate::vote::load_vote_batch_recoveries_with_conn(
+        conn,
+        identity.wallet_id(),
+        &round_id,
+        identity.bundle_index(),
+        digest,
+    )?;
+    let bound = bind_vote_batch(conn, identity, &round_id, digest, &recoveries, None)?;
+    Ok((bound, recoveries))
+}
+
+fn bind_vote_batch(
+    conn: &rusqlite::Connection,
+    identity: &ChainSubmissionIdentity,
+    round_id: &str,
+    ordered_batch_digest: [u8; 32],
+    recoveries: &[impl std::borrow::Borrow<VoteRecoveryBundle>],
+    members: Option<&std::collections::BTreeMap<(u32, u32), VoteRecoveryBundle>>,
+) -> Result<BoundGeneration, VotingError> {
     let bundle = identity.bundle_index();
-    let recoveries = if let Some(rows) = members {
-        let candidates = rows
-            .range((bundle, 0)..=(bundle, u32::MAX))
-            .map(|(_, recovery)| recovery.clone())
-            .collect();
-        crate::vote::assemble_vote_batch_recoveries(
-            &round_id,
-            bundle,
-            ordered_batch_digest,
-            candidates,
-        )?
-    } else {
-        crate::vote::load_vote_batch_recoveries_with_conn(
-            conn,
-            identity.wallet_id(),
-            &round_id,
-            bundle,
-            ordered_batch_digest,
-        )?
-    };
     let combined_van = recoveries[0]
+        .borrow()
         .batch
         .as_ref()
         .and_then(|batch| batch.delegation_van);
@@ -1155,9 +1168,10 @@ fn validated_vote_batch(
             message: "batch authorization does not match submission kind".to_string(),
         });
     }
-    let expected_anchor = recoveries[0].anchor_height;
+    let expected_anchor = recoveries[0].borrow().anchor_height;
     let mut proposal_ids = Vec::with_capacity(recoveries.len());
-    for recovery in &recoveries {
+    for recovery in recoveries {
+        let recovery = recovery.borrow();
         if recovery.anchor_height != expected_anchor {
             return Err(VotingError::InvalidInput {
                 message: "persisted atomic vote batch has inconsistent anchor heights".to_string(),
@@ -1168,10 +1182,10 @@ fn validated_vote_batch(
             let stored = rows.get(&(bundle, recovery.proposal_id)).ok_or_else(|| VotingError::InvalidInput {
                 message: format!("vote recovery bundle not found for round={round_id}, bundle={bundle}, proposal={}", recovery.proposal_id),
             })?;
-            validate_vote_row(conn, identity, &round_id, recovery.proposal_id, stored)?;
+            validate_vote_row(conn, identity, round_id, recovery.proposal_id, stored)?;
             stored
         } else {
-            loaded = load_validated_vote(conn, identity, &round_id, recovery.proposal_id)?;
+            loaded = load_validated_vote(conn, identity, round_id, recovery.proposal_id)?;
             &loaded
         };
         if validated.batch.as_ref().map(|batch| batch.digest) != Some(ordered_batch_digest) {
@@ -1195,13 +1209,14 @@ fn validated_vote_batch(
     let final_successor_van = recoveries
         .last()
         .expect("validated vote batch is non-empty")
+        .borrow()
         .vote_authority_note_new;
     let vote_commitments = recoveries
         .iter()
-        .map(|recovery| recovery.vote_commitment)
+        .map(|recovery| recovery.borrow().vote_commitment)
         .collect();
     let generation = if let Some(initial_van) = combined_van {
-        let inputs = load_delegation_inputs(conn, identity, &round_id)?.ok_or_else(|| {
+        let inputs = load_delegation_inputs(conn, identity, round_id)?.ok_or_else(|| {
             VotingError::InvalidInput {
                 message: "combined delegation setup is missing".to_string(),
             }
@@ -1214,22 +1229,21 @@ fn validated_vote_batch(
         let mut transcript = GenerationTranscript::new();
         hash_identity(&mut transcript, identity);
         hash_delegation_inputs(&mut transcript, &inputs);
-        transcript.sequence("votes", &recoveries, |transcript, index, recovery| {
-            hash_vote_recovery(transcript, &format!("votes.{index}"), recovery)
+        transcript.sequence("votes", recoveries, |transcript, index, recovery| {
+            hash_vote_recovery(transcript, &format!("votes.{index}"), recovery.borrow())
         });
         ChainSubmissionGeneration::new(identity.clone(), transcript.finish())
     } else {
-        vote_generation(identity, &recoveries)
+        vote_generation(identity, recoveries)
     };
-    let bound = BoundGeneration {
+    Ok(BoundGeneration {
         generation,
         expected_layout: ExpectedTreeLayout::VoteBatch {
             final_successor_van,
             vote_commitments,
         },
         ordered_proposal_ids: proposal_ids,
-    };
-    Ok((bound, recoveries))
+    })
 }
 
 #[cfg(test)]

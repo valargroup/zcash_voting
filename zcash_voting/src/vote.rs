@@ -3057,25 +3057,26 @@ pub(crate) fn load_vote_batch_recoveries_with_conn(
 /// `batch_digest` among `candidates`, the recovery bundles persisted on
 /// `bundle_index`. Every member must be present exactly once at its index,
 /// and the batch sighash recomputed from the members must equal the digest.
-pub(crate) fn assemble_vote_batch_recoveries(
+pub(crate) fn assemble_vote_batch_recoveries<R: std::borrow::Borrow<VoteRecoveryBundle>>(
     round_id: &str,
     bundle_index: u32,
     batch_digest: [u8; 32],
-    candidates: Vec<VoteRecoveryBundle>,
-) -> Result<Vec<VoteRecoveryBundle>, VotingError> {
+    candidates: Vec<R>,
+) -> Result<Vec<R>, VotingError> {
     let mut recoveries = candidates
         .into_iter()
         .filter(|recovery| {
             recovery
+                .borrow()
                 .batch
                 .as_ref()
                 .is_some_and(|batch| batch.digest == batch_digest)
         })
         .collect::<Vec<_>>();
-    recoveries.sort_by_key(|recovery| recovery.batch.as_ref().map(|batch| batch.index));
+    recoveries.sort_by_key(|recovery| recovery.borrow().batch.as_ref().map(|batch| batch.index));
     let expected_size = recoveries
         .first()
-        .and_then(|recovery| recovery.batch.as_ref())
+        .and_then(|recovery| recovery.borrow().batch.as_ref())
         .map(|batch| batch.size as usize)
         .ok_or_else(|| VotingError::InvalidInput {
             message: format!(
@@ -3085,7 +3086,7 @@ pub(crate) fn assemble_vote_batch_recoveries(
         })?;
     if recoveries.len() != expected_size
         || recoveries.iter().enumerate().any(|(index, recovery)| {
-            recovery.batch.as_ref().is_none_or(|batch| {
+            recovery.borrow().batch.as_ref().is_none_or(|batch| {
                 batch.digest != batch_digest
                     || batch.index != index as u32
                     || batch.size as usize != expected_size
@@ -3098,6 +3099,7 @@ pub(crate) fn assemble_vote_batch_recoveries(
     }
     let actions = recoveries
         .iter()
+        .map(|recovery| recovery.borrow())
         .map(
             |recovery| crate::vote_commitment::CastVoteBatchSighashAction {
                 r_vpk: &recovery.r_vpk,
@@ -3109,10 +3111,12 @@ pub(crate) fn assemble_vote_batch_recoveries(
         )
         .collect::<Vec<_>>();
     let initial_van = recoveries[0]
+        .borrow()
         .batch
         .as_ref()
         .and_then(|batch| batch.delegation_van);
     if recoveries.iter().any(|recovery| {
+        let recovery = recovery.borrow();
         recovery
             .batch
             .as_ref()
@@ -3137,7 +3141,7 @@ pub(crate) fn assemble_vote_batch_recoveries(
         )?,
         None => crate::vote_commitment::cast_vote_batch_sighash(
             round_id,
-            recoveries[0].anchor_height as u64,
+            recoveries[0].borrow().anchor_height as u64,
             &actions,
         )?,
     };

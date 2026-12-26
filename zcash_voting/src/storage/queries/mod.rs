@@ -3879,8 +3879,8 @@ pub(crate) fn vote_recovery_rows(
             named_params! { ":round_id": round_id, ":wallet_id": wallet_id },
             |row| {
                 Ok(VoteRecoveryRow {
-                    bundle_index: row.get::<_, i64>(0)? as u32,
-                    proposal_id: row.get::<_, i64>(1)? as u32,
+                    bundle_index: row.get(0)?,
+                    proposal_id: row.get(1)?,
                     choice: row.get::<_, i64>(2)? as u32,
                     tx_hash: row.get(3)?,
                     vc_tree_position: row.get(4)?,
