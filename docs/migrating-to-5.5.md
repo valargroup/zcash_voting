@@ -2,10 +2,10 @@
 
 ## Before opening a wallet
 
-Version 5.5.2-rc.7 uses `zakura-wallet-lib` 0.2.0-rc.14 and `zakura-pczt`
+Version 5.5.2-rc.8 uses `zakura-wallet-lib` 0.2.0-rc.14 and `zakura-pczt`
 0.2.0-rc.9. Upgrade the wallet facade, backend, SQLite and PCZT together. Moving
-from 5.5.2-rc.5 or later requires no database migration and leaves voting formats
-unchanged.
+from 5.5.2-rc.5 or later requires no database migration. The round plan
+view gains a required field in rc.8.
 
 If you are upgrading from 5.5.2-rc.5 or earlier and match exhaustively on the
 backend's `NoteSelection`, handle the `ProactiveConsolidation` variant.
@@ -38,9 +38,9 @@ Update direct dependencies together. Common 5.4 and Common 7 expose
 different Rust types, so an application sharing keys, notes or protocol
 types with the default backend needs to use the same family.
 
-| Crate | 5.5.1 | 5.5.2-rc.7 |
+| Crate | 5.5.1 | 5.5.2-rc.8 |
 | --- | --- | --- |
-| zcash_voting | 5.5.1 | 5.5.2-rc.7 |
+| zcash_voting | 5.5.1 | 5.5.2-rc.8 |
 | vote-commitment-tree | 0.10.0 | 0.10.1-rc.3 |
 | vote-commitment-tree-client | 0.12.0 | 0.12.1-rc.3 |
 | voting-crypto-deps | 0.6.0 | 0.6.1-rc.3 |
@@ -55,6 +55,19 @@ types with the default backend needs to use the same family.
 
 The upstream LRZ backend keeps its existing type family. Select one backend
 throughout the dependency graph.
+
+## Round plans
+
+Starting with 5.5.2-rc.8, include `share_delivery` when constructing
+`session::RoundPlan` or `wire::RoundPlanView` directly. Update exhaustive
+patterns to bind the field or use `..`. If you cached serialized plan views
+from earlier versions, rebuild them from the voting database with
+`session::resume_plan` before converting them to the new view. Older views
+lack the required field.
+
+Use `share_delivery` to display recorded progress. A share can have a receipt
+from one helper while still waiting for its remaining placements. Continue
+to use `has_unconfirmed_shares` to schedule background tracking.
 
 ## Delegation submissions
 
