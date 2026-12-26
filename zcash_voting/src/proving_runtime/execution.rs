@@ -29,7 +29,9 @@ impl super::Runtime {
         let permit = observations.measure_result("proving::admission_wait", || {
             runtime.admission.acquire(&operation, observations)
         })?;
+        let queued = observations.stage("proving::worker_queue_wait");
         runtime.pool.install(move || {
+            queued.finish(crate::ObservationOutcome::Succeeded, None);
             let _permit = permit;
             operation.check()?;
             observations.measure_result("proving::heavy_job", || {

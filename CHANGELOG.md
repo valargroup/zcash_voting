@@ -10,7 +10,8 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 - Start the bundle that opens share delivery earlier when it would otherwise
   miss the next dispatch wave. Preserve signing order when it already fits.
-- Report time spent waiting for a prover worker as `proving::worker_queue_wait`.
+- Report `proving::worker_queue_wait` for single and batched jobs. The bundle
+  benchmark reports `worker_queue_wait_us` separately from `admission_wait_us`.
 
 ## v5.5.2-rc.8 (2026-12-26)
 
