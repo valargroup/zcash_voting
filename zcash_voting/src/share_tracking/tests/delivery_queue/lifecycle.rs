@@ -164,3 +164,41 @@ async fn reopened_database_reuses_plans_and_only_delivers_unsent_proposals() {
         .iter()
         .all(|report| report.as_ref().unwrap().pending_share_indices.is_empty()));
 }
+
+#[tokio::test(start_paused = true)]
+async fn interrupted_wave_keeps_saved_copies_and_does_not_replay_siblings() {
+    let fixture = Fixture::with_helpers(2, 20);
+    let gate = Arc::new(Semaphore::new(0));
+    let transport = ScriptedTransport::new({
+        let gate = gate.clone();
+        move |_| ReplyPlan {
+            gate: Some(gate.clone()),
+            ..Default::default()
+        }
+    });
+    // Drop the delivery future just after two saved copies admit share 26.
+    tokio::select! {
+        _ = fixture.deliver(transport.clone(), &uncancelled) => panic!("blocked requests cannot finish"),
+        _ = async {
+            transport.wait_for(125).await;
+            gate.add_permits(2);
+            transport.wait_for(130).await;
+        } => {}
+    }
+    let resumed = ScriptedTransport::new(|_| ReplyPlan::default());
+    let reports = fixture.deliver(resumed.clone(), &uncancelled).await;
+    assert_eq!(
+        resumed.count(),
+        30,
+        "only the six unstarted shares need initial delivery"
+    );
+    let mut accepted = 0;
+    let mut unknown = 0;
+    for report in reports {
+        for delivery in report.unwrap().deliveries {
+            accepted += delivery.submission.accepted_urls.len();
+            unknown += delivery.submission.ambiguous_urls.len();
+        }
+    }
+    assert_eq!((accepted, unknown), (32, 128));
+}

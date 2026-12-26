@@ -1090,6 +1090,7 @@ pub(crate) fn add_sent_servers_for_generation(
         new_urls,
         true,
         expected_nullifier,
+        &[],
     )
 }
 
@@ -1112,6 +1113,7 @@ pub fn add_sent_servers_preserving_schedule(
         share_index,
         new_urls,
         None,
+        &[],
     )? {
         Ok(())
     } else {
@@ -1134,6 +1136,7 @@ pub(crate) fn add_sent_servers_preserving_schedule_for_generation(
     share_index: u32,
     new_urls: &[String],
     expected_nullifier: Option<&[u8]>,
+    wave: &[String],
 ) -> Result<bool, VotingError> {
     update_sent_servers(
         conn,
@@ -1145,14 +1148,15 @@ pub(crate) fn add_sent_servers_preserving_schedule_for_generation(
         new_urls,
         false,
         expected_nullifier,
+        wave,
     )
 }
 
 /// How [`merge_share_delegation_urls`] folds newly reported helpers into the
 /// persisted delivery state.
-enum HelperUrlMerge {
+enum HelperUrlMerge<'a> {
     /// Definite delivery evidence supersedes outcome-unknown state.
-    DefiniteAcceptance,
+    DefiniteAcceptance(&'a [String]),
     /// Outcome-unknown evidence cannot replace definite acceptance.
     OutcomeUnknown,
 }
@@ -1169,7 +1173,7 @@ fn merge_share_delegation_urls(
     proposal_id: u32,
     share_index: u32,
     new_urls: &[String],
-    merge: HelperUrlMerge,
+    merge: HelperUrlMerge<'_>,
     reset_submit_at: bool,
     expected_nullifier: Option<&[u8]>,
 ) -> Result<bool, VotingError> {
@@ -1213,9 +1217,12 @@ fn merge_share_delegation_urls(
         )?;
         for url in new_urls {
             match merge {
-                HelperUrlMerge::DefiniteAcceptance => state.mark_accepted(url)?,
+                HelperUrlMerge::DefiniteAcceptance(_) => state.mark_accepted(url)?,
                 HelperUrlMerge::OutcomeUnknown => state.mark_outcome_unknown(url)?,
             }
+        }
+        if let HelperUrlMerge::DefiniteAcceptance(wave) = merge {
+            state.order_acceptances(wave);
         }
         let updated_sent = serialize_url_list(
             state.accepted_urls(),
@@ -1280,6 +1287,7 @@ fn update_sent_servers(
     new_urls: &[String],
     reset_submit_at: bool,
     expected_nullifier: Option<&[u8]>,
+    wave: &[String],
 ) -> Result<bool, VotingError> {
     merge_share_delegation_urls(
         conn,
@@ -1289,7 +1297,7 @@ fn update_sent_servers(
         proposal_id,
         share_index,
         new_urls,
-        HelperUrlMerge::DefiniteAcceptance,
+        HelperUrlMerge::DefiniteAcceptance(wave),
         reset_submit_at,
         expected_nullifier,
     )

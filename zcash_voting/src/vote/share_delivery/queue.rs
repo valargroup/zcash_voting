@@ -58,7 +58,7 @@ impl ShareJob<'_> {
                 .err()
                 .map(crate::observability::voting_error_kind),
         );
-        let Some(_permit) = admission? else {
+        let Some(permit) = admission? else {
             return Ok(None);
         };
         let active = self.observations.stage("helper::active_delivery");
@@ -68,6 +68,9 @@ impl ShareJob<'_> {
         let share_index = vote.commit.share_payloads[self.payload_position]
             .enc_share
             .share_index;
+        // Sibling POST futures share this permit. Never hold its lock across I/O.
+        let permit = std::sync::Mutex::new(permit);
+        let accepted = || capacity::release_accepted(&mut permit.lock().unwrap());
         let submission = vote
             .submit_share_to_helpers_for_generation(
                 db,
@@ -81,6 +84,7 @@ impl ShareJob<'_> {
                 },
                 &self.prepared.generation,
                 scope,
+                &accepted,
                 cancel,
             )
             .await;
