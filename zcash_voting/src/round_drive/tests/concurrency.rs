@@ -289,3 +289,54 @@ async fn a_finished_pipeline_refills_while_an_original_bundle_remains_blocked() 
         Some(&NextStep::Delegate { bundle_index: 3 })
     );
 }
+
+#[tokio::test]
+async fn immediate_cast_takes_the_slot_its_preparation_releases() {
+    let database = database_with_bundles(15);
+    let executor = executor_over_unreachable_chain(Arc::clone(&database));
+    decide_ballot(&executor);
+    let probe = Arc::new(ConcurrencyProbe::default());
+    let host = GatedSigningHost {
+        database,
+        probe: probe.clone(),
+    };
+    let (sender, mut entered) = tokio::sync::mpsc::unbounded_channel();
+    *probe.entered.lock().unwrap() = Some(sender);
+    let (selected, mut steps) = tokio::sync::mpsc::unbounded_channel();
+    let reporter = crate::RoundDriveReporterBridge::new(move |event| {
+        if let RoundDriveEvent::StepSelected { step } = event {
+            selected.send(step).unwrap();
+        }
+    });
+    let driver = RoundDriver::new(&executor).with_policy(RoundDrivePolicy {
+        max_dispatches: 6,
+        ..Default::default()
+    });
+    let control = ChainSubmissionControl::new(1);
+    let handoff = async {
+        // Only completion of the designated preparation can free the sixth
+        // dispatch. The timeout just prevents a broken scheduler hanging the test.
+        let next = tokio::time::timeout(Duration::from_secs(5), async {
+            for _ in 0..5 {
+                entered.recv().await?;
+                steps.recv().await?;
+            }
+            probe.release_bundle(14);
+            steps.recv().await
+        })
+        .await;
+        probe.release();
+        next
+    };
+    let (_, next) = tokio::join!(driver.run(&host, &control, &reporter), handoff);
+    assert!(
+        matches!(
+            next,
+            Ok(Some(NextStep::CastVote {
+                bundle_index: 14,
+                ..
+            }))
+        ),
+        "{next:?}"
+    );
+}
