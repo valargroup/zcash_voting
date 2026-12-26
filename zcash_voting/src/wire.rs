@@ -478,9 +478,44 @@ pub struct CompletedVoteDisplayView {
     pub voted_at: Option<u64>,
 }
 
+/// Durable progress for the shares required by a ballot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareDeliveryStatus {
+    /// No current vote has started.
+    NotStarted,
+    /// A vote is outstanding or a share lacks definite acceptance.
+    Delivering,
+    /// Every share is accepted, but some placement targets are unmet or unknown.
+    PartiallyReplicated,
+    /// Every share has reached its saved target or is confirmed.
+    Delivered,
+    /// Every share has a durable helper-quorum confirmation.
+    Confirmed,
+}
+
+/// Counts distinct shares, never POSTs. Confirmation satisfies both earlier
+/// milestones. This records historical receipts, not current helper availability.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareDeliverySummary {
+    /// Furthest milestone reached by the entire ballot.
+    pub status: ShareDeliveryStatus,
+    /// Includes expected shares without rows. Uncast votes assume a full
+    /// commitment until the saved vote determines single-share mode.
+    pub total_shares: u64,
+    /// Shares with at least one definite receipt or confirmation.
+    pub accepted_shares: u64,
+    /// Shares at their saved placement target (protocol capped) or confirmed.
+    pub fully_replicated_shares: u64,
+    /// Shares confirmed by the configured helper quorum.
+    pub confirmed_shares: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoundPlanView {
     pub round_id: String,
+    /// Durable helper delivery and confirmation progress.
+    pub share_delivery: ShareDeliverySummary,
     pub pending_recovery: bool,
     pub blocking_recovery: bool,
     pub blocking_share_work: bool,

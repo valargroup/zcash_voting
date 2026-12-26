@@ -254,6 +254,7 @@ pub(crate) fn project(
 
     Ok(RoundPlan {
         round_id: round_id.to_string(),
+        share_delivery: share_delivery(snapshot, obligations, &bundles),
         pending_recovery,
         next_steps: steps,
         open_proposals: obligations.open_proposals.clone(),
@@ -282,6 +283,94 @@ pub(crate) fn project(
         recovered_delegation_work,
         recovered_vote_work,
     })
+}
+
+/// Include slots with no row yet, so interrupting the first delivery cannot
+/// make the receipts for an incomplete ballot look like a finished handoff.
+fn share_delivery(
+    snapshot: &RoundSnapshot,
+    obligations: &RoundObligations,
+    bundles: &[u32],
+) -> crate::session::ShareDeliverySummary {
+    use crate::session::{ShareDeliveryStatus, ShareDeliverySummary};
+    use crate::share_policy::{SHARE_HELPER_TARGET_COUNT_CAP, VOTE_COMMITMENT_SHARE_COUNT};
+
+    let mut summary = ShareDeliverySummary {
+        status: ShareDeliveryStatus::NotStarted,
+        total_shares: 0,
+        accepted_shares: 0,
+        fully_replicated_shares: 0,
+        confirmed_shares: 0,
+    };
+    let receipts: BTreeMap<_, _> = snapshot
+        .shares
+        .iter()
+        .map(|row| ((row.bundle_index, row.proposal_id, row.share_index), row))
+        .collect();
+
+    // Each current choice needs a vote on every bundle. Already dispatched
+    // votes survive a missing intent or roster change on their own bundle only.
+    let mut required_votes = BTreeSet::new();
+    for &bundle in bundles {
+        for &proposal in &obligations.choice_proposals {
+            required_votes.insert((bundle, proposal));
+        }
+    }
+    for (&key, vote) in &snapshot.votes {
+        if super::vote_phase_is_lifecycle_owned(vote.phase) {
+            required_votes.insert(key);
+        }
+    }
+
+    for key @ (bundle, proposal) in required_votes {
+        let vote = snapshot
+            .votes
+            .get(&key)
+            .filter(|_| !obligations.stale_vote_keys.contains(&key));
+        if vote.is_some() {
+            summary.status = ShareDeliveryStatus::Delivering;
+        }
+        let Some(recovery) = vote.and_then(|v| v.recovery.as_ref()) else {
+            summary.total_shares += VOTE_COMMITMENT_SHARE_COUNT as u64;
+            continue;
+        };
+        let expected = if recovery.single_share {
+            &recovery.encrypted_shares[..1.min(recovery.encrypted_shares.len())]
+        } else {
+            &recovery.encrypted_shares
+        };
+        summary.total_shares += expected.len() as u64;
+        if !vote.is_some_and(|v| v.phase == VotePhase::Confirmed) {
+            continue;
+        }
+        for share in expected {
+            let Some(row) = receipts.get(&(bundle, proposal, share.share_index)) else {
+                continue;
+            };
+            if row.confirmed {
+                summary.confirmed_shares += 1;
+            }
+            if row.confirmed || !row.sent_to_urls.is_empty() {
+                summary.accepted_shares += 1;
+            }
+            // A legacy zero target needs a live fleet to resolve. Only
+            // confirmation proves completion for such a row here.
+            let target = (row.target_count as usize).min(SHARE_HELPER_TARGET_COUNT_CAP);
+            if row.confirmed || (target > 0 && row.sent_to_urls.len() >= target) {
+                summary.fully_replicated_shares += 1;
+            }
+        }
+    }
+    if summary.total_shares > 0 && summary.accepted_shares == summary.total_shares {
+        summary.status = if summary.confirmed_shares == summary.total_shares {
+            ShareDeliveryStatus::Confirmed
+        } else if summary.fully_replicated_shares == summary.total_shares {
+            ShareDeliveryStatus::Delivered
+        } else {
+            ShareDeliveryStatus::PartiallyReplicated
+        };
+    }
+    summary
 }
 
 /// One `NextStep` per executable obligation. Retired and blocked work is
