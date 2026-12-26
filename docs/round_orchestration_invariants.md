@@ -342,6 +342,13 @@ source of truth:
   `has_recoverable_vote_or_share_work`, `immediate_share_key`,
   `immediate_share_confirmed`, `recovered_*_work`, `primary_action`) are
   computed from the obligations and the snapshot only;
+- `share_delivery` counts expected shares for rostered choices across bundles
+  and retained lifecycle-owned votes. Missing casts reserve a full commitment
+  until recovery material determines the actual indexes, including single-share
+  mode. Stale votes cannot supply receipts for a replacement choice.
+  This is independent of foreground recovery and immediate-share confirmation.
+  See `an_uncast_choice_prevents_premature_share_completion` and
+  `share_delivery_survives_restart_and_distinguishes_confirmation`.
 - `delegation_bundles_needing_work` and `delegation_bundles_needing_signing`
   are the per-bundle form of `needs_delegation_signing` and
   `has_in_flight_delegation`, ascending and deduplicated. Any delegation step

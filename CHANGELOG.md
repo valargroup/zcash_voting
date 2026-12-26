@@ -12,6 +12,11 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   Report bundle preparation and the work inside its write transaction separately
   from each proposal’s own planning time.
 
+### Added
+
+- Round plans now report how many shares helpers accepted, how many reached
+  their placement target and how many the helper quorum confirmed.
+
 ## v5.5.2-rc.7 (2026-12-22)
 
 ### Changed
