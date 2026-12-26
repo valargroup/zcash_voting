@@ -121,7 +121,7 @@ pub(crate) fn project(
         .values()
         .any(|phase| *phase != DelegationPhase::Prepared)
         || !votes.is_empty()
-        || !snapshot.share_phases.is_empty();
+        || !snapshot.share_facts.is_empty();
     let all_decided = proposal_ids.iter().all(|&pid| match intents.get(&pid) {
         Some(Decision::Skipped) => true,
         Some(Decision::Choice(choice)) => {
@@ -145,16 +145,16 @@ pub(crate) fn project(
                     )
             })
             || snapshot
-                .share_phases
-                .iter()
-                .any(|(bundle_index, proposal_id, _, _)| {
+                .share_facts
+                .keys()
+                .any(|(bundle_index, proposal_id, _)| {
                     !stale_vote_keys.contains(&(*bundle_index, *proposal_id))
                         && matches!(intents.get(proposal_id), Some(Decision::Choice(_)))
                 });
     let completed_for_display = completed_vote_artifact && !blocking_recovery;
     let voted_at = snapshot
-        .shares
-        .iter()
+        .share_facts
+        .values()
         .map(|share| share.created_at)
         .filter(|created_at| *created_at > 0)
         .max();
@@ -235,7 +235,7 @@ pub(crate) fn project(
     work_summary.needs_delegation_signing =
         !work_summary.delegation_bundles_needing_signing.is_empty();
 
-    let has_unconfirmed_shares = snapshot.shares.iter().any(|share| !share.confirmed);
+    let has_unconfirmed_shares = snapshot.share_facts.values().any(|share| !share.confirmed);
 
     // Once a persisted plan carries the designation it is what will be
     // executed, whatever the current roster derives; report that marker, and
@@ -244,12 +244,10 @@ pub(crate) fn project(
         round_immediate_share_key(bundles.iter().copied().max(), &obligations.choice_proposals)
     });
     let immediate_share_confirmed = immediate_share_key.as_ref().is_some_and(|key| {
-        snapshot.shares.iter().any(|share| {
-            share.bundle_index == key.bundle_index
-                && share.proposal_id == key.proposal_id
-                && share.share_index == key.share_index
-                && share.confirmed
-        })
+        snapshot
+            .share_facts
+            .get(&(key.bundle_index, key.proposal_id, key.share_index))
+            .is_some_and(|share| share.confirmed)
     });
 
     Ok(RoundPlan {

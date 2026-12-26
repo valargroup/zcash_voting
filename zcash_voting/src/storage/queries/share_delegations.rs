@@ -717,12 +717,21 @@ pub fn get_share_delegations(
     round_id: &str,
     wallet_id: &str,
 ) -> Result<Vec<ShareDelegationRecord>, VotingError> {
+    planning_shares(conn, round_id, wallet_id, None)
+}
+
+pub(crate) fn planning_shares(
+    conn: &Connection,
+    round_id: &str,
+    wallet_id: &str,
+    bundle: Option<u32>,
+) -> Result<Vec<ShareDelegationRecord>, VotingError> {
     load_share_delegations(
         conn,
         "SELECT bundle_index, proposal_id, share_index, sent_to_urls, ambiguous_urls, attempting_urls, target_count, nullifier, confirmed, submit_at, created_at, round_id \
          FROM share_delegations WHERE round_id = :round_id AND wallet_id = :wallet_id \
-         ORDER BY proposal_id, share_index",
-        named_params! { ":round_id": round_id, ":wallet_id": wallet_id },
+         AND (:bundle IS NULL OR bundle_index = :bundle) ORDER BY proposal_id, share_index",
+        named_params! { ":round_id": round_id, ":wallet_id": wallet_id, ":bundle": bundle },
     )
 }
 

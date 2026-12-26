@@ -24,9 +24,9 @@ pub use share_delegations::{
 pub(crate) use share_delegations::{
     add_ambiguous_servers_for_generation, add_attempting_server_for_generation,
     add_sent_servers_for_generation, add_sent_servers_preserving_schedule_for_generation,
-    get_share_delegation, mark_share_confirmed, record_share_delegation_for_vote_generation,
-    remove_attempting_server_for_generation, share_is_confirmed_for_generation,
-    ShareAttemptReservation,
+    get_share_delegation, mark_share_confirmed, planning_shares,
+    record_share_delegation_for_vote_generation, remove_attempting_server_for_generation,
+    share_is_confirmed_for_generation, ShareAttemptReservation,
 };
 
 const NOTE_IDENTITY_HASH_BYTES: usize = 32;
@@ -3848,7 +3848,7 @@ pub fn get_vote_tx_hash(
 }
 
 /// One vote row as round planning reads it: the stored choice, the
-/// version-17 projection columns, and the raw recovery JSON.
+/// version-17 projection columns, and whether recovery is available.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VoteRecoveryRow {
     pub(crate) bundle_index: u32,
@@ -3856,7 +3856,7 @@ pub(crate) struct VoteRecoveryRow {
     pub(crate) choice: u32,
     pub(crate) tx_hash: Option<String>,
     pub(crate) vc_tree_position: Option<i64>,
-    pub(crate) commitment_bundle_json: Option<String>,
+    pub(crate) has_recovery: bool,
 }
 
 /// Every vote row of one wallet's round, ordered by bundle then proposal.
@@ -3864,19 +3864,21 @@ pub(crate) fn vote_recovery_rows(
     conn: &Connection,
     round_id: &str,
     wallet_id: &str,
+    bundle: Option<u32>,
 ) -> Result<Vec<VoteRecoveryRow>, VotingError> {
     let mut stmt = conn
         .prepare(
             "SELECT bundle_index, proposal_id, choice, tx_hash, vc_tree_position,
-                    commitment_bundle_json
+                    commitment_bundle_json IS NOT NULL
              FROM votes
              WHERE round_id = :round_id AND wallet_id = :wallet_id
+               AND (:bundle IS NULL OR bundle_index = :bundle)
              ORDER BY bundle_index, proposal_id",
         )
         .map_err(|e| VotingError::from_sqlite("prepare vote recovery rows", &e))?;
     let rows = stmt
         .query_map(
-            named_params! { ":round_id": round_id, ":wallet_id": wallet_id },
+            named_params! { ":round_id": round_id, ":wallet_id": wallet_id, ":bundle": bundle },
             |row| {
                 Ok(VoteRecoveryRow {
                     bundle_index: row.get::<_, i64>(0)? as u32,
@@ -3884,7 +3886,7 @@ pub(crate) fn vote_recovery_rows(
                     choice: row.get::<_, i64>(2)? as u32,
                     tx_hash: row.get(3)?,
                     vc_tree_position: row.get(4)?,
-                    commitment_bundle_json: row.get(5)?,
+                    has_recovery: row.get(5)?,
                 })
             },
         )
