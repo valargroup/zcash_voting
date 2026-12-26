@@ -55,11 +55,17 @@ pub(super) fn needs_delegation_signer(step: &NextStep) -> bool {
 pub(super) fn prioritize_immediate_bundle(
     candidates: &mut [NextStep],
     designated: u32,
-    limit: usize,
+    available: usize,
+    preferred: &[NextStep],
 ) {
     // Recovery and signing work keep their original precedence. Multiple
     // proposals in one bundle occupy a single dispatch slot.
-    let mut earlier = std::collections::BTreeSet::new();
+    // Retries and continuations consume slots even when they follow the
+    // designated cast in plan order. Count each bundle only once.
+    let mut earlier: std::collections::BTreeSet<_> = preferred.iter().map(bundle_index).collect();
+    if earlier.len() >= available || earlier.contains(&designated) {
+        return;
+    }
     for index in 0..candidates.len() {
         let step = &candidates[index];
         if lock_scope(step) == StepLockScope::Round || !matches!(step, NextStep::CastVote { .. }) {
@@ -67,7 +73,7 @@ pub(super) fn prioritize_immediate_bundle(
         }
         let bundle = bundle_index(step);
         if bundle == designated {
-            if earlier.len() >= limit {
+            if earlier.len() >= available {
                 candidates[..=index].rotate_right(1);
             }
             break;
