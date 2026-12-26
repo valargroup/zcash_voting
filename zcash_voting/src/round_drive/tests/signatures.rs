@@ -181,6 +181,33 @@ async fn the_handoff_names_every_unsigned_bundle_not_only_one_wave() {
 }
 
 #[tokio::test]
+async fn immediate_bundle_starts_preparation_with_its_own_signing_context() {
+    let database = database_with_bundles(15);
+    let executor = executor_over(Arc::clone(&database));
+    decide_ballot(&executor);
+    let events = RecordingReporter::default();
+    let report = RoundDriver::new(&executor)
+        .run(
+            &DriftingSigningHost::new(database),
+            &ChainSubmissionControl::new(1),
+            &events,
+        )
+        .await;
+    // Only the first dispatch signs for itself. The remaining bundles need
+    // stored signatures before the driver can launch the wave.
+    let RoundQuiescence::NeedsDelegationSignatures { bundles } = report.quiescence else {
+        panic!("expected a signing handoff, got {:?}", report.quiescence);
+    };
+    assert_eq!(bundles, (0..14).collect::<Vec<_>>());
+    assert!(!events
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|event| matches!(event, RoundDriveEvent::StepSelected { .. })));
+}
+
+#[tokio::test]
 async fn promoted_bundle_receives_the_first_signing_context() {
     // Only the first dispatch signs for itself. All other bundles need stored signatures.
     let database = database_with_bundles(15);

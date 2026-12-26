@@ -268,3 +268,36 @@ fn multiple_proposals_and_retries_on_one_bundle_occupy_one_slot() {
     );
     assert_eq!(candidates, original);
 }
+
+#[test]
+fn preparation_only_passes_other_fresh_preparations_when_slots_are_short() {
+    use crate::round_drive::selection::prioritize_immediate_bundle;
+    let delegate = |bundle_index| NextStep::Delegate { bundle_index };
+    let original: Vec<_> = (0..6).map(delegate).collect();
+    let mut candidates = original.clone();
+    prioritize_immediate_bundle(&mut candidates, 4, 5, &[]);
+    assert_eq!(candidates, original);
+    let preferred = [delegate(1), delegate(3)];
+    prioritize_immediate_bundle(&mut candidates, 5, 2, &preferred);
+    assert_eq!(candidates, original);
+    prioritize_immediate_bundle(&mut candidates, 5, 3, &preferred);
+    assert_eq!(
+        next_dispatches(&candidates, &[], &preferred, 3, 10, true),
+        [delegate(1), delegate(3), delegate(5)]
+    );
+
+    for barrier in [
+        NextStep::AdvanceDelegation { bundle_index: 1 },
+        NextStep::AdvanceImportedDelegation { bundle_index: 1 },
+        NextStep::CastVote {
+            bundle_index: 1,
+            proposal_id: 1,
+            choice: 0,
+        },
+    ] {
+        let original = [delegate(0), barrier, delegate(2)];
+        let mut candidates = original.clone();
+        prioritize_immediate_bundle(&mut candidates, 2, 1, &[]);
+        assert_eq!(candidates, original);
+    }
+}
