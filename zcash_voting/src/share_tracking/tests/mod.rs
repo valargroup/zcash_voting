@@ -613,6 +613,7 @@ mod batch_report;
 mod confirmation;
 mod delivery_plan;
 mod initial_delivery;
+mod partial_wave;
 mod queued_delivery;
 mod recovery;
 mod timing_policy;

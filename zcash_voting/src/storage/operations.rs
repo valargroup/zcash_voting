@@ -3276,6 +3276,7 @@ impl VotingDb {
             new_urls,
             None,
             true,
+            &[],
         )? {
             Ok(())
         } else {
@@ -3298,6 +3299,7 @@ impl VotingDb {
         new_urls: &[String],
         expected_nullifier: Option<&[u8]>,
         reset_submit_at: bool,
+        wave: &[String],
     ) -> Result<bool, VotingError> {
         let mut conn = self.conn();
         let tx = conn
@@ -3326,6 +3328,7 @@ impl VotingDb {
                 share_index,
                 new_urls,
                 expected_nullifier,
+                wave,
             )
         }?;
         tx.commit().map_err(|e| {

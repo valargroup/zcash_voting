@@ -269,3 +269,62 @@ async fn full_ballot_delivers_592_shares_with_bounded_admission() {
         && share.ambiguous_urls.is_empty()
         && share.attempting_urls.is_empty()));
 }
+
+#[tokio::test(start_paused = true)]
+async fn saved_acceptances_admit_another_share_while_siblings_are_pending() {
+    let fixture = Fixture::with_helpers(2, 20);
+    let gate = Arc::new(Semaphore::new(0));
+    let transport = ScriptedTransport::new({
+        let gate = gate.clone();
+        move |_| ReplyPlan {
+            gate: Some(gate.clone()),
+            ..Default::default()
+        }
+    });
+    let observe = async {
+        transport.wait_for(125).await;
+        // Three POST slots are unused. Two saved copies make room for a
+        // five-target share even though no previous share has finished.
+        gate.add_permits(2);
+        transport.wait_for(130).await;
+        let rows = share::list(&fixture.db, ROUND_ID).unwrap();
+        assert_eq!(rows.len(), 26);
+        assert_eq!(rows.iter().map(|r| r.sent_to_urls.len()).sum::<usize>(), 2);
+        assert_eq!(
+            rows.iter().map(|r| r.attempting_urls.len()).sum::<usize>(),
+            128
+        );
+        gate.add_permits(160);
+    };
+    let (reports, ()) = tokio::join!(fixture.deliver(transport.clone(), &uncancelled), observe);
+    assert_complete(reports, 2);
+    assert_eq!(transport.count(), 160);
+    assert_eq!(transport.peak.load(Ordering::SeqCst), 128);
+}
+
+#[tokio::test(start_paused = true)]
+async fn rejected_target_keeps_room_for_a_slow_replacement() {
+    let fixture = Fixture::with_helpers(4, 20);
+    let seen = Mutex::new(HashMap::new());
+    let transport = ScriptedTransport::new(move |wire| {
+        let mut seen = seen.lock().unwrap();
+        let ordinal = seen
+            .entry((wire.proposal_id, wire.share_index))
+            .or_insert(0);
+        *ordinal += 1;
+        ReplyPlan {
+            status: if *ordinal == 5 { 400 } else { 200 },
+            delay: Duration::from_secs(29),
+            ..Default::default()
+        }
+    });
+    let reports = fixture.deliver(transport.clone(), &uncancelled).await;
+    assert_complete(reports, 4);
+    assert_eq!(transport.count(), 384);
+    assert!(transport.peak.load(Ordering::SeqCst) <= 128);
+    let rows = share::list(&fixture.db, ROUND_ID).unwrap();
+    assert_eq!(rows.len(), 64);
+    assert!(rows.iter().all(|row| row.sent_to_urls.len() == 5
+        && row.ambiguous_urls.is_empty()
+        && row.attempting_urls.is_empty()));
+}

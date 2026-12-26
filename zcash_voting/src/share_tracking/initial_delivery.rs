@@ -95,6 +95,7 @@ async fn submit_share_to_canonical_helpers(
         planned,
         fallback,
         persisted_delivery,
+        &|| {},
         cancel,
     )
     .await
@@ -187,6 +188,7 @@ async fn dispatch_share_to_canonical_helpers(
     planned: &[String],
     fallback: &[String],
     persisted_delivery: ShareDelegationRecord,
+    accepted: &(dyn Fn() + Send + Sync),
     cancel: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<ShareSubmissionReport, VotingError> {
     let expected_nullifier = persisted_delivery.nullifier.clone();
@@ -216,24 +218,22 @@ async fn dispatch_share_to_canonical_helpers(
             && !delivery_state.outcome_unknown_urls().contains(url)
             && !delivery_state.in_flight_urls().contains(url)
     });
-    let definite_acceptance_target = params.target_count.min(
-        delivery_state
-            .accepted_urls()
-            .len()
-            .saturating_add(remaining.len()),
-    );
+    // Interrupted helpers are already excluded from the candidates. Storage
+    // counts their reservations against the placement target, so shrinking
+    // that target to the remaining candidates would charge them twice.
     let deadline = tokio::time::Instant::now()
         + Duration::from_millis(SHARE_INITIAL_DELIVERY_TIMEOUT_MILLISECONDS);
 
-    while !remaining.is_empty() && delivery_state.accepted_urls().len() < definite_acceptance_target
-    {
+    while !remaining.is_empty() && delivery_state.accepted_urls().len() < params.target_count {
         if cancel() {
             break;
         }
         // Reserve only the outstanding acceptance need. Sequential reservations
         // preserve planned-before-fallback ordering and let the durable capacity
         // check observe every reservation already made in this wave.
-        let need = definite_acceptance_target.saturating_sub(delivery_state.accepted_urls().len());
+        let need = params
+            .target_count
+            .saturating_sub(delivery_state.accepted_urls().len());
         let mut wave: Vec<String> = Vec::new();
         let mut stop_after_wave = false;
         while wave.len() < need && !remaining.is_empty() {
@@ -275,7 +275,7 @@ async fn dispatch_share_to_canonical_helpers(
                 proposal_id: params.proposal_id,
                 share_index: params.share_index,
                 server_url: &server_url,
-                target_count: definite_acceptance_target,
+                target_count: params.target_count,
                 submit_at: params.submit_at,
             };
             match share::begin_delivery_attempt_for_generation(
@@ -308,6 +308,17 @@ async fn dispatch_share_to_canonical_helpers(
         }
 
         let placement_fleet = candidates.as_slice();
+        let attempt_for = |server_url| share::ShareDeliveryAttemptParams {
+            round_id: params.round_id,
+            bundle_index: params.bundle_index,
+            proposal_id: params.proposal_id,
+            share_index: params.share_index,
+            server_url,
+            target_count: params.target_count,
+            submit_at: params.submit_at,
+        };
+
+        let dispatch_order = wave.as_slice();
         let posts = wave.iter().map(|server_url| async move {
             // Waiting consumes the fan-out budget, but an unsent reservation
             // must remain a definite failure on cancellation or expiry.
@@ -344,7 +355,7 @@ async fn dispatch_share_to_canonical_helpers(
                 return Err(stale_delivery_error(params));
             }
             let remaining_time = deadline.saturating_duration_since(tokio::time::Instant::now());
-            Ok(tokio::time::timeout_at(
+            let reply = tokio::time::timeout_at(
                 deadline,
                 client.submit_share_with_timeout(
                     server_url,
@@ -355,85 +366,61 @@ async fn dispatch_share_to_canonical_helpers(
                     Some(deadline),
                 ),
             )
-            .await)
+            .await;
+            drop(_permit);
+            // A slow sibling must not hold capacity for an already saved copy.
+            if matches!(reply, Ok(Ok(_))) {
+                let attempt = attempt_for(server_url);
+                let observations = client.observation_scope().for_helper(server_url);
+                observations.measure("helper::persist_acceptance", || {
+                    if !share::accept_initial_delivery(db, &attempt, generation, dispatch_order)? {
+                        return Err(stale_delivery_error(params));
+                    }
+                    Ok(())
+                })?;
+                accepted();
+            }
+            Ok(reply)
         });
         let helper_post_outcomes = futures_util::future::join_all(posts).await;
 
-        // Outcomes are applied in wave order, one at a time: each writes the
-        // durable attempt row, and a stale generation must abort before a
-        // later write can mask it.
+        // Preserve report order and decide replacements only after the wave.
+        // Successful attempts have already been saved by their POST futures.
         let mut deadline_elapsed = false;
+        let mut wave_result = Ok(());
         for (server_url, helper_post_outcome) in wave.iter().zip(helper_post_outcomes) {
-            let helper_post_outcome = helper_post_outcome?;
-            let attempt = share::ShareDeliveryAttemptParams {
-                round_id: params.round_id,
-                bundle_index: params.bundle_index,
-                proposal_id: params.proposal_id,
-                share_index: params.share_index,
-                server_url,
-                target_count: definite_acceptance_target,
-                submit_at: params.submit_at,
-            };
-            match helper_post_outcome {
-                Err(_) => {
-                    // The client returns a held definite error rather than
-                    // sleeping a retry backoff into this deadline, so an elapse
-                    // here can only cancel an in-flight HTTP attempt, whose
-                    // transport outcome is genuinely unknown; retain it for
-                    // polling.
-                    if !share::resolve_delivery_attempt_for_generation(
-                        db,
-                        &attempt,
-                        generation,
-                        share::ShareDeliveryAttemptOutcome::Ambiguous,
-                        false,
-                    )? {
-                        return Err(stale_delivery_error(params));
+            let resolved = helper_post_outcome.and_then(|reply| {
+                use share::ShareDeliveryAttemptOutcome::{Ambiguous, DefiniteFailure};
+                let outcome = match reply {
+                    Ok(Ok(_)) => return delivery_state.mark_accepted(server_url),
+                    Err(_) => {
+                        // Only an in-flight POST can reach the outer timeout.
+                        // An unsent request has a definite admission error.
+                        deadline_elapsed = true;
+                        Ambiguous
                     }
-                    delivery_state.mark_outcome_unknown(server_url)?;
-                    deadline_elapsed = true;
+                    Ok(Err(error)) if error.is_ambiguous() => Ambiguous,
+                    Ok(Err(_)) => DefiniteFailure,
+                };
+                if !share::resolve_delivery_attempt_for_generation(
+                    db,
+                    &attempt_for(server_url),
+                    generation,
+                    outcome,
+                    false,
+                )? {
+                    return Err(stale_delivery_error(params));
                 }
-                Ok(Ok(_)) => {
-                    let observations = client.observation_scope().for_helper(server_url);
-                    observations.measure("helper::persist_acceptance", || {
-                        if !share::resolve_delivery_attempt_for_generation(
-                            db,
-                            &attempt,
-                            generation,
-                            share::ShareDeliveryAttemptOutcome::Accepted,
-                            false,
-                        )? {
-                            return Err(stale_delivery_error(params));
-                        }
-                        Ok(())
-                    })?;
-                    delivery_state.mark_accepted(server_url)?;
-                }
-                Ok(Err(error)) if error.is_ambiguous() => {
-                    if !share::resolve_delivery_attempt_for_generation(
-                        db,
-                        &attempt,
-                        generation,
-                        share::ShareDeliveryAttemptOutcome::Ambiguous,
-                        false,
-                    )? {
-                        return Err(stale_delivery_error(params));
-                    }
+                if outcome == Ambiguous {
                     delivery_state.mark_outcome_unknown(server_url)?;
                 }
-                Ok(Err(_)) => {
-                    if !share::resolve_delivery_attempt_for_generation(
-                        db,
-                        &attempt,
-                        generation,
-                        share::ShareDeliveryAttemptOutcome::DefiniteFailure,
-                        false,
-                    )? {
-                        return Err(stale_delivery_error(params));
-                    }
-                }
-            }
+                Ok(())
+            });
+            // Keep the first error but finish journaling independent replies.
+            // Each write checks the original generation inside its transaction.
+            wave_result = wave_result.and(resolved);
         }
+        wave_result?;
 
         if deadline_elapsed || stop_after_wave {
             break;
@@ -525,6 +512,7 @@ pub(crate) async fn submit_committed_share_to_helpers(
     request: CommittedShareSubmissionRequest<'_>,
     expected_commitment_bundle_json: &str,
     scope: &share::ShareOperationScope,
+    accepted: &(dyn Fn() + Send + Sync),
     cancel: &(dyn Fn() -> bool + Send + Sync),
 ) -> Result<ShareSubmissionReport, VotingError> {
     // Batch steps name an anchor proposal, but each concurrent share must
@@ -687,6 +675,7 @@ pub(crate) async fn submit_committed_share_to_helpers(
         &candidates[..eligible_planned_count],
         &candidates[eligible_planned_count..],
         persisted_delivery,
+        accepted,
         cancel,
     )
     .await
