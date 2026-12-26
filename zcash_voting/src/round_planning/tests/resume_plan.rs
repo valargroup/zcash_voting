@@ -1657,6 +1657,8 @@ fn lifecycle_owned_vote_without_ballot_intent_still_yields_an_advance_step() {
             proposal_id: 2,
         }]
     );
+    assert_eq!(plan.share_delivery.status, ShareDeliveryStatus::Delivering);
+    assert_eq!(plan.share_delivery.total_shares, 2);
     assert_eq!(plan.recovered_vote_work.len(), 1);
     assert_eq!(
         plan.recovered_vote_work[0].kind,
@@ -3206,6 +3208,126 @@ fn unconfirmed_shares_are_reported_without_blocking_the_round() {
 }
 
 #[test]
+fn share_delivery_survives_restart_and_distinguishes_confirmation() {
+    use ShareDeliveryStatus::*;
+    let path = std::env::temp_dir().join(format!("delivery-{}.sqlite", uuid::Uuid::new_v4()));
+    let open = || {
+        let db = VotingDb::open(path.to_str().unwrap()).unwrap();
+        db.set_wallet_id(W);
+        db
+    };
+    let db = open();
+    db.create_round(crate::Network::Testnet, &round_params(), None)
+        .unwrap();
+    db.ensure_bundles(ROUND, &[note(0)]).unwrap();
+    db.set_ballot_intent(ROUND, 1, Decision::Choice(0), 3)
+        .unwrap();
+    db.set_ballot_intent(ROUND, 2, Decision::Skipped, 3)
+        .unwrap();
+    let progress = |db: &VotingDb| resume_plan(db, ROUND, &[1, 2]).unwrap().share_delivery;
+    assert_eq!(progress(&db).status, NotStarted);
+    assert_eq!(progress(&db).total_shares, 16);
+    confirm_vote_fixture(&db, 0, 1, 0);
+    let helpers = [
+        "https://a.example".to_string(),
+        "https://b.example".to_string(),
+    ];
+    db.record_share_delivery(ROUND, 0, 1, 0, &helpers, &[], 2, &[0; 32], 0)
+        .unwrap();
+    let partial = ShareDeliverySummary {
+        status: Delivering,
+        total_shares: 2,
+        accepted_shares: 1,
+        fully_replicated_shares: 1,
+        confirmed_shares: 0,
+    };
+    assert_eq!(progress(&db), partial);
+    db.record_share_delivery(ROUND, 0, 1, 1, &[], &helpers[..1], 2, &[1; 32], 0)
+        .unwrap();
+    assert!(db
+        .add_attempting_server(ROUND, 0, 1, 1, &helpers[1], &helpers, 2)
+        .unwrap());
+    drop(db);
+    let db = open();
+    assert_eq!(progress(&db), partial);
+    db.record_share_delivery(ROUND, 0, 1, 1, &helpers[..1], &[], 2, &[1; 32], 0)
+        .unwrap();
+    assert_eq!(
+        progress(&db),
+        ShareDeliverySummary {
+            status: PartiallyReplicated,
+            accepted_shares: 2,
+            ..partial
+        }
+    );
+    db.record_share_delivery(ROUND, 0, 1, 1, &helpers, &[], 2, &[1; 32], 0)
+        .unwrap();
+    let delivered = progress(&db);
+    assert_eq!(delivered.status, Delivered);
+    assert_eq!(delivered.fully_replicated_shares, 2);
+    assert_eq!(delivered.confirmed_shares, 0);
+    drop(db);
+    let db = open();
+    assert_eq!(progress(&db), delivered);
+    db.mark_share_confirmed(ROUND, 0, 1, 0).unwrap();
+    assert_eq!(progress(&db).status, Delivered);
+    assert_eq!(progress(&db).confirmed_shares, 1);
+    db.mark_share_confirmed(ROUND, 0, 1, 1).unwrap();
+    assert_eq!(progress(&db).status, Confirmed);
+    assert_eq!(progress(&db).confirmed_shares, 2);
+    drop(db);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn share_delivery_includes_confirmed_votes_without_ballot_intent() {
+    let db = db_with_bundle();
+    db.set_ballot_intent(ROUND, 1, Decision::Choice(0), 3)
+        .unwrap();
+    confirm_vote_fixture(&db, 0, 1, 0);
+    record_all_confirmed_share_fixtures(&db, 0, 1);
+    confirm_vote_fixture(&db, 0, 2, 1);
+    assert_eq!(
+        db.ballot_intents(ROUND).unwrap(),
+        vec![(1, Decision::Choice(0))]
+    );
+
+    // Leaving the roster cannot erase the second vote's outstanding shares.
+    for roster in [&[1, 2][..], &[1][..]] {
+        let plan = resume_plan(&db, ROUND, roster).unwrap();
+        assert!(plan
+            .next_steps
+            .iter()
+            .any(|step| matches!(step, NextStep::SubmitShares { proposal_id: 2, .. })));
+        assert_eq!(
+            plan.share_delivery,
+            ShareDeliverySummary {
+                status: ShareDeliveryStatus::Delivering,
+                total_shares: 4,
+                accepted_shares: 2,
+                fully_replicated_shares: 2,
+                confirmed_shares: 2,
+            }
+        );
+    }
+}
+
+#[test]
+fn an_uncast_choice_prevents_premature_share_completion() {
+    let db = db_with_bundle();
+    db.set_ballot_intent(ROUND, 1, Decision::Choice(0), 3)
+        .unwrap();
+    db.set_ballot_intent(ROUND, 2, Decision::Choice(1), 3)
+        .unwrap();
+    confirm_vote_fixture(&db, 0, 1, 0);
+    record_all_confirmed_share_fixtures(&db, 0, 1);
+    let summary = resume_plan(&db, ROUND, &[1, 2]).unwrap().share_delivery;
+    assert_eq!(summary.total_shares, 18);
+    assert_eq!(summary.confirmed_shares, 2);
+    assert_eq!(summary.status, ShareDeliveryStatus::Delivering);
+}
+
+#[test]
 fn accepted_helper_share_confirmation_is_nonblocking_display_work() {
     let db = db_with_bundle();
     db.set_ballot_intent(ROUND, 2, Decision::Choice(1), 3)
@@ -3225,6 +3347,13 @@ fn accepted_helper_share_confirmation_is_nonblocking_display_work() {
             proposal_id: 2,
             share_index: 0
         }]
+    );
+    assert_eq!(plan.share_delivery.total_shares, 1);
+    assert_eq!(plan.share_delivery.accepted_shares, 1);
+    // Legacy receipts have no recorded placement target.
+    assert_eq!(
+        plan.share_delivery.status,
+        ShareDeliveryStatus::PartiallyReplicated
     );
     assert!(plan.pending_recovery);
     assert!(!plan.blocking_recovery);

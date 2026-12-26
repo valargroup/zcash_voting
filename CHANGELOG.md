@@ -6,6 +6,402 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+<<<<<<< HEAD
+=======
+### Changed
+
+- Prepare helper delivery plans together before broadcasting a vote bundle.
+  Report bundle preparation and the work inside its write transaction separately
+  from each proposal’s own planning time.
+
+### Added
+
+- Round plans now report how many shares helpers accepted, how many reached
+  their placement target and how many the helper quorum confirmed.
+
+## v5.5.2-rc.7 (2026-12-22)
+
+### Changed
+
+- Use the wallet facade, client backend and SQLite 0.2.0-rc.14 together with
+  PCZT 0.2.0-rc.9. Wallets can opt in to spending a public transparent coin only
+  once it's been seen unspent through the latest block. Voting formats and
+  database schemas are unchanged.
+
+## v5.5.2-rc.6 (2026-12-21)
+
+### Changed
+
+- Use the wallet facade, client backend and SQLite 0.2.0-rc.13 together.
+  Applications that match exhaustively on `NoteSelection` must handle
+  `ProactiveConsolidation`. Voting formats and database schemas are unchanged.
+
+## v5.5.2-rc.5 (2026-12-19)
+
+### Changed
+
+- Use the wallet facade, client backend and SQLite 0.2.0-rc.12 together.
+  Wallets can now use temporary change reservations and the updated confirmation
+  rules for shielding PQ transparent funds. The wallet database adds a table
+  for change reservations. Voting formats and the voting database are unchanged.
+
+## v5.5.2-rc.4 (2026-12-18)
+
+### Changed
+
+- Use wallet and SQLite 0.2.0-rc.10 with client backend 0.2.0-rc.9 and PCZT
+  0.2.0-rc.8. Update the voting circuits, PIR and commitment tree dependencies
+  to their matching rc.3 releases. Voting formats and the database schema are unchanged.
+
+## v5.5.2-rc.3 (2026-12-16)
+
+### Changed
+
+- Align the default backend with wallet libraries 0.2.0-rc.8 so applications
+  can share one PCZT version with offline signers. The voting formats, database
+  schema, circuits and commitment tree are unchanged.
+
+## v5.5.2-rc.2 (2026-12-16)
+
+### Changed
+
+- Use Common 7.0.1-rc.3 and wallet 0.2.0-rc.7 with the matching voting circuits
+  and PIR libraries. Update `vote-commitment-tree` to 0.10.1-rc.2 and
+  `vote-commitment-tree-client` to 0.12.1-rc.2. Voting formats are unchanged.
+
+## v5.5.2-rc.1 (2026-12-15)
+
+### Changed
+
+- Align the default backend with Common 7.0.1-rc.1 and wallet 0.2.0-rc.4.
+  Update `vote-commitment-tree` to 0.10.1-rc.1 and its client to 0.12.1-rc.1
+  together. Both share the new voting circuit and private retrieval dependencies.
+  The voting database schema and wire formats are unchanged. The wallet
+  database adds coinbase status for compact PQ transparent transactions.
+
+## v5.5.1
+
+### Changed
+
+- Pin the default backend to wallet 0.2.0-rc.3 so clients can report settled
+  PQ transparent balances without requesting a second key from the signer.
+  This update adds no database migration relative to 5.5.0.
+
+## v5.5.0
+
+The default backend moves to Common 7 and wallet 0.2.0-rc.2. Upgrade
+`vote-commitment-tree` to 0.10.0 and its client to 0.12.0 together.
+Read the [migration guide](docs/migrating-to-5.5.md) before opening a
+wallet. The changes below include fixes also shipped in 5.4.1 and 5.4.2.
+
+### Added
+
+- Delegation requests now tell the vote chain which circuit key made their
+  proof. The SDK records a fingerprint of the delegation verifying key when it
+  proves, saves it beside the proof, and sends it in the
+  `X-Vote-Delegation-Key-V1` request header on `delegate-vote` and
+  `delegate-and-cast-vote-batch`. A vote chain that supports the header answers
+  a wallet built against another circuit with a distinct rejection (module
+  code 50, "update the app") instead of an unexplained invalid proof. Request
+  bodies, signatures, and generation digests are unchanged, and older vote
+  chains ignore the header.
+  - `DelegationProofResult::key_fingerprint` and
+    `DelegationSubmission::proof_key_fingerprint` are new public fields; code
+    that builds either struct with a literal must set them.
+  - An app that broadcasts a delegation itself should send the header from
+    `DelegationSubmission::proof_key_fingerprint`, using
+    `delegation_key_fingerprint::DELEGATION_KEY_FINGERPRINT_HEADER`. A custom
+    `ChainTransport` must keep forwarding every header on the request.
+  - The voting database moves to schema version 25, which adds one nullable
+    column. Existing rounds and proofs are preserved; a proof saved by an
+    earlier version is sent without a fingerprint.
+
+### Changed
+
+- Keep voting with the existing Ironwood V3 format independent of later
+  consensus branch IDs. Eligibility uses NU6.3 activation at the stored
+  snapshot height, and TX1 retains its fixed V6 / NU6.3 signing profile.
+  Legacy branch-ID arguments are now ignored instead of checked against the
+  compiled upgrade schedule; provider errors still propagate. Changes to
+  note, tree, or circuit formats still require explicit support.
+- Lower the per-share helper target cap from 10 to 5. Fleets of 10 or more
+  helpers now send each share to 5 helpers instead of half the fleet, and
+  fleets of 9 or fewer keep half rounded up. Durable plans stored with a
+  higher target are clamped to 5 when read. The readiness race and the
+  planning pool still use half the fleet capped at 10, so each share's 5
+  helpers come from the same pool as before. `share_helper_readiness_target_count`
+  exposes that readiness target.
+- Fetch PIR proofs five at a time (one bundle's note slots), one fetch at a
+  time per process. Wallets
+  with many notes or slow uplinks no longer upload every 1.6 MB tier-1 query
+  at once. Every chunk is still sent after a failure and nothing is saved
+  unless all succeed, so the number of queries a server sees never depends on
+  which proofs failed.
+- Let the first PIR attempt use the whole 60-second budget instead of 15
+  seconds. Connection setup is still bounded at 5 seconds, and a retry still
+  runs after an early failure such as a severed upload.
+- Raise the cap on each randomized initial helper-share delay from 100 hours
+  to seven days, so a vote's shares reveal across more of a long round.
+  `SHARE_SUBMIT_AT_MAX_DELAY_SECONDS` is now seven days.
+
+### Fixed
+
+- Ledger users on Zcash app 3.11.1 or later can sign vote delegations again.
+  The app hides zero-value outputs, and TX1's only output paid the voting
+  hotkey 0 zatoshi, so the device had nothing to review. TX1 now pays the
+  hotkey 1 zatoshi from its 1-zatoshi spend, for a zero value balance, and
+  encodes as `tx1_effects` version 2. `TX1_EFFECTS_VERSION` is now `2`, and
+  `build_and_prove_delegation` proves that 1-zatoshi output.
+  - The delegation proof and its verifying key are unchanged. The vote chain
+    must accept version 2 before wallets send it, and it keeps accepting
+    version 1.
+  - Setups saved by earlier releases keep their zero-value output. Proving and
+    hotkey checks read the saved effects version, so those delegations still
+    prove and vote. With Ledger output review, an unsigned saved request is
+    rebuilt to pay 1 zatoshi before the device sees it.
+  - This release uses `voting-circuits 0.16.0`.
+
+- Delegation no longer fails for a wallet holding a note received at a
+  one-time address, such as a Vizor swap payout or refund. Note selection
+  leaves those notes out, so they carry no voting weight. Their receiving key
+  isn't the account's, so the delegation proof can't rebuild their address,
+  and the whole bundle used to fail with "reconstructed note does not match".
+  A round whose bundles were saved by an earlier release while the wallet held
+  such a note may no longer match its saved plan. Clear that round if nothing
+  was broadcast. The earlier release can't finish it either, because this
+  bug failed the bundle holding that note.
+
+- A wallet can recover an unsigned delegation that Ledger cannot display and
+  ask the voter to approve the replacement. Each saved bundle gets one
+  device-triggered retry, including a new bundle planned at a previously used index.
+  A delayed device response leaves a deleted bundle or round untouched.
+- Let the round driver cast votes for bundles imported from a delegation
+  capability. Its cast step checks each bundle against the round's voting
+  hotkey by rebuilding the VAN and the governance output note, but an
+  imported capability carries only the VAN opening. Every imported bundle
+  failed with "no delegation target binding" before a vote was built.
+  Imported bundles now check only the VAN, which still binds the hotkey, the
+  bundle's value and the round. Locally prepared bundles are checked as before.
+
+## v5.4.2
+
+Version 5.4.2 lets Ledger users delegate again by paying the voting hotkey
+1 zatoshi in TX1, which needs a vote chain that accepts TX1 effects version 2.
+It also skips one-time swap notes during delegation and keeps voting working
+when the consensus branch ID changes.
+
+### Changed
+
+- Keep voting with the existing Ironwood V3 format independent of later
+  consensus branch IDs. Eligibility uses NU6.3 activation at the stored
+  snapshot height, and TX1 retains its fixed V6 / NU6.3 signing profile.
+  Legacy branch-ID arguments are now ignored instead of checked against the
+  compiled upgrade schedule; provider errors still propagate. Changes to
+  note, tree, or circuit formats still require explicit support.
+- Build against Common versions that add later network upgrades, such as a
+  wallet's NU8 patch. Those upgrades stay inactive on regtest.
+
+### Fixed
+
+- Delegation no longer fails for a wallet holding a note received at a
+  one-time address, such as a Vizor swap payout or refund. Note selection
+  leaves those notes out, so they carry no voting weight. Their receiving key
+  isn't the account's, so the delegation proof can't rebuild their address,
+  and the whole bundle used to fail with "reconstructed note does not match".
+  A round whose bundles were saved by an earlier release while the wallet held
+  such a note may no longer match its saved plan. Clear that round if nothing
+  was broadcast. The earlier release can't finish it either, because this
+  bug failed the bundle holding that note.
+
+- Ledger users on Zcash app 3.11.1 or later can sign vote delegations again.
+  The app hides zero-value outputs, and TX1's only output paid the voting
+  hotkey 0 zatoshi, so the device had nothing to review. TX1 now pays the
+  hotkey 1 zatoshi from its 1-zatoshi spend, for a zero value balance, and
+  encodes as `tx1_effects` version 2. `TX1_EFFECTS_VERSION` is now `2`, and
+  `build_and_prove_delegation` proves that 1-zatoshi output.
+  - The delegation proof and its verifying key are unchanged. The vote chain
+    must accept version 2 before wallets send it, and it keeps accepting
+    version 1.
+  - Setups saved by earlier releases keep their zero-value output. Proving and
+    hotkey checks read the saved effects version, so those delegations still
+    prove and vote. With Ledger output review, an unsigned saved request is
+    rebuilt to pay 1 zatoshi before the device sees it.
+  - Requires `voting-circuits 0.15.1`.
+
+## v5.4.1
+
+### Changed
+
+- Fetch PIR proofs five at a time (one bundle's note slots), one fetch at a
+  time per process. Wallets with many notes or slow uplinks no longer upload
+  every 1.6 MB tier-1 query at once. Every chunk is still sent after a failure
+  and nothing is saved unless all succeed, so the number of queries a server
+  sees never depends on which proofs failed.
+- Let the first PIR attempt use the whole 60-second budget instead of 15
+  seconds. Connection setup is still bounded at 5 seconds, and a retry still
+  runs after an early failure such as a severed upload.
+
+### Fixed
+
+- Wallets can recover unsigned delegations saved before Ledger output review was
+  enabled. Recovery preserves the authorized title, amount, and voting commitment,
+  and keeps the note witnesses needed to prove the replacement.
+- After verifying the Ledger account, a wallet that receives status `0x6a80` on
+  Ironwood instruction `0x58` can call `recover_rejected_ledger_request` with
+  the rejected signing hash. Each saved bundle gets one such retry across
+  restarts. The voter reviews and approves the replacement on the device.
+  A late device reply cannot recreate a deleted round or bundle, and a newly
+  planned bundle at the same index gets its own retry.
+
+## v5.4.0
+
+Version 5.4.0 moves the default backend from Zakura Common 4.0.0 to Common
+5.4.0 and the wallet facade to `zakura-wallet-lib 0.1.0-rc9.8`. Public notes,
+addresses, witnesses, and keys on the default backend now belong to Common 5,
+so this is an opt-in upgrade despite its minor version number. The voting
+lifecycle, wire formats, vote-tree encoding, voting-sidecar schema,
+verification keys, and Rust 1.97 minimum are unchanged. The `lrz` backend keeps
+the same upstream releases. See [Migrating from 5.3 to 5.4](docs/migrating-to-5.4.md).
+
+- Zakura clients: move direct Common, wallet, circuit, and PIR dependencies to
+  the Common 5.4 matrix in the migration guide in the same change. The wallet
+  crates' rc9.7 SQLite migrations only add indexes, but rc9.7 changes some
+  wallet APIs.
+- The default backend now pins `zakura-client-backend` and
+  `zakura-client-sqlite` to `0.1.0-rc9.8` and `zakura-pczt` to `0.1.0-rc9.1`
+  directly. The facade's pre-release
+  requirements also accept later wallet pre-releases, which may move to
+  another Common family.
+- A fresh resolution of 5.2.0 or 5.3.0 without a lockfile now selects the
+  Common 5.4 wallet crates beside those releases' Common 4 crates, and does not
+  build. Keep your lockfile, or pin the wallet crates as described in
+  [Staying on 5.3](docs/migrating-to-5.4.md#staying-on-53).
+
+### Changed
+
+- Use Zakura Common 5.4.0, `voting-circuits 0.15.0`, and
+  `voting-crypto-deps 0.5.0`.
+- Use `pir-client 0.10.0`, `pir-types 0.9.0`, and `imt-tree 0.8.0`.
+- Use `zakura-wallet-lib 0.1.0-rc9.8`, and pin `zakura-client-backend` and
+  `zakura-client-sqlite` `0.1.0-rc9.8` and `zakura-pczt` `0.1.0-rc9.1` on the
+  default backend.
+- Release `vote-commitment-tree 0.9.0` and `vote-commitment-tree-client 0.11.0`
+  on the Common 5.4 family.
+
+## v5.3.0
+
+Version 5.3.0 moves the wallet facade from `zakura-wallet-lib 0.1.0-rc9.2` to
+`0.1.0-rc9.6`, which raises the minimum wallet crate versions on both
+backends. The voting lifecycle, wire formats, vote-tree encoding,
+voting-sidecar schema, and Rust 1.97 minimum are unchanged. See
+[Migrating from 5.2 to 5.3](docs/migrating-to-5.3.md).
+
+- LRZ clients: the `lrz` backend now requires the stable upstream releases
+  `zcash_primitives 0.31`, `zcash_protocol 0.11`, `zcash_client_backend 0.25`,
+  `zcash_client_sqlite 0.23`, `zcash_keys 0.17`, and `pczt 0.10` instead of
+  accepting their pre-releases. Clients already on those stable releases need
+  no other change.
+- Zakura clients: the default backend now requires `zakura-client-backend` and
+  `zakura-client-sqlite` `0.1.0-rc9.6`. Those releases change wallet APIs and
+  add wallet database migrations, including the irreversible `one_time_reset`.
+  Move direct dependencies and Git patches for those crates in the same change.
+  `zcash_voting` runs no wallet migrations, so back up and qualify existing
+  wallet databases with your own wallet upgrade before adopting this release.
+- This ships as a minor release because it raises minimums within ranges that
+  5.2.0 already accepts. The rc9.2 facade's pre-release requirements admit
+  newer `0.1.0-rc9.N` wallet crates, so a fresh resolution of 5.2.0 already
+  selects rc9.6. To keep an earlier wallet stack, stay on 5.2.x and keep your
+  wallet crate pins or lockfile. 5.3.0 cannot resolve with wallet crates older
+  than rc9.6.
+
+### Changed
+
+- Use `zakura-wallet-lib 0.1.0-rc9.6`.
+- Require `zcash_protocol 0.11` for the `lrz` backend.
+
+## v5.2.0
+
+Version 5.2.0 is the first stable release of the 5.2 line. It moves the
+default backend to Zakura Common 4.0.0 and requires Rust 1.97. Public notes,
+addresses, witnesses, and cryptographic keys must come from the matching
+dependency family, so this is an opt-in upgrade for Rust integrations despite
+its minor version number. The 5.1.x line keeps its existing dependencies. The
+voting lifecycle, wire formats, vote-tree encoding, and voting-sidecar schema
+are unchanged. See [Migrating from 5.1 to 5.2](docs/migrating-to-common-v3.md).
+
+Upgrade paths:
+
+- From 5.1.0 or a 5.1.1 prerelease, follow the migration guide. LRZ clients
+  must validate existing wallet databases before adopting 5.2. This release
+  already includes the v5.0.2 SQLite writer reservation and tree-recovery
+  fixes and v5.1.0's opt-in Ledger output review.
+- From 5.2.0-rc.2, the dependency family and public types are unchanged.
+- From 5.2.0-rc.1, move direct Common, wallet, circuit, and PIR dependencies
+  from Common v3 to the Common 4 matrix in the migration guide together.
+
+### Changed
+
+- Use published `zakura-protocol 4.0.0`, `voting-circuits 0.14.0`,
+  `voting-crypto-deps 0.4.0`, `imt-tree 0.7.0`, `pir-types 0.8.0`,
+  `pir-client 0.9.0`, and `zakura-wallet-lib 0.1.0-rc9.2`. The alternate LRZ
+  backend adapts to upstream's fallible viewing-key encoding, non-expiring
+  address constructors, and caller-supplied PCZT signing RNG.
+- Accept Ironwood snapshots on the NU7 consensus branch in addition to NU6.3,
+  and activate NU7 on `Network::Regtest` at height 11. The delegation signing
+  transaction (TX1) keeps the fixed V6 / NU6.3 signing profile for NU7
+  snapshots, so existing vote chains verify NU7 delegations without an
+  upgrade. Ironwood note and bundle versions are unchanged.
+- Release `vote-commitment-tree 0.8.1` and `vote-commitment-tree-client 0.10.1`.
+  Their backend features now enable only the field and Poseidon dependencies
+  instead of the full Orchard cryptography bundle. Public APIs, tree hashes,
+  and wire formats are unchanged.
+- Build the lightwalletd gRPC client without Tonic's default server and Axum
+  router dependencies. Public APIs are unchanged.
+
+## v5.2.0-rc.2
+
+Version 5.2.0-rc.2 moves the default backend from Zakura Common v3 to Common
+4.0.0. This changes the public cryptographic type family again for
+integrations qualifying 5.2.0-rc.1: upgrade direct Common, wallet, circuit, and
+PIR dependencies together. The voting lifecycle, wire formats, vote-tree
+encoding, and voting-sidecar schema remain unchanged, and Rust 1.97 remains
+the minimum. As with rc.1, this is an opt-in upgrade for the 5.2 line only;
+5.1.x keeps its existing dependencies. See
+[Migrating from 5.1 to 5.2](docs/migrating-to-common-v3.md).
+
+### Changed
+
+- Use published `zakura-protocol 4.0.0`, `voting-circuits 0.14.0`,
+  `voting-crypto-deps 0.4.0`, `imt-tree 0.7.0`, `pir-types 0.8.0`,
+  `pir-client 0.9.0`, and `zakura-wallet-lib 0.1.0-rc9.2`.
+- Release `vote-commitment-tree 0.8.0` and
+  `vote-commitment-tree-client 0.10.0` with the matching cryptographic types.
+
+## v5.2.0-rc.1
+
+Version 5.2 moves the default backend from Zakura Common v2 to v3 and requires
+Rust 1.97. Public notes, addresses, witnesses, and cryptographic keys must come
+from the matching dependency family. The voting lifecycle and voting-sidecar
+schema remain unchanged.
+The 5.1.x line keeps its existing dependencies; LRZ clients must opt into 5.2
+after adapting and validating their integration, including existing wallet
+databases. See [Migrating from 5.1 to 5.2](docs/migrating-to-common-v3.md).
+
+### Changed
+
+- Use published `voting-circuits 0.13.0`, `voting-crypto-deps 0.3.0`,
+  `imt-tree 0.6.0`, `pir-types 0.7.0`, `pir-client 0.8.0`, and
+  `zakura-wallet-lib 0.1.0-rc8`; remove the temporary source pins.
+- Release `vote-commitment-tree 0.7.0` and
+  `vote-commitment-tree-client 0.9.0` with the matching cryptographic types.
+- Adapt the alternate upstream backend to its fallible viewing-key encoding,
+  non-expiring address constructors, and caller-supplied PCZT signing RNG.
+  Keep vote-tree frontiers on their own tree API rather than Orchard's.
+- Include the SQLite writer reservation and tree-recovery fixes from v5.0.2,
+  and the opt-in Ledger output review from v5.1.0. These changes are already
+  present for integrations upgrading from those versions.
+
+>>>>>>> 650373a (Report helper delivery and confirmation separately in round plans (#458))
 ## v5.1.1-rc.3
 
 `zcash_voting` 5.1.1-rc.3 keeps the 5.1.1-rc.2 dependency stack and gates the

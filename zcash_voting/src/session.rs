@@ -712,10 +712,15 @@ pub struct CompletedVoteDisplay {
     pub voted_at: Option<u64>,
 }
 
+pub use crate::wire::{ShareDeliveryStatus, ShareDeliverySummary};
+
 /// Derived resume state for one round.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoundPlan {
     pub round_id: String,
+    /// Historical helper receipts and confirmations, independent of foreground
+    /// recovery, immediate-share confirmation and current fleet health.
+    pub share_delivery: ShareDeliverySummary,
     /// True iff any recovery step remains (`!next_steps.is_empty()`).
     pub pending_recovery: bool,
     /// Ordered remaining recovery work.
