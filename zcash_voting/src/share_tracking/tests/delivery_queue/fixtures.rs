@@ -211,3 +211,20 @@ pub(super) fn assert_complete(
 pub(super) fn uncancelled() -> bool {
     false
 }
+
+pub(super) struct Sidecar(pub std::path::PathBuf);
+impl Drop for Sidecar {
+    fn drop(&mut self) {
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", self.0.display()));
+        }
+    }
+}
+impl Sidecar {
+    pub fn new() -> Self {
+        Sidecar(std::env::temp_dir().join(format!(
+        "helper-queue-{}-{}.sqlite", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    )))
+    }
+}

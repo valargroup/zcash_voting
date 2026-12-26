@@ -85,18 +85,7 @@ async fn waiting_in_queue_does_not_spend_the_next_shares_fanout_budget() {
 
 #[tokio::test(start_paused = true)]
 async fn reopened_database_reuses_plans_and_only_delivers_unsent_proposals() {
-    struct Sidecar(std::path::PathBuf);
-    impl Drop for Sidecar {
-        fn drop(&mut self) {
-            for suffix in ["", "-wal", "-shm"] {
-                let _ = std::fs::remove_file(format!("{}{suffix}", self.0.display()));
-            }
-        }
-    }
-    let sidecar = Sidecar(std::env::temp_dir().join(format!(
-        "helper-queue-{}-{}.sqlite", std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-    )));
+    let sidecar = Sidecar::new();
     fn plans(db: &VotingDb) -> Vec<(String, String)> {
         db.conn().prepare("SELECT commitment_bundle_json, share_plans_json FROM helper_share_plans ORDER BY proposal_id")
             .unwrap().query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().map(Result::unwrap).collect()

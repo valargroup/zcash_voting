@@ -453,6 +453,10 @@ fn db_with_round_and_bundle() -> VotingDb {
 }
 
 fn seed_round_and_bundle(db: &VotingDb) {
+    seed_round_with_notes(db, &[note(0)]);
+}
+
+fn seed_round_with_notes(db: &VotingDb, notes: &[NoteInfo]) {
     db.create_round(
         crate::Network::Testnet,
         &RoundParams {
@@ -465,7 +469,7 @@ fn seed_round_and_bundle(db: &VotingDb) {
         None,
     )
     .unwrap();
-    db.ensure_bundles(ROUND_ID, &[note(0)]).unwrap();
+    db.ensure_bundles(ROUND_ID, notes).unwrap();
 }
 
 fn seed_recoverable_vote(db: &VotingDb) {

@@ -560,9 +560,16 @@ mechanism is in children, one per responsibility — `run_loop`, `selection`,
   boundary, so the step that follows plans against the clock it actually runs
   under. This does not weaken "scope is captured once": each step still
   captures one context at entry and reads it for its whole duration.
-- **All bundle obligations share rolling admission.** At most
-  `max_bundle_concurrency` obligations run at once (default five), and at most
-  one belongs to each bundle. Proposal anchors resolving to the same atomic
+- **Confirmed deliveries can overlap new bundle work.** With limit
+  `max_bundle_concurrency` (default five), at most that many obligations can
+  still prove or perform chain work. When a step enters final delivery of
+  confirmed votes, wake the driver to replan and refill its slot. Keep the
+  step in the run until its delivery and ledger are complete. With D such
+  steps, admit at most `limit + min(D, limit)` live obligations in total.
+  A limit of one and `StopRound` remain serial. Helper permits, the immediate
+  share gate, and cancellation still apply. Admission accounting is local
+  to the run. A restart uses the durable plan and saved acceptances.
+  At most one live step belongs to each bundle. Proposal anchors resolving to the same atomic
   cast are one dispatch. Reserve dispatch budget before launching an executor
   call, including calls that eventually return `NoWork`.
   On each completion, retain its effects before invoking host completion
@@ -592,6 +599,10 @@ mechanism is in children, one per responsibility — `run_loop`, `selection`,
   outcomes; among terminal outcomes from admitted operations, the earliest
   dispatch sequence selects the final reason.
   (`a_finished_pipeline_refills_while_an_original_bundle_remains_blocked`,
+  `parallel_runs_bound_replacements_while_serial_runs_wait_for_delivery`,
+  `cancellation_during_overlap_drains_started_steps_and_stops_admission`,
+  `reopened_round_delivers_only_the_bundles_outside_the_dispatch_budget`,
+  `failed_delivery_isolates_only_its_bundle_while_replacements_finish`,
   `one_bundle_slot_keeps_bundle_steps_serial`,
   `dispatch_budget_is_not_overshot_by_concurrent_launches`,
   `stop_round_ends_at_the_first_failure`).
@@ -987,9 +998,13 @@ Conformance is demonstrated by behavior. Tests cover:
   (`round_drive::tests::selection`,
   `immediate_bundle_starts_preparation_with_its_own_signing_context`,
   `immediate_cast_takes_the_slot_its_preparation_releases`);
-- independent bundle-locked steps overlap only up to the configured limit and
-  never overshoot the remaining dispatch budget
+- parallel steps respect the configured limit before delivery, the total
+  live-step bound during delivery, and the remaining dispatch budget
   (`bundle_steps_run_up_to_the_configured_limit`,
+  `parallel_runs_bound_replacements_while_serial_runs_wait_for_delivery`,
+  `cancellation_during_overlap_drains_started_steps_and_stops_admission`,
+  `reopened_round_delivers_only_the_bundles_outside_the_dispatch_budget`,
+  `failed_delivery_isolates_only_its_bundle_while_replacements_finish`,
   `one_bundle_slot_keeps_bundle_steps_serial`,
   `dispatch_budget_is_not_overshot_by_concurrent_launches`);
 - every step observation names its step, including the subjectless chain

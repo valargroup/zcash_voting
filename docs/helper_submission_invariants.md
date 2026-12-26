@@ -1114,6 +1114,12 @@ immediate share, or a missing confirmed VC position fail before network I/O.
 The raw per-share executor is
 crate-private, and there is no public post-hoc delivery mutator.
 
+The round driver may start another bundle while a confirmed vote is
+delivering. The original step still owns its bundle lock and remains
+subject to the same helper limits and cancellation checks. See
+[round admission](round_orchestration_invariants.md) and
+`cancellation_during_overlap_drains_started_steps_and_stops_admission`.
+
 The private `vote/share_delivery` package owns the shared initial-delivery
 queue. Both singleton `ConfirmedVote` submission and completion of a confirmed
 atomic unit use this implementation and the same admission semaphore. Unit
