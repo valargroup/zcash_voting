@@ -90,7 +90,10 @@ impl super::Runtime {
                     let send = send.clone();
                     let compute = &compute;
                     let operation = operation.clone();
+                    // A permit can be held while the job waits for a free worker.
+                    let queued = observations.stage("proving::worker_queue_wait");
                     scope.spawn(move |_| {
+                        queued.finish(crate::ObservationOutcome::Succeeded, None);
                         let result = {
                             let _permit = permit;
                             let result = operation.check().and_then(|()| {

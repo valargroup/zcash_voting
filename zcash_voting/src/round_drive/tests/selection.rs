@@ -174,3 +174,24 @@ fn every_bundle_obligation_is_bundle_scoped() {
         assert_eq!(lock_scope(&step), StepLockScope::Bundle);
     }
 }
+
+#[test]
+fn designated_bundle_starts_in_the_first_wave_behind_due_retries() {
+    let mut candidates: Vec<_> = (0..15)
+        .map(|bundle_index| NextStep::Delegate { bundle_index })
+        .collect();
+    let retry = candidates[3].clone();
+    crate::round_drive::selection::prioritize_immediate_bundle(&mut candidates, 14);
+    let wave = next_dispatches(&candidates, &[], &[retry], 5, 5, true);
+    assert_eq!(
+        wave.iter().map(bundle_index).collect::<Vec<_>>(),
+        [3, 14, 0, 1, 2]
+    );
+}
+
+#[test]
+fn unavailable_designated_bundle_leaves_other_work_in_order() {
+    let mut candidates = steps();
+    crate::round_drive::selection::prioritize_immediate_bundle(&mut candidates, 14);
+    assert_eq!(candidates, steps());
+}

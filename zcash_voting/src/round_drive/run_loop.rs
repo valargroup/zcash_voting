@@ -138,7 +138,7 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
                                 && !run.skipped.contains(&selection::bundle_index(step))
                         });
                         let now = tokio::time::Instant::now();
-                        let candidates: Vec<_> = dispatchable
+                        let mut candidates: Vec<_> = dispatchable
                             .iter()
                             .filter(|step| {
                                 !active.contains(&selection::bundle_index(step))
@@ -159,6 +159,15 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
                             )
                             .cloned()
                             .collect();
+                        // Keep the original order for due retries and admitted work.
+                        if !classified.plan.immediate_share_confirmed {
+                            if let Some(key) = classified.plan.immediate_share_key.as_ref() {
+                                selection::prioritize_immediate_bundle(
+                                    &mut candidates,
+                                    key.bundle_index,
+                                );
+                            }
+                        }
                         if stopping.is_none()
                             && flights.len() < limit
                             && run.dispatches < self.policy.max_dispatches

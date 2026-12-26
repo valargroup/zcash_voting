@@ -49,6 +49,19 @@ pub(super) fn needs_delegation_signer(step: &NextStep) -> bool {
     )
 }
 
+/// Let the bundle that opens the share delivery gate start in the first wave.
+/// Each earlier bundle can otherwise hold a slot while waiting for that share.
+/// Preserve the order of all other steps and never cross a round-wide lock.
+pub(super) fn prioritize_immediate_bundle(candidates: &mut [NextStep], designated: u32) {
+    let position = candidates
+        .iter()
+        .take_while(|step| lock_scope(step) == StepLockScope::Bundle)
+        .position(|step| bundle_index(step) == designated);
+    if let Some(index) = position {
+        candidates[..=index].rotate_right(1);
+    }
+}
+
 /// Selects one round-locked step or bounded ordered bundle work.
 ///
 /// Due re-polls and admitted continuations lead new bundles in plan order.
