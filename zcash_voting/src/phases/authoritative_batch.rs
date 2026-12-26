@@ -24,6 +24,7 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct AuthoritativeBatchMember {
     pub(super) phase: VotePhase,
+    pub(super) confirmed: Option<super::ConfirmedVoteFacts>,
     pub(super) diagnostic: Option<ChainSubmissionDiagnostic>,
     /// Digest of the batch row that owns this member, so callers can read
     /// that row's hash: members own no lifecycle row of their own.
@@ -127,6 +128,7 @@ pub(super) fn load_authoritative_batch_phases(
                 })?;
         let member = AuthoritativeBatchMember {
             phase,
+            confirmed: None,
             diagnostic: stored_submission_diagnostic(diagnostic_kind, diagnostic)?,
             ordered_batch_digest,
         };
@@ -148,7 +150,11 @@ pub(super) fn load_authoritative_batch_phases(
         .map_err(|error| VotingError::Internal {
             message: format!("invalid authoritative vote batch identity: {error}"),
         })?;
-        let bound_generation = generation_for_vote_batch(conn, &identity)?;
+        let (bound_generation, recoveries) = if phase == VotePhase::Confirmed {
+            crate::chain_submission::validated_vote_batch(conn, &identity)?
+        } else {
+            (generation_for_vote_batch(conn, &identity)?, Vec::new())
+        };
         let expected_generation_digest = bound_generation.generation().digest();
         if generation_digest.as_slice() != expected_generation_digest.as_bytes() {
             return Err(VotingError::Internal {
@@ -157,9 +163,18 @@ pub(super) fn load_authoritative_batch_phases(
                 ),
             });
         }
+        let mut recoveries = recoveries.into_iter();
         for &member_proposal_id in bound_generation.ordered_proposal_ids() {
+            let mut member = member.clone();
+            if let Some(recovery) = recoveries.next() {
+                if recovery.bundle_index == stored_bundle_index
+                    && recovery.proposal_id == member_proposal_id
+                {
+                    member.confirmed = super::ConfirmedVoteFacts::from_recovery(&recovery);
+                }
+            }
             if phases_by_member
-                .insert((stored_bundle_index, member_proposal_id), member.clone())
+                .insert((stored_bundle_index, member_proposal_id), member)
                 .is_some()
             {
                 return Err(VotingError::Internal {

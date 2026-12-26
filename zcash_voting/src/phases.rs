@@ -30,10 +30,44 @@ pub(crate) struct DelegationSubmissionStatus {
     pub(crate) diagnostic: Option<ChainSubmissionDiagnostic>,
 }
 
+/// Planner inputs retained after the signed batch and its generation have
+/// been verified. Recovery for dispatch still reads the full committed vote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ConfirmedVoteFacts {
+    pub(crate) combined: bool,
+    pub(crate) share_indexes: Vec<u32>,
+}
+
+impl ConfirmedVoteFacts {
+    fn from_recovery(vote: &crate::vote::VoteRecoveryBundle) -> Option<Self> {
+        // Keep the ordinary recovery path for malformed material so it
+        // reports the same validation error when delivery is evaluated.
+        crate::vote::validate_recovery_bundle_vote_fields(vote).ok()?;
+        let count = if vote.single_share {
+            1
+        } else {
+            vote.encrypted_shares.len()
+        };
+        if count == 0 || vote.encrypted_shares.is_empty() || vote.share_blinds.len() < count {
+            return None;
+        }
+        Some(Self {
+            combined: vote.batch.as_ref()?.delegation_van.is_some(),
+            share_indexes: vote
+                .encrypted_shares
+                .iter()
+                .take(count)
+                .map(|share| share.share_index)
+                .collect(),
+        })
+    }
+}
+
 /// Vote phase of one `(bundle, proposal)` key together with the diagnostic of
 /// its authoritative singleton or batch row, if any.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VoteSubmissionStatus {
+    pub(crate) confirmed: Option<ConfirmedVoteFacts>,
     pub(crate) bundle_index: u32,
     pub(crate) proposal_id: u32,
     pub(crate) phase: VotePhase,
@@ -595,7 +629,7 @@ pub(crate) fn vote_phases_for_proposal(
 /// Projects vote rows through their authoritative singleton or atomic-batch
 /// submission. Batch membership is accepted only after the persisted signed
 /// batch and its complete generation digest have been re-derived.
-fn load_vote_submission_statuses(
+pub(crate) fn load_vote_submission_statuses(
     conn: &Connection,
     wallet_id: &str,
     round_id: &str,
@@ -696,6 +730,7 @@ fn load_vote_submission_statuses(
                 ),
             };
             Ok(VoteSubmissionStatus {
+                confirmed: batch_member.and_then(|member| member.confirmed.clone()),
                 bundle_index: evidence.bundle_index,
                 proposal_id: evidence.proposal_id,
                 phase,

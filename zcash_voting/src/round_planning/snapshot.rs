@@ -1,6 +1,7 @@
 //! The durable state of one round, read once.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use rusqlite::Transaction;
 
@@ -8,15 +9,15 @@ use crate::chain_submission::planning::{
     lifecycle_transaction_hashes, LifecycleTransactionHashes, PlanningTarget,
 };
 use crate::phases::{
-    delegation_submission_statuses_on, share_phases_on, vote_submission_statuses_on,
-    DelegationSubmissionStatus, SharePhase, VotePhase,
+    delegation_submission_statuses_on, vote_submission_statuses_on, DelegationSubmissionStatus,
+    VotePhase,
 };
 use crate::session::{load_ballot_intents, Decision};
 use crate::share_policy::ImmediateShareKey;
 use crate::share_tracking::round_immediate_share;
 use crate::storage::queries;
-use crate::types::{ShareDelegationRecord, VotingError};
-use crate::vote::{parse_recovery, VoteRecoveryBundle};
+use crate::types::VotingError;
+use crate::vote::{recovery_bundle_with_conn, VoteRecoveryBundle};
 use crate::ChainSubmissionDiagnostic;
 
 /// One bundle's durable facts that planning reads beside its delegation
@@ -42,8 +43,22 @@ pub(crate) struct VoteSnapshot {
     pub(crate) tx_hash: Option<String>,
     /// The confirmed vote-commitment tree position, once known.
     pub(crate) vc_tree_position: Option<i64>,
-    /// The persisted recovery bundle: proof, shares, and batch membership.
+    /// Checked batch members need only their delegation flag and share indexes.
+    pub(crate) confirmed: Option<crate::phases::ConfirmedVoteFacts>,
+    /// Full material for active votes and rows without checked batch facts.
     pub(crate) recovery: Option<VoteRecoveryBundle>,
+}
+
+/// Delivery evidence needed to classify an obligation. Sending or polling a
+/// share loads its current payload and destinations separately at execution.
+#[derive(Clone, Debug)]
+pub(crate) struct ShareFacts {
+    pub(crate) accepted: bool,
+    pub(crate) accepted_count: usize,
+    pub(crate) target_count: u32,
+    pub(crate) outcome_unknown: bool,
+    pub(crate) confirmed: bool,
+    pub(crate) created_at: u64,
 }
 
 /// Everything the planner reads about one wallet's round, taken in one
@@ -54,11 +69,9 @@ pub(crate) struct RoundSnapshot {
     /// Delegation phase and diagnostic per bundle, by bundle index.
     pub(crate) delegations: Vec<DelegationSubmissionStatus>,
     pub(crate) bundles: BTreeMap<u32, BundleSnapshot>,
-    pub(crate) votes: BTreeMap<(u32, u32), VoteSnapshot>,
-    /// Every helper-share row of the round.
-    pub(crate) shares: Vec<ShareDelegationRecord>,
-    /// `(bundle, proposal, share, phase)` per helper-share row.
-    pub(crate) share_phases: Vec<(u32, u32, u32, SharePhase)>,
+    pub(crate) votes: Arc<super::cache::Votes>,
+    /// Ordered by bundle, proposal and share, matching the phase query.
+    pub(crate) share_facts: Arc<super::cache::Shares>,
     pub(crate) intents: BTreeMap<u32, Decision>,
     pub(crate) lifecycle_hashes: LifecycleTransactionHashes,
     /// The round's durable immediate-share designation, if made.
@@ -79,6 +92,15 @@ pub(crate) fn load_round_snapshot(
     wallet_id: &str,
     round_id: &str,
 ) -> Result<RoundSnapshot, VotingError> {
+    load_snapshot(tx, wallet_id, round_id, None)
+}
+
+pub(crate) fn load_snapshot(
+    tx: &Transaction<'_>,
+    wallet_id: &str,
+    round_id: &str,
+    cache: Option<&mut super::cache::Cache>,
+) -> Result<RoundSnapshot, VotingError> {
     let delegations = delegation_submission_statuses_on(tx, wallet_id, round_id)?;
     let rejection_blocked_bundles = rejection_blocked_bundles(tx, wallet_id, round_id)?;
     let bundles = queries::bundle_planning_rows(tx, round_id, wallet_id)?
@@ -93,41 +115,78 @@ pub(crate) fn load_round_snapshot(
             )
         })
         .collect();
-    let phases: BTreeMap<(u32, u32), VotePhase> =
-        vote_submission_statuses_on(tx, wallet_id, round_id)?
-            .into_iter()
-            .map(|status| ((status.bundle_index, status.proposal_id), status.phase))
-            .collect();
-    let mut votes = BTreeMap::new();
-    for row in queries::vote_recovery_rows(tx, round_id, wallet_id)? {
-        let key = (row.bundle_index, row.proposal_id);
-        let phase = phases
-            .get(&key)
-            .copied()
-            .ok_or_else(|| VotingError::Internal {
+    let read_votes = |bundle: Option<u32>| -> Result<super::cache::Votes, VotingError> {
+        let mut phases: BTreeMap<_, _> = match bundle {
+            None => vote_submission_statuses_on(tx, wallet_id, round_id)?,
+            Some(_) => {
+                crate::phases::load_vote_submission_statuses(tx, wallet_id, round_id, bundle, None)?
+            }
+        }
+        .into_iter()
+        .map(|status| {
+            (
+                (status.bundle_index, status.proposal_id),
+                (status.phase, status.confirmed),
+            )
+        })
+        .collect();
+        let mut votes = BTreeMap::new();
+        for row in queries::vote_recovery_rows(tx, round_id, wallet_id, bundle)? {
+            let key = (row.bundle_index, row.proposal_id);
+            let (phase, confirmed) = phases.remove(&key).ok_or_else(|| VotingError::Internal {
                 message: format!(
                 "vote row without a canonical phase for round={round_id}, bundle={}, proposal={}",
                 row.bundle_index, row.proposal_id
             ),
             })?;
-        let recovery = row
-            .commitment_bundle_json
-            .as_deref()
-            .map(parse_recovery)
-            .transpose()?;
-        votes.insert(
-            key,
-            VoteSnapshot {
-                choice: row.choice,
-                phase,
-                tx_hash: row.tx_hash,
-                vc_tree_position: row.vc_tree_position,
-                recovery,
-            },
-        );
-    }
-    let share_phases = share_phases_on(tx, wallet_id, round_id)?;
-    let shares = queries::get_share_delegations(tx, round_id, wallet_id)?;
+            let recovery = if row.has_recovery && confirmed.is_none() {
+                recovery_bundle_with_conn(
+                    tx,
+                    wallet_id,
+                    round_id,
+                    row.bundle_index,
+                    row.proposal_id,
+                )?
+            } else {
+                None
+            };
+            votes.insert(
+                key,
+                VoteSnapshot {
+                    choice: row.choice,
+                    phase,
+                    confirmed,
+                    tx_hash: row.tx_hash,
+                    vc_tree_position: row.vc_tree_position,
+                    recovery,
+                },
+            );
+        }
+        Ok(votes)
+    };
+    let read_shares = |bundle: Option<u32>| -> Result<super::cache::Shares, VotingError> {
+        let share_facts = queries::planning_shares(tx, round_id, wallet_id, bundle)?
+            .into_iter()
+            .map(|share| {
+                let key = (share.bundle_index, share.proposal_id, share.share_index);
+                let facts = ShareFacts {
+                    accepted_count: share.sent_to_urls.len(),
+                    target_count: share.target_count,
+                    accepted: share.confirmed || !share.sent_to_urls.is_empty(),
+                    outcome_unknown: !share.ambiguous_urls.is_empty()
+                        || !share.attempting_urls.is_empty(),
+                    confirmed: share.confirmed,
+                    created_at: share.created_at,
+                };
+                (key, facts)
+            })
+            .collect();
+        Ok(share_facts)
+    };
+    let (votes, share_facts) = match cache {
+        Some(cache) => cache.refresh(tx, wallet_id, round_id, read_votes, read_shares)?,
+        None => (Arc::new(read_votes(None)?), Arc::new(read_shares(None)?)),
+    };
     let intents = load_ballot_intents(tx, round_id, wallet_id)?
         .into_iter()
         .collect();
@@ -138,8 +197,7 @@ pub(crate) fn load_round_snapshot(
         delegations,
         bundles,
         votes,
-        shares,
-        share_phases,
+        share_facts,
         intents,
         lifecycle_hashes,
         persisted_immediate_share,
@@ -267,8 +325,8 @@ impl RoundSnapshot {
                 ),
             });
         };
-        match (&vote.recovery, vote.vc_tree_position) {
-            (Some(_), Some(position)) => {
+        match (vote.confirmed.is_some() || vote.recovery.is_some(), vote.vc_tree_position) {
+            (true, Some(position)) => {
                 u64::try_from(position)
                     .map(Some)
                     .map_err(|_| VotingError::Internal {
@@ -277,12 +335,12 @@ impl RoundSnapshot {
                         ),
                     })
             }
-            (Some(_), None) => Err(VotingError::Internal {
+            (true, None) => Err(VotingError::Internal {
                 message:
                     "commitment bundle is stored without vc_tree_position; refusing to assume position 0"
                         .to_string(),
             }),
-            (None, _) => Ok(None),
+            (false, _) => Ok(None),
         }
     }
 

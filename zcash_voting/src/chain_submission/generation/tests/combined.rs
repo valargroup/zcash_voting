@@ -15,6 +15,9 @@ mod delegation_key_header;
 #[path = "combined/helper_delivery.rs"]
 mod helper_delivery;
 
+#[path = "combined/planning_cache.rs"]
+mod planning_cache;
+
 #[path = "combined/recovery_boundaries.rs"]
 mod recovery_boundaries;
 
