@@ -6,6 +6,12 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+### Changed
+
+- Prepare helper delivery plans together before broadcasting a vote bundle.
+  Report bundle preparation and the work inside its write transaction separately
+  from each proposal’s own planning time.
+
 ## v5.5.2-rc.7 (2026-12-22)
 
 ### Changed

@@ -39,13 +39,7 @@ pub(super) async fn prepare_all<'a>(
             let snapshot_stage = observations.stage("helper::load_delivery_snapshot");
             let requests = owned_votes
                 .iter()
-                .map(|vote| crate::share_tracking::DeliveryPlanRequest {
-                    round_id: &vote.round_id,
-                    bundle_index: vote.bundle_index,
-                    proposal_id: vote.commit.proposal_id,
-                    generation: &vote.commitment_bundle_json,
-                    payloads: &vote.commit.share_payloads,
-                })
+                .map(|vote| vote.delivery_plan_request())
                 .collect::<Vec<_>>();
             let plans = crate::share_tracking::load_delivery_plans(
                 &db,

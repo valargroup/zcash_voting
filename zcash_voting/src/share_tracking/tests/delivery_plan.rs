@@ -549,6 +549,59 @@ async fn a_lifecycle_owned_vote_without_an_intent_still_plans_and_delivers_its_s
 }
 
 #[test]
+fn a_stale_second_vote_rolls_back_the_bundle_and_recovery_can_retry() {
+    use crate::vote::CommittedVote;
+
+    let db = db_with_round_and_bundle();
+    seed_recoverable_vote_for_proposal(&db, 1, 0);
+    seed_recoverable_vote_for_proposal(&db, 2, 1);
+    let configured = helpers(3);
+    let fleet = HelperFleetPreflight::from_readiness(&configured, &configured).unwrap();
+    let recover = || [1, 2].map(|id| CommittedVote::recover(&db, ROUND_ID, 0, id).unwrap());
+    let prepare = |votes: &[CommittedVote]| {
+        CommittedVote::prepare_bundle_delivery(
+            votes,
+            &db,
+            planning_params_for(&fleet, &[1, 2]),
+            &crate::ObservationScope::disabled(),
+        )
+    };
+    let votes = recover();
+    // Keep the stored JSON valid while changing the exact generation on disk.
+    db.conn()
+        .execute(
+            "UPDATE votes SET commitment_bundle_json = commitment_bundle_json || ' '
+         WHERE round_id = ?1 AND wallet_id = ?2 AND bundle_index = 0 AND proposal_id = 2",
+            rusqlite::params![ROUND_ID, db.wallet_id()],
+        )
+        .unwrap();
+    assert!(
+        matches!(prepare(&votes), Err(VotingError::InvalidInput { message })
+        if message.contains("committed vote changed"))
+    );
+    let plan_count =
+        || {
+            db.conn().query_row(
+        "SELECT COUNT(*) FROM helper_share_plans WHERE round_id = ?1 AND wallet_id = ?2",
+        rusqlite::params![ROUND_ID, db.wallet_id()], |row| row.get::<_, i64>(0),
+    ).unwrap()
+        };
+    assert_eq!(plan_count(), 0);
+    assert!(
+        crate::share_tracking::round_immediate_share(&db.conn(), ROUND_ID, &db.wallet_id())
+            .unwrap()
+            .is_none()
+    );
+
+    let current = recover();
+    let plans = prepare(&current).unwrap();
+    assert_eq!(plan_count(), 2);
+    assert!(plans[0].share_plans[0].immediate);
+    assert!(plans[1].share_plans.iter().all(|share| !share.immediate));
+    assert_eq!(prepare(&current).unwrap(), plans);
+}
+
+#[test]
 fn the_designated_votes_own_plan_writes_the_designation_and_every_plan_reads_it() {
     let db = db_with_round_and_bundle();
     seed_recoverable_vote_for_proposal(&db, 1, 0);
@@ -1622,4 +1675,193 @@ async fn share_delivery_posts_overlap() {
         "in-flight POSTs stay within the documented ceiling: {peak} > {}",
         crate::share_policy::SHARE_HELPER_MAX_CONCURRENT_POSTS
     );
+}
+
+#[test]
+fn bundle_timing_counts_each_proposal_once_and_audits_once_even_on_retry() {
+    use crate::vote::CommittedVote;
+    for width in [1, 32] {
+        let db = db_with_round_and_bundle();
+        let ids: Vec<_> = (1..=width).collect();
+        let votes: Vec<_> = ids
+            .iter()
+            .rev()
+            .map(|&id| {
+                seed_recoverable_vote_for_proposal(&db, id, 0);
+                CommittedVote::recover(&db, ROUND_ID, 0, id).unwrap()
+            })
+            .collect();
+        let helpers = helpers(5);
+        let fleet = HelperFleetPreflight::from_readiness(&helpers, &helpers).unwrap();
+        let mut saved = None;
+        for _ in 0..2 {
+            let invocation =
+                crate::ObservationScope::new(Some(crate::ObservabilityOptions::default()))
+                    .invocation();
+            let trigger = invocation.attributed(crate::ObservationAttribution {
+                bundle_index: Some(0),
+                proposal_id: Some(width),
+                share_index: Some(1),
+            });
+            let plans = CommittedVote::prepare_bundle_delivery(
+                &votes,
+                &db,
+                planning_params_for(&fleet, &ids),
+                &trigger,
+            )
+            .unwrap();
+            assert_eq!(plans.len(), width as usize);
+            assert!(plans.last().unwrap().share_plans[0].immediate);
+            assert_eq!(
+                plans
+                    .iter()
+                    .flat_map(|p| &p.share_plans)
+                    .filter(|s| s.immediate)
+                    .count(),
+                1
+            );
+            assert_eq!(saved.get_or_insert_with(|| plans.clone()), &plans);
+
+            let report = invocation
+                .finish(
+                    "prepare",
+                    Some(ROUND_ID),
+                    crate::ObservationOutcome::Succeeded,
+                )
+                .unwrap();
+            let records = |name: &str| {
+                report
+                    .records
+                    .iter()
+                    .filter(|r| r.stage.as_ref() == name)
+                    .collect::<Vec<_>>()
+            };
+            let bundle = records("vote::prepare_bundle_delivery");
+            let locked = records("vote::prepare_plans_locked");
+            let audit = records("vote::audit_immediate_plans");
+            for stage in [&bundle, &locked, &audit] {
+                assert_eq!(stage.len(), 1);
+                assert_eq!(stage[0].attribution.bundle_index, Some(0));
+                assert_eq!(stage[0].attribution.proposal_id, None);
+                assert_eq!(stage[0].attribution.share_index, None);
+                assert_eq!(stage[0].outcome, crate::ObservationOutcome::Succeeded);
+            }
+            let mut proposals = records("vote.prepare_share_delivery");
+            proposals.sort_by_key(|r| r.id);
+            assert_eq!(proposals.len(), votes.len());
+            let mut end = locked[0].started_after_us;
+            for (vote, stage) in votes.iter().zip(proposals) {
+                assert_eq!(stage.parent_id, Some(bundle[0].id));
+                assert_eq!(stage.attribution.proposal_id, Some(vote.proposal_id()));
+                assert_eq!(stage.attribution.share_index, None);
+                assert!(stage.started_after_us >= end);
+                end = stage.started_after_us + stage.elapsed_us;
+            }
+            assert!(audit[0].started_after_us >= end);
+            assert!(
+                audit[0].started_after_us + audit[0].elapsed_us
+                    <= locked[0].started_after_us + locked[0].elapsed_us + 1
+            );
+            assert!(locked[0].elapsed_us <= bundle[0].elapsed_us);
+        }
+    }
+}
+
+#[test]
+fn an_invalid_saved_marker_rolls_back_other_proposals() {
+    use crate::vote::CommittedVote;
+    let db = db_with_round_and_bundle();
+    let configured = helpers(3);
+    let fleet = HelperFleetPreflight::from_readiness(&configured, &configured).unwrap();
+    let ids = [1, 2, 3];
+    for id in ids {
+        seed_recoverable_vote_for_proposal(&db, id, 0);
+    }
+    let first = CommittedVote::recover(&db, ROUND_ID, 0, 1).unwrap();
+    let plan = first
+        .prepare_share_delivery(&db, planning_params_for(&fleet, &ids))
+        .unwrap();
+    let mut invalid = plan.share_plans.clone();
+    invalid[0].immediate = false;
+    replace_stored_share_plans(&db, &invalid);
+    let remaining = [2, 3].map(|id| CommittedVote::recover(&db, ROUND_ID, 0, id).unwrap());
+    let prepare = || {
+        CommittedVote::prepare_bundle_delivery(
+            &remaining,
+            &db,
+            planning_params_for(&fleet, &ids),
+            &crate::ObservationScope::disabled(),
+        )
+    };
+    assert!(
+        matches!(prepare(), Err(VotingError::InvalidInput {message}) if message.contains("does not match durable ballot intent"))
+    );
+    assert_eq!(
+        db.conn()
+            .query_row("SELECT count(*) FROM helper_share_plans", [], |row| row
+                .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    replace_stored_share_plans(&db, &plan.share_plans);
+    assert_eq!(prepare().unwrap().len(), 2);
+}
+
+#[test]
+fn a_busy_writer_does_not_start_planning_and_retry_releases_the_lock() {
+    use crate::vote::CommittedVote;
+    let path = std::env::temp_dir().join(format!(
+        "vote-plans-{}-{}.sqlite",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let db = VotingDb::open(path.to_str().unwrap()).unwrap();
+    db.set_wallet_id(WALLET_ID);
+    seed_round_and_bundle(&db);
+    let ids = [1, 2];
+    let votes = ids.map(|id| {
+        seed_recoverable_vote_for_proposal(&db, id, 0);
+        CommittedVote::recover(&db, ROUND_ID, 0, id).unwrap()
+    });
+    let configured = helpers(5);
+    let fleet = HelperFleetPreflight::from_readiness(&configured, &configured).unwrap();
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.busy_timeout(Duration::ZERO).unwrap();
+    db.conn().busy_timeout(Duration::ZERO).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let invocation =
+        crate::ObservationScope::new(Some(crate::ObservabilityOptions::default())).invocation();
+    let error = CommittedVote::prepare_bundle_delivery(
+        &votes,
+        &db,
+        planning_params_for(&fleet, &ids),
+        &invocation,
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), crate::VotingErrorKind::DbBusy);
+    assert!(error.retryable());
+    let report = invocation
+        .finish("prepare", Some(ROUND_ID), crate::ObservationOutcome::Failed)
+        .unwrap();
+    assert_eq!(report.records.len(), 1);
+    assert_eq!(
+        report.records[0].stage.as_ref(),
+        "vote::prepare_bundle_delivery"
+    );
+    assert_eq!(report.records[0].outcome, crate::ObservationOutcome::Failed);
+    other.execute_batch("ROLLBACK").unwrap();
+    CommittedVote::prepare_bundle_delivery(
+        &votes,
+        &db,
+        planning_params_for(&fleet, &ids),
+        &crate::ObservationScope::disabled(),
+    )
+    .unwrap();
+    other.execute_batch("BEGIN IMMEDIATE; ROLLBACK").unwrap();
+    drop(other);
+    drop(db);
+    std::fs::remove_file(path).unwrap();
 }
