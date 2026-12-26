@@ -569,10 +569,12 @@ mechanism is in children, one per responsibility — `run_loop`, `selection`,
   callbacks, re-read the authoritative plan, and refill capacity immediately.
   Due re-polls lead, followed by ready continuations of previously admitted
   bundles, then new bundles in stable plan order. In a parallel run with
-  budget for another wave, move the unconfirmed immediate share's cast ahead
-  of other new casts only if it would miss the available slots. Never cross
-  recovery work, a delegation step, or a round lock. Preserve dispatch order when it already fits because
-  the host supplies a signing context for each dispatch. Re-poll deadlines belong to
+  budget for another wave and a complete ballot, prioritize the bundle with
+  the unconfirmed immediate share only if it would miss the available slots.
+  Its fresh delegation preparation may pass other fresh preparations and its
+  cast may pass other fresh casts. Neither crosses recovery work, the other
+  phase, or a round lock. Preserve order when it already fits because the
+  host supplies a signing context per dispatch. Re-poll deadlines belong to
   individual obligations; delayed obligations release execution capacity.
   A deadline that expires between selection and waiting wakes the driver for
   immediate replanning when admission is available; it must never be discarded
@@ -982,7 +984,9 @@ Conformance is demonstrated by behavior. Tests cover:
 - selection takes plan order, passes over an isolated bundle entirely, and
   prefers the step a re-poll named while the plan still lists it. The immediate
   bundle moves ahead of new work only when it would miss the wave
-  (`round_drive::tests::selection`);
+  (`round_drive::tests::selection`,
+  `immediate_bundle_starts_preparation_with_its_own_signing_context`,
+  `immediate_cast_takes_the_slot_its_preparation_releases`);
 - independent bundle-locked steps overlap only up to the configured limit and
   never overshoot the remaining dispatch budget
   (`bundle_steps_run_up_to_the_configured_limit`,

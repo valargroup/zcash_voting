@@ -58,8 +58,9 @@ pub(super) fn prioritize_immediate_bundle(
     available: usize,
     preferred: &[NextStep],
 ) {
-    // Recovery and signing work keep their original precedence. Multiple
-    // proposals in one bundle occupy a single dispatch slot.
+    // A prepared bundle continues directly to its cast. Start its preparation
+    // early too, but never let a cast jump over outstanding preparation.
+    let preparing = matches!(candidates.first(), Some(NextStep::Delegate { .. }));
     // Retries and continuations consume slots even when they follow the
     // designated cast in plan order. Count each bundle only once.
     let mut earlier: std::collections::BTreeSet<_> = preferred.iter().map(bundle_index).collect();
@@ -68,7 +69,12 @@ pub(super) fn prioritize_immediate_bundle(
     }
     for index in 0..candidates.len() {
         let step = &candidates[index];
-        if lock_scope(step) == StepLockScope::Round || !matches!(step, NextStep::CastVote { .. }) {
+        let same_phase = match step {
+            NextStep::Delegate { .. } => preparing,
+            NextStep::CastVote { .. } => !preparing,
+            _ => false,
+        };
+        if lock_scope(step) == StepLockScope::Round || !same_phase {
             break;
         }
         let bundle = bundle_index(step);
