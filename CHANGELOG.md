@@ -6,6 +6,14 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v5.5.2-rc.10 (2026-12-26)
+
+### Changed
+
+- Start waiting shares sooner by freeing delivery capacity as each helper
+  acceptance is saved. Keep capacity for replacements and preserve the
+  existing request limits and deadlines.
+
 ### Fixed
 
 - Preserve independent helper replies when one delivery write fails. On
