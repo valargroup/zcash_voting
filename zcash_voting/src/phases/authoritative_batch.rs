@@ -42,6 +42,7 @@ pub(super) fn load_authoritative_batch_phases(
     wallet_id: &str,
     round_id: &str,
     bundle_index: Option<u32>,
+    decoded: Option<&crate::round_planning::SnapshotRecoveries<'_>>,
 ) -> Result<BTreeMap<(u32, u32), AuthoritativeBatchMember>, VotingError> {
     let batch_rows = {
         let mut statement = conn
@@ -148,7 +149,12 @@ pub(super) fn load_authoritative_batch_phases(
         .map_err(|error| VotingError::Internal {
             message: format!("invalid authoritative vote batch identity: {error}"),
         })?;
-        let bound_generation = generation_for_vote_batch(conn, &identity)?;
+        let bound_generation = match decoded {
+            Some(rows) => {
+                crate::chain_submission::snapshot_batch_generation(conn, &identity, rows)?
+            }
+            None => generation_for_vote_batch(conn, &identity)?,
+        };
         let expected_generation_digest = bound_generation.generation().digest();
         if generation_digest.as_slice() != expected_generation_digest.as_bytes() {
             return Err(VotingError::Internal {

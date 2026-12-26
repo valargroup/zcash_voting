@@ -27,7 +27,7 @@ pub(crate) use lifecycle::{intent_is_lifecycle_owned, vote_phase_is_lifecycle_ow
 #[cfg(test)]
 pub(crate) use projection::summarize_plan_work;
 pub(crate) use projection::{blocking_prerequisite, resolve_step};
-pub(crate) use snapshot::{load_round_snapshot, RoundSnapshot};
+pub(crate) use snapshot::{load_round_snapshot, RoundSnapshot, SnapshotRecoveries};
 #[cfg(test)]
 pub(crate) use snapshot::{BundleSnapshot, VoteSnapshot};
 pub(crate) use vote_units::{group_vote_units, VoteUnitId};

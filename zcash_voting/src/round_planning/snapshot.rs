@@ -8,8 +8,8 @@ use crate::chain_submission::planning::{
     lifecycle_transaction_hashes, LifecycleTransactionHashes, PlanningTarget,
 };
 use crate::phases::{
-    delegation_submission_statuses_on, share_phases_on, vote_submission_statuses_on,
-    DelegationSubmissionStatus, SharePhase, VotePhase,
+    delegation_submission_statuses_on, share_phases_on, DelegationSubmissionStatus, SharePhase,
+    VotePhase,
 };
 use crate::session::{load_ballot_intents, Decision};
 use crate::share_policy::ImmediateShareKey;
@@ -70,6 +70,34 @@ pub(crate) struct RoundSnapshot {
     pub(crate) rejection_blocked_bundles: BTreeMap<u32, ChainSubmissionDiagnostic>,
 }
 
+/// Decoded vote rows for one read snapshot. Keys come from SQLite, never
+/// from the recovery payload whose identity is being checked.
+pub(crate) struct SnapshotRecoveries<'a> {
+    conn: &'a rusqlite::Connection,
+    wallet_id: &'a str,
+    round_id: &'a str,
+    members: BTreeMap<(u32, u32), VoteRecoveryBundle>,
+}
+
+impl SnapshotRecoveries<'_> {
+    pub(crate) fn for_round(
+        &self,
+        conn: &rusqlite::Connection,
+        wallet_id: &str,
+        round_id: &str,
+    ) -> Result<&BTreeMap<(u32, u32), VoteRecoveryBundle>, VotingError> {
+        if !std::ptr::eq(conn, self.conn)
+            || wallet_id != self.wallet_id
+            || round_id != self.round_id
+        {
+            return Err(VotingError::Internal {
+                message: "Vote recovery rows belong to a different snapshot".into(),
+            });
+        }
+        Ok(&self.members)
+    }
+}
+
 /// Reads the round's durable state on `tx`.
 ///
 /// The transaction is the caller's read transaction; this function performs
@@ -93,13 +121,27 @@ pub(crate) fn load_round_snapshot(
             )
         })
         .collect();
+    let mut rows = queries::vote_recovery_rows(tx, round_id, wallet_id)?;
+    let mut decoded = SnapshotRecoveries {
+        conn: tx,
+        wallet_id,
+        round_id,
+        members: BTreeMap::new(),
+    };
+    for row in &mut rows {
+        if let Some(json) = row.commitment_bundle_json.take() {
+            decoded
+                .members
+                .insert((row.bundle_index, row.proposal_id), parse_recovery(&json)?);
+        }
+    }
     let phases: BTreeMap<(u32, u32), VotePhase> =
-        vote_submission_statuses_on(tx, wallet_id, round_id)?
+        crate::phases::snapshot_vote_statuses(tx, wallet_id, round_id, &decoded)?
             .into_iter()
             .map(|status| ((status.bundle_index, status.proposal_id), status.phase))
             .collect();
     let mut votes = BTreeMap::new();
-    for row in queries::vote_recovery_rows(tx, round_id, wallet_id)? {
+    for row in rows {
         let key = (row.bundle_index, row.proposal_id);
         let phase = phases
             .get(&key)
@@ -110,11 +152,7 @@ pub(crate) fn load_round_snapshot(
                 row.bundle_index, row.proposal_id
             ),
             })?;
-        let recovery = row
-            .commitment_bundle_json
-            .as_deref()
-            .map(parse_recovery)
-            .transpose()?;
+        let recovery = decoded.members.remove(&key);
         votes.insert(
             key,
             VoteSnapshot {

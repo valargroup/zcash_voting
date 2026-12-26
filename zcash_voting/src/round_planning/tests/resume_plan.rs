@@ -1846,6 +1846,41 @@ fn insert_batch_row_fixture(
 }
 
 #[test]
+fn planning_rechecks_batch_members_in_the_next_transaction() {
+    let db = db_with_bundle();
+    db.store_delegation_tx_hash(ROUND, 0, "dtx").unwrap();
+    db.store_van_position(ROUND, 0, 7).unwrap();
+    let ordered_batch_digest = store_two_action_batch_recovery_fixture(&db);
+    align_stored_commitments_with_recovery(&db, &[1, 2]);
+    let identity = submission_identity_fixture(ChainSubmissionTarget::VoteBatch {
+        ordered_batch_digest,
+    });
+    let digest = *generation_for_vote_batch(&db.conn(), &identity)
+        .unwrap()
+        .generation()
+        .digest()
+        .as_bytes();
+    insert_batch_row_fixture(
+        &db,
+        &submission_identity_key(&identity),
+        "testnet",
+        ordered_batch_digest,
+        digest,
+    );
+    resume_plan(&db, ROUND, &[1, 2, 3]).unwrap();
+    let changed = db
+        .conn()
+        .execute(
+            "UPDATE votes SET commitment_bundle_json = NULL
+         WHERE round_id = ?1 AND wallet_id = ?2 AND bundle_index = 0 AND proposal_id = 2",
+            rusqlite::params![ROUND, W],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+    assert!(resume_plan(&db, ROUND, &[1, 2, 3]).is_err());
+}
+
+#[test]
 fn batch_row_with_mismatched_generation_digest_is_an_invariant_error() {
     let db = db_with_bundle();
     db.store_delegation_tx_hash(ROUND, 0, "dtx").unwrap();

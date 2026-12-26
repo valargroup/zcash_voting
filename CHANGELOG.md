@@ -8,6 +8,7 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Changed
 
+- Decode each saved vote once per round snapshot and reuse it when checking batch membership.
 - Prepare helper delivery plans together before broadcasting a vote bundle.
   Report bundle preparation and the work inside its write transaction separately
   from each proposal’s own planning time.

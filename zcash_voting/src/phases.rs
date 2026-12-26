@@ -364,6 +364,7 @@ impl VotingDb {
             round_id,
             Some(bundle_index),
             Some(proposal_id),
+            None,
         )?
         .into_iter()
         .next()
@@ -393,7 +394,7 @@ impl VotingDb {
     ) -> Result<Vec<VoteSubmissionStatus>, VotingError> {
         let conn = self.conn();
         let wallet_id = self.wallet_id();
-        load_vote_submission_statuses(&conn, &wallet_id, round_id, None, None)
+        load_vote_submission_statuses(&conn, &wallet_id, round_id, None, None, None)
     }
 
     /// Loads the canonical helper-share phase for one share record.
@@ -573,7 +574,16 @@ pub(crate) fn vote_submission_statuses_on(
     wallet_id: &str,
     round_id: &str,
 ) -> Result<Vec<VoteSubmissionStatus>, VotingError> {
-    load_vote_submission_statuses(conn, wallet_id, round_id, None, None)
+    load_vote_submission_statuses(conn, wallet_id, round_id, None, None, None)
+}
+
+pub(crate) fn snapshot_vote_statuses(
+    conn: &Connection,
+    wallet_id: &str,
+    round_id: &str,
+    decoded: &crate::round_planning::SnapshotRecoveries<'_>,
+) -> Result<Vec<VoteSubmissionStatus>, VotingError> {
+    load_vote_submission_statuses(conn, wallet_id, round_id, None, None, Some(decoded))
 }
 
 /// Canonical phases of one proposal's votes, read on `conn` so a caller can
@@ -585,7 +595,7 @@ pub(crate) fn vote_phases_for_proposal(
     proposal_id: u32,
 ) -> Result<Vec<(u32, VotePhase)>, VotingError> {
     Ok(
-        load_vote_submission_statuses(conn, wallet_id, round_id, None, Some(proposal_id))?
+        load_vote_submission_statuses(conn, wallet_id, round_id, None, Some(proposal_id), None)?
             .into_iter()
             .map(|status| (status.bundle_index, status.phase))
             .collect(),
@@ -601,6 +611,7 @@ fn load_vote_submission_statuses(
     round_id: &str,
     bundle_index: Option<u32>,
     proposal_id: Option<u32>,
+    decoded: Option<&crate::round_planning::SnapshotRecoveries<'_>>,
 ) -> Result<Vec<VoteSubmissionStatus>, VotingError> {
     let vote_evidence = {
         let mut statement = conn
@@ -655,7 +666,8 @@ fn load_vote_submission_statuses(
         evidence
     };
 
-    let batch_members = load_authoritative_batch_phases(conn, wallet_id, round_id, bundle_index)?;
+    let batch_members =
+        load_authoritative_batch_phases(conn, wallet_id, round_id, bundle_index, decoded)?;
     vote_evidence
         .into_iter()
         .map(|evidence| {

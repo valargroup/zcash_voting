@@ -876,6 +876,17 @@ fn load_validated_vote(
             identity.bundle_index()
         ),
     })?;
+    validate_vote_row(conn, identity, round_id, proposal_id, &recovery)?;
+    Ok(recovery)
+}
+
+fn validate_vote_row(
+    conn: &rusqlite::Connection,
+    identity: &ChainSubmissionIdentity,
+    round_id: &str,
+    proposal_id: u32,
+    recovery: &VoteRecoveryBundle,
+) -> Result<(), VotingError> {
     let state = queries::load_vote_row_state(
         conn,
         round_id,
@@ -890,14 +901,13 @@ fn load_validated_vote(
         ),
     })?;
     crate::vote::validate_recovery_matches_stored_vote(
-        &recovery,
+        recovery,
         round_id,
         identity.bundle_index(),
         proposal_id,
         state.choice,
         state.commitment.as_deref(),
-    )?;
-    Ok(recovery)
+    )
 }
 
 fn hash_encrypted_share(
@@ -1045,7 +1055,7 @@ pub(super) fn derive_vote_batch(
     conn: &rusqlite::Connection,
     identity: &ChainSubmissionIdentity,
 ) -> Result<DerivedChainSubmission, VotingError> {
-    let (bound, recoveries) = validated_vote_batch(conn, identity)?;
+    let (bound, recoveries) = validated_vote_batch(conn, identity, None)?;
     let mut requests = Vec::with_capacity(recoveries.len());
     for recovery in &recoveries {
         requests.push(crate::vote::wire_submission_from_recovery(recovery)?);
@@ -1090,12 +1100,21 @@ pub(crate) fn generation_for_vote_batch(
     conn: &rusqlite::Connection,
     identity: &ChainSubmissionIdentity,
 ) -> Result<BoundGeneration, VotingError> {
-    validated_vote_batch(conn, identity).map(|(bound, _)| bound)
+    validated_vote_batch(conn, identity, None).map(|(bound, _)| bound)
+}
+
+pub(crate) fn snapshot_batch_generation(
+    conn: &rusqlite::Connection,
+    identity: &ChainSubmissionIdentity,
+    decoded: &crate::round_planning::SnapshotRecoveries<'_>,
+) -> Result<BoundGeneration, VotingError> {
+    validated_vote_batch(conn, identity, Some(decoded)).map(|(bound, _)| bound)
 }
 
 fn validated_vote_batch(
     conn: &rusqlite::Connection,
     identity: &ChainSubmissionIdentity,
+    decoded: Option<&crate::round_planning::SnapshotRecoveries<'_>>,
 ) -> Result<(BoundGeneration, Vec<VoteRecoveryBundle>), VotingError> {
     let Some(ordered_batch_digest) = identity.target().batch_digest() else {
         return Err(VotingError::InvalidInput {
@@ -1103,13 +1122,30 @@ fn validated_vote_batch(
         });
     };
     let round_id = validate_identity_context(conn, identity)?;
-    let recoveries = crate::vote::load_vote_batch_recoveries_with_conn(
-        conn,
-        identity.wallet_id(),
-        &round_id,
-        identity.bundle_index(),
-        ordered_batch_digest,
-    )?;
+    let members = decoded
+        .map(|rows| rows.for_round(conn, identity.wallet_id(), &round_id))
+        .transpose()?;
+    let bundle = identity.bundle_index();
+    let recoveries = if let Some(rows) = members {
+        let candidates = rows
+            .range((bundle, 0)..=(bundle, u32::MAX))
+            .map(|(_, recovery)| recovery.clone())
+            .collect();
+        crate::vote::assemble_vote_batch_recoveries(
+            &round_id,
+            bundle,
+            ordered_batch_digest,
+            candidates,
+        )?
+    } else {
+        crate::vote::load_vote_batch_recoveries_with_conn(
+            conn,
+            identity.wallet_id(),
+            &round_id,
+            bundle,
+            ordered_batch_digest,
+        )?
+    };
     let combined_van = recoveries[0]
         .batch
         .as_ref()
@@ -1127,7 +1163,17 @@ fn validated_vote_batch(
                 message: "persisted atomic vote batch has inconsistent anchor heights".to_string(),
             });
         }
-        let validated = load_validated_vote(conn, identity, &round_id, recovery.proposal_id)?;
+        let loaded;
+        let validated = if let Some(rows) = members {
+            let stored = rows.get(&(bundle, recovery.proposal_id)).ok_or_else(|| VotingError::InvalidInput {
+                message: format!("vote recovery bundle not found for round={round_id}, bundle={bundle}, proposal={}", recovery.proposal_id),
+            })?;
+            validate_vote_row(conn, identity, &round_id, recovery.proposal_id, stored)?;
+            stored
+        } else {
+            loaded = load_validated_vote(conn, identity, &round_id, recovery.proposal_id)?;
+            &loaded
+        };
         if validated.batch.as_ref().map(|batch| batch.digest) != Some(ordered_batch_digest) {
             return Err(VotingError::InvalidInput {
                 message: "persisted atomic vote batch membership changed during derivation"
