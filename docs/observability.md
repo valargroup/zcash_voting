@@ -210,9 +210,13 @@ to join SDK reports to helper processing and chain inclusion.
 
 The process-wide proving runtime records `proving::queue_backpressure`,
 `proving::ready_queue_wait`, `proving::admission_wait`,
-`proving::cache_ready`, and `proving::heavy_job` through the existing optional
+`proving::worker_queue_wait`, `proving::cache_ready`, and `proving::heavy_job` through the existing optional
 scope. Admission wait contains backpressure and ready-queue residence; these
-nested times overlap and must not be summed as wall time. Key initialization is
+nested times overlap and must not be summed as wall time. Worker queue wait
+starts after admission and ends when the Rayon worker begins the single job or
+batch item. The bundle benchmark reports cumulative microseconds across jobs
+as `admission_wait_us` and `worker_queue_wait_us`. Concurrent jobs can overlap,
+so either total can exceed wall time. Key initialization is
 shared process work; waiting invocations record their own cache-readiness wait.
 Proof records retain bundle/proposal attribution and the invocation collector.
 These stages contain no wallet identifiers, proof inputs, payloads, or secrets.

@@ -568,7 +568,11 @@ mechanism is in children, one per responsibility — `run_loop`, `selection`,
   On each completion, retain its effects before invoking host completion
   callbacks, re-read the authoritative plan, and refill capacity immediately.
   Due re-polls lead, followed by ready continuations of previously admitted
-  bundles, then new bundles in stable plan order. Re-poll deadlines belong to
+  bundles, then new bundles in stable plan order. In a parallel run with
+  budget for another wave, move the unconfirmed immediate share's cast ahead
+  of other new casts only if it would miss the available slots. Never cross
+  recovery work, a delegation step, or a round lock. Preserve dispatch order when it already fits because
+  the host supplies a signing context for each dispatch. Re-poll deadlines belong to
   individual obligations; delayed obligations release execution capacity.
   A deadline that expires between selection and waiting wakes the driver for
   immediate replanning when admission is available; it must never be discarded
@@ -976,7 +980,8 @@ Conformance is demonstrated by behavior. Tests cover:
   those confirmations and both casts become eligible after the second
   (`staggered_imported_confirmations_withhold_casts_until_the_round_is_ready`);
 - selection takes plan order, passes over an isolated bundle entirely, and
-  prefers the step a re-poll named while the plan still lists it
+  prefers the step a re-poll named while the plan still lists it. The immediate
+  bundle moves ahead of new work only when it would miss the wave
   (`round_drive::tests::selection`);
 - independent bundle-locked steps overlap only up to the configured limit and
   never overshoot the remaining dispatch budget

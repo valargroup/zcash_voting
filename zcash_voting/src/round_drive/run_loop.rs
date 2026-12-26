@@ -138,10 +138,11 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
                                 && !run.skipped.contains(&selection::bundle_index(step))
                         });
                         let now = tokio::time::Instant::now();
-                        let candidates: Vec<_> = dispatchable
+                        let mut candidates: Vec<_> = dispatchable
                             .iter()
                             .filter(|step| {
                                 !active.contains(&selection::bundle_index(step))
+                                    && !run.skipped.contains(&selection::bundle_index(step))
                                     && !deadlines.iter().any(|(waiting, deadline)| {
                                         waiting == *step
                                             && deadline.is_none_or(|deadline| deadline > now)
@@ -159,6 +160,24 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
                             )
                             .cloned()
                             .collect();
+                        // Only a multi-wave parallel pass can tie up every slot
+                        // while the designated cast waits for the next wave.
+                        // Preserve bounded single-wave and serial dispatch order.
+                        let available = limit.saturating_sub(flights.len());
+                        if limit > 1
+                            && available > 0
+                            && self.policy.max_dispatches.saturating_sub(run.dispatches) > available
+                            && !classified.plan.immediate_share_confirmed
+                        {
+                            if let Some(key) = classified.plan.immediate_share_key.as_ref() {
+                                selection::prioritize_immediate_bundle(
+                                    &mut candidates,
+                                    key.bundle_index,
+                                    available,
+                                    &preferred,
+                                );
+                            }
+                        }
                         if stopping.is_none()
                             && flights.len() < limit
                             && run.dispatches < self.policy.max_dispatches
