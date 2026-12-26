@@ -73,19 +73,49 @@ async fn bundle_pipeline_benchmark() {
         .buffer_unordered(concurrency)
         .collect::<Vec<_>>()
         .await;
-    let queue_wait_us: u64 = reports
-        .iter()
-        .flat_map(|report| &report.records)
-        .filter(|record| record.stage.as_ref() == "proving::admission_wait")
-        .map(|record| record.elapsed_us)
-        .sum();
     println!(
         "BUNDLE_BENCH {}",
         serde_json::json!({
             "concurrency": concurrency, "bundles": bundles, "proposals_per_bundle": 2,
             "wall_seconds": started.elapsed().as_secs_f64(), "worker_count": policy.cpu_worker_count.get(),
-            "heavy_job_limit": policy.max_active_heavy_jobs.get(), "admission_wait_us": queue_wait_us,
+            "heavy_job_limit": policy.max_active_heavy_jobs.get(),
+            "admission_wait_us": total_stage_us(&reports, "proving::admission_wait"),
+            "worker_queue_wait_us": total_stage_us(&reports, "proving::worker_queue_wait"),
             "transport_delay_ms": delay, "cache": std::env::var("BUNDLE_BENCH_CACHE").unwrap_or_else(|_| "cold".into()),
         })
     );
+}
+
+fn total_stage_us(reports: &[OperationObservability], stage: &str) -> u64 {
+    reports
+        .iter()
+        .flat_map(|report| &report.summaries)
+        .filter(|summary| summary.stage.as_ref() == stage)
+        .map(|summary| summary.cumulative_elapsed_us)
+        .sum()
+}
+
+#[test]
+fn benchmark_separates_waits_across_reports_without_detailed_records() {
+    let observations =
+        ObservationScope::new(Some(ObservabilityOptions::summaries_only())).invocation();
+    for stage in ["proving::admission_wait", "proving::worker_queue_wait"] {
+        observations
+            .stage(stage)
+            .finish(ObservationOutcome::Succeeded, None);
+    }
+    let mut report = observations
+        .finish("prove", None, ObservationOutcome::Succeeded)
+        .unwrap();
+    for summary in &mut report.summaries {
+        summary.cumulative_elapsed_us = if summary.stage.as_ref() == "proving::admission_wait" {
+            7
+        } else {
+            3
+        };
+    }
+    let reports = [report.clone(), report];
+    assert_eq!(total_stage_us(&reports, "proving::admission_wait"), 14);
+    assert_eq!(total_stage_us(&reports, "proving::worker_queue_wait"), 6);
+    assert_eq!(total_stage_us(&reports, "proving::heavy_job"), 0);
 }

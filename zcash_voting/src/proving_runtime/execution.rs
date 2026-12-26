@@ -29,7 +29,9 @@ impl super::Runtime {
         let permit = observations.measure_result("proving::admission_wait", || {
             runtime.admission.acquire(&operation, observations)
         })?;
+        let queued = observations.stage("proving::worker_queue_wait");
         runtime.pool.install(move || {
+            queued.finish(crate::ObservationOutcome::Succeeded, None);
             let _permit = permit;
             operation.check()?;
             observations.measure_result("proving::heavy_job", || {
@@ -90,7 +92,10 @@ impl super::Runtime {
                     let send = send.clone();
                     let compute = &compute;
                     let operation = operation.clone();
+                    // A permit can be held while the job waits for a free worker.
+                    let queued = observations.stage("proving::worker_queue_wait");
                     scope.spawn(move |_| {
+                        queued.finish(crate::ObservationOutcome::Succeeded, None);
                         let result = {
                             let _permit = permit;
                             let result = operation.check().and_then(|()| {
