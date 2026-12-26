@@ -161,12 +161,14 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
                             .cloned()
                             .collect();
                         // Only a multi-wave parallel pass can tie up every slot
-                        // while the designated cast waits for the next wave.
+                        // while the designated bundle waits for the next wave.
                         // Preserve bounded single-wave and serial dispatch order.
                         let available = limit.saturating_sub(flights.len());
                         if limit > 1
                             && available > 0
                             && self.policy.max_dispatches.saturating_sub(run.dispatches) > available
+                            && classified.plan.open_proposals.is_empty()
+                            && classified.plan.unrostered_intents.is_empty()
                             && !classified.plan.immediate_share_confirmed
                         {
                             if let Some(key) = classified.plan.immediate_share_key.as_ref() {
