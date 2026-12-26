@@ -357,6 +357,9 @@ impl<T: ChainTransport> RoundExecutor<T> {
             }
         }
         let cancel = || scope.interrupted();
+        if !confirmed_votes.is_empty() && !cancel() {
+            crate::round_drive::entering_delivery();
+        }
         let deliveries = crate::vote::submit_confirmed_vote_shares(
             &confirmed_votes,
             &self.database,

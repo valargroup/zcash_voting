@@ -32,6 +32,7 @@
 //! dispatchable stops), `tally` (selected-vote submission progress), `policy`
 //! (pacing and failure isolation) and `progress` (driver-level events).
 
+mod delivery;
 mod dispatch;
 mod policy;
 mod progress;
@@ -45,6 +46,7 @@ pub(crate) mod tally;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use delivery::entering_delivery;
 pub use policy::{FailureIsolation, ProgressBaseline, RoundDrivePolicy};
 pub use progress::{
     NoopRoundDriveReporter, RoundDriveEvent, RoundDriveReporter, RoundDriveReporterBridge,

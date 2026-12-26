@@ -29,9 +29,11 @@ pub struct RoundDrivePolicy {
     /// budget is spent.
     pub pending_repoll: Duration,
 
-    /// How many bundle-locked obligations run at once.
+    /// Maximum steps that can still prove, cast, or reconcile chain work.
     ///
-    /// All bundle-scoped round work shares this rolling concurrency limit.
+    /// Once a confirmed bundle enters final helper delivery, its slot can
+    /// admit another bundle. At most twice this many steps are live overall,
+    /// with one step per bundle. A limit of one keeps all steps serial.
     /// [`FailureIsolation::StopRound`] also admits only one step at a time so
     /// no later bundle has started when the first failure stops the run.
     pub max_bundle_concurrency: NonZeroUsize,

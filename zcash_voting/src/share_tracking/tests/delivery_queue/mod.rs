@@ -7,5 +7,6 @@ mod fixtures;
 mod immediate_first;
 mod lifecycle;
 mod observability;
+mod overlap;
 mod preparation;
 mod scheduling;
