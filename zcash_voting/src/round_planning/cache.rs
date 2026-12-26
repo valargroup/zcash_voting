@@ -4,6 +4,7 @@ use super::snapshot::{ShareFacts, VoteSnapshot};
 use crate::types::VotingError;
 use rusqlite::{Connection, Transaction};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub(super) type Votes = BTreeMap<(u32, u32), VoteSnapshot>;
 pub(super) type Shares = BTreeMap<(u32, u32, u32), ShareFacts>;
@@ -14,8 +15,8 @@ pub(crate) struct Cache {
     round: String,
     version: Option<(i64, i64, i64)>,
     revisions: BTreeMap<u32, (i64, i64)>,
-    votes: Votes,
-    shares: Shares,
+    votes: Arc<Votes>,
+    shares: Arc<Shares>,
 }
 
 // SQLite's data_version detects commits from other connections only. TEMP
@@ -58,7 +59,10 @@ pub(crate) fn install(conn: &Connection) -> rusqlite::Result<()> {
             ));
         }
     }
-    conn.execute_batch(&sql)
+    // Leave no partial set of triggers behind if installation fails.
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(&sql)?;
+    tx.commit()
 }
 
 impl Cache {
@@ -69,7 +73,7 @@ impl Cache {
         round: &str,
         read_votes: impl Fn(Option<u32>) -> Result<Votes, VotingError>,
         read_shares: impl Fn(Option<u32>) -> Result<Shares, VotingError>,
-    ) -> Result<(Votes, Shares), VotingError> {
+    ) -> Result<(Arc<Votes>, Arc<Shares>), VotingError> {
         // The caller has already pinned the main database read snapshot.
         let sqlite = |e| VotingError::from_sqlite("read planning revisions", &e);
         let external: i64 = tx
@@ -93,7 +97,7 @@ impl Cache {
                 revisions.insert(bundle, value);
             } else {
                 self.version = None;
-                return Ok((read_votes(None)?, read_shares(None)?));
+                return Ok((Arc::new(read_votes(None)?), Arc::new(read_shares(None)?)));
             }
         }
         let version = (external, global.0, global.1);
@@ -101,21 +105,45 @@ impl Cache {
             self.version.take() == Some(version) && self.wallet == wallet && self.round == round;
         // An error during a partial refresh leaves version unset, forcing a
         // complete reload next time. No recovery payload survives a snapshot.
+        // Snapshots may still be classified after the connection is released.
+        // Copy only on overlapping reads and writes. Each bundle occupies a
+        // contiguous key range, so removing it skips unrelated rows.
         if reuse {
+            let mut changed_shares = std::collections::BTreeSet::new();
             for (&bundle, &(v, s)) in &revisions {
                 let old = self.revisions.get(&bundle).copied().unwrap_or_default();
                 if old.0 != v {
-                    self.votes.retain(|&(b, _), _| b != bundle);
-                    self.votes.extend(read_votes(Some(bundle))?);
+                    let votes = Arc::make_mut(&mut self.votes);
+                    votes
+                        .extract_if((bundle, 0)..=(bundle, u32::MAX), |_, _| true)
+                        .for_each(drop);
+                    votes.extend(read_votes(Some(bundle))?);
                 }
                 if old.1 != s {
-                    self.shares.retain(|&(b, _, _), _| b != bundle);
-                    self.shares.extend(read_shares(Some(bundle))?);
+                    changed_shares.insert(bundle);
+                }
+            }
+            // When every cached delivery changed, one ordered read avoids
+            // removing and reinserting the whole map one bundle at a time.
+            if changed_shares.len() > 1
+                && self
+                    .shares
+                    .keys()
+                    .all(|(bundle, _, _)| changed_shares.contains(bundle))
+            {
+                self.shares = Arc::new(read_shares(None)?);
+            } else {
+                for bundle in changed_shares {
+                    let shares = Arc::make_mut(&mut self.shares);
+                    shares
+                        .extract_if((bundle, 0, 0)..=(bundle, u32::MAX, u32::MAX), |_, _| true)
+                        .for_each(drop);
+                    shares.extend(read_shares(Some(bundle))?);
                 }
             }
         } else {
-            self.votes = read_votes(None)?;
-            self.shares = read_shares(None)?;
+            self.votes = Arc::new(read_votes(None)?);
+            self.shares = Arc::new(read_shares(None)?);
         }
         if self
             .votes

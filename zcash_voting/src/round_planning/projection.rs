@@ -308,7 +308,7 @@ fn share_delivery(
             required_votes.insert((bundle, proposal));
         }
     }
-    for (&key, vote) in &snapshot.votes {
+    for (&key, vote) in snapshot.votes.iter() {
         if super::vote_phase_is_lifecycle_owned(vote.phase) {
             required_votes.insert(key);
         }

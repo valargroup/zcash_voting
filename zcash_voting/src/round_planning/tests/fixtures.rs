@@ -2,6 +2,7 @@
 //! durable facts directly and reads the obligations back.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::chain_submission::planning::LifecycleTransactionHashes;
 use crate::phases::{DelegationPhase, DelegationSubmissionStatus, SharePhase, VotePhase};
@@ -24,8 +25,8 @@ pub(super) fn snapshot() -> SnapshotBuilder {
             round_id: ROUND.to_string(),
             delegations: Vec::new(),
             bundles: BTreeMap::new(),
-            votes: BTreeMap::new(),
-            share_facts: BTreeMap::new(),
+            votes: Arc::default(),
+            share_facts: Arc::default(),
             intents: BTreeMap::new(),
             lifecycle_hashes: LifecycleTransactionHashes::default(),
             persisted_immediate_share: None,
@@ -73,7 +74,7 @@ impl SnapshotBuilder {
     ) -> Self {
         let recovery = (phase != VotePhase::Prepared)
             .then(|| recovery_bundle(bundle_index, proposal_id, choice));
-        self.snapshot.votes.insert(
+        Arc::make_mut(&mut self.snapshot.votes).insert(
             (bundle_index, proposal_id),
             VoteSnapshot {
                 choice,
@@ -136,7 +137,7 @@ impl SnapshotBuilder {
             });
         }
         for recovery in recoveries {
-            self.snapshot.votes.insert(
+            Arc::make_mut(&mut self.snapshot.votes).insert(
                 (bundle_index, recovery.proposal_id),
                 VoteSnapshot {
                     choice: recovery.vote_decision,
@@ -160,7 +161,7 @@ impl SnapshotBuilder {
         phase: SharePhase,
         accepted: bool,
     ) -> Self {
-        self.snapshot.share_facts.insert(
+        Arc::make_mut(&mut self.snapshot.share_facts).insert(
             (bundle_index, proposal_id, share_index),
             crate::round_planning::snapshot::ShareFacts {
                 accepted,

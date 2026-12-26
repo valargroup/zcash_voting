@@ -246,9 +246,14 @@ impl VotingDb {
                 if !conn.is_autocommit() {
                     return None;
                 }
-                crate::round_planning::cache::install(&conn)
-                    .ok()
-                    .map(|_| Mutex::default())
+                if let Err(error) = crate::round_planning::cache::install(&conn) {
+                    eprintln!(
+                        "Round planning cache disabled for this connection (SQLite code {:?})",
+                        error.sqlite_error_code()
+                    );
+                    return None;
+                }
+                Some(Mutex::default())
             })
             .as_ref()
     }

@@ -8,6 +8,9 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Changed
 
+- Reuse validated vote and helper delivery summaries while planning on the
+  same connection. Refresh changed bundles and reload after external writes.
+
 - Prepare helper delivery plans together before broadcasting a vote bundle.
   Report bundle preparation and the work inside its write transaction separately
   from each proposal’s own planning time.

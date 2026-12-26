@@ -458,7 +458,7 @@ pub(crate) fn classify(
     // conflict, and rostered proposals were planned above, so only
     // intent-less and unrostered proposals reach this pass. A confirmed
     // vote's shares are owed to the helpers whatever the roster now says.
-    for (&(bundle_index, proposal_id), vote) in &snapshot.votes {
+    for (&(bundle_index, proposal_id), vote) in snapshot.votes.iter() {
         if intents.contains_key(&proposal_id) && roster.contains(&proposal_id) {
             continue;
         }
@@ -557,7 +557,7 @@ pub(crate) fn classify(
     }
 
     // Confirm already-submitted helper shares.
-    for (&(bundle_index, proposal_id, share_index), share) in &snapshot.share_facts {
+    for (&(bundle_index, proposal_id, share_index), share) in snapshot.share_facts.iter() {
         if share.confirmed || stale_vote_keys.contains(&(bundle_index, proposal_id)) {
             continue;
         }

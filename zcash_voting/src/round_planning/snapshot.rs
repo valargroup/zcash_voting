@@ -1,6 +1,7 @@
 //! The durable state of one round, read once.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use rusqlite::Transaction;
 
@@ -68,9 +69,9 @@ pub(crate) struct RoundSnapshot {
     /// Delegation phase and diagnostic per bundle, by bundle index.
     pub(crate) delegations: Vec<DelegationSubmissionStatus>,
     pub(crate) bundles: BTreeMap<u32, BundleSnapshot>,
-    pub(crate) votes: BTreeMap<(u32, u32), VoteSnapshot>,
+    pub(crate) votes: Arc<super::cache::Votes>,
     /// Ordered by bundle, proposal and share, matching the phase query.
-    pub(crate) share_facts: BTreeMap<(u32, u32, u32), ShareFacts>,
+    pub(crate) share_facts: Arc<super::cache::Shares>,
     pub(crate) intents: BTreeMap<u32, Decision>,
     pub(crate) lifecycle_hashes: LifecycleTransactionHashes,
     /// The round's durable immediate-share designation, if made.
@@ -184,7 +185,7 @@ pub(crate) fn load_snapshot(
     };
     let (votes, share_facts) = match cache {
         Some(cache) => cache.refresh(tx, wallet_id, round_id, read_votes, read_shares)?,
-        None => (read_votes(None)?, read_shares(None)?),
+        None => (Arc::new(read_votes(None)?), Arc::new(read_shares(None)?)),
     };
     let intents = load_ballot_intents(tx, round_id, wallet_id)?
         .into_iter()
