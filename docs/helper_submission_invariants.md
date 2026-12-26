@@ -1236,7 +1236,9 @@ Initial reservation itself is also target-aware: its atomic storage update
 refuses a fresh configured helper when the number of configured definite
 acceptances plus configured `attempting_urls` already reaches `target_count`.
 An `AlreadyRecorded` result for one helper therefore cannot let an overlapping
-pass walk disjoint fallbacks beyond the shared target.
+pass walk disjoint fallbacks beyond the shared target. A resumed pass excludes
+interrupted helpers from its candidates but retains the original effective
+target. Storage already counts each such reservation once.
 
 Planned targets are attempted first, followed by the remaining configured
 fleet. Health ranking is applied independently within those groups, so a
@@ -1657,6 +1659,14 @@ response timing. After all POSTs return, the executor records remaining
 outcomes in wave order before reserving any replacements. An unsaved outcome
 leaves its helper in `attempting_urls`. A stale write fails the share and
 cannot update the replacement generation.
+
+If one write fails, the executor still attempts to record the other replies
+against the original generation. It returns the first error in dispatch order
+and starts no replacement wave. Only attempts whose outcomes could not be
+saved keep their interruption markers. The
+[partial wave tests](../zcash_voting/src/share_tracking/tests/partial_wave.rs)
+exercise replacement after one acceptance, single and multiple write failures,
+and resumption without replaying an interrupted or ambiguous request.
 
 A process interruption during an in-flight initial or recovery request leaves
 the helper in `attempting_urls`. On restart, that state is exposed as

@@ -6,6 +6,12 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+### Fixed
+
+- Preserve independent helper replies when one delivery write fails. On
+  resume, count interrupted requests once so a refused copy can be retried
+  without replaying a request whose outcome is unknown.
+
 ## v5.5.2-rc.9 (2026-12-26)
 
 ### Changed
