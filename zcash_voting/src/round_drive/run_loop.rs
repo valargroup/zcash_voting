@@ -159,12 +159,18 @@ impl<T: ChainTransport> RoundDriver<'_, T> {
                             )
                             .cloned()
                             .collect();
-                        // Keep the original order for due retries and admitted work.
-                        if !classified.plan.immediate_share_confirmed {
+                        // Only a multi-wave parallel pass can tie up every slot
+                        // while the designated cast waits for the next wave.
+                        // Preserve bounded single-wave and serial dispatch order.
+                        if limit > 1
+                            && self.policy.max_dispatches.saturating_sub(run.dispatches) > limit
+                            && !classified.plan.immediate_share_confirmed
+                        {
                             if let Some(key) = classified.plan.immediate_share_key.as_ref() {
                                 selection::prioritize_immediate_bundle(
                                     &mut candidates,
                                     key.bundle_index,
+                                    limit,
                                 );
                             }
                         }

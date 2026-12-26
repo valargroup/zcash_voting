@@ -52,13 +52,27 @@ pub(super) fn needs_delegation_signer(step: &NextStep) -> bool {
 /// Let the bundle that opens the share delivery gate start in the first wave.
 /// Each earlier bundle can otherwise hold a slot while waiting for that share.
 /// Preserve the order of all other steps and never cross a round-wide lock.
-pub(super) fn prioritize_immediate_bundle(candidates: &mut [NextStep], designated: u32) {
-    let position = candidates
-        .iter()
-        .take_while(|step| lock_scope(step) == StepLockScope::Bundle)
-        .position(|step| bundle_index(step) == designated);
-    if let Some(index) = position {
-        candidates[..=index].rotate_right(1);
+pub(super) fn prioritize_immediate_bundle(
+    candidates: &mut [NextStep],
+    designated: u32,
+    limit: usize,
+) {
+    // Recovery and signing work keep their original precedence. Multiple
+    // proposals in one bundle occupy a single dispatch slot.
+    let mut earlier = std::collections::BTreeSet::new();
+    for index in 0..candidates.len() {
+        let step = &candidates[index];
+        if lock_scope(step) == StepLockScope::Round || !matches!(step, NextStep::CastVote { .. }) {
+            break;
+        }
+        let bundle = bundle_index(step);
+        if bundle == designated {
+            if earlier.len() >= limit {
+                candidates[..=index].rotate_right(1);
+            }
+            break;
+        }
+        earlier.insert(bundle);
     }
 }
 
