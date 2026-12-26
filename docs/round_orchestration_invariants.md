@@ -343,7 +343,10 @@ source of truth:
   `immediate_share_confirmed`, `recovered_*_work`, `primary_action`) are
   computed from the obligations and the snapshot only;
 - `share_delivery` counts expected shares for rostered choices across bundles
-  and retained lifecycle-owned votes. Missing casts reserve a full commitment
+  and lifecycle-owned votes on their original bundles, even if no ballot intent
+  survives or the proposal leaves the roster. Overlapping votes count once.
+  See `share_delivery_includes_confirmed_votes_without_ballot_intent`.
+  Missing casts reserve a full commitment
   until recovery material determines the actual indexes, including single-share
   mode. Stale votes cannot supply receipts for a replacement choice.
   This is independent of foreground recovery and immediate-share confirmation.

@@ -308,55 +308,56 @@ fn share_delivery(
         .map(|row| ((row.bundle_index, row.proposal_id, row.share_index), row))
         .collect();
 
+    // Each current choice needs a vote on every bundle. Already dispatched
+    // votes survive a missing intent or roster change on their own bundle only.
+    let mut required_votes = BTreeSet::new();
     for &bundle in bundles {
-        for &proposal in obligations
-            .choice_proposals
-            .iter()
-            .chain(&obligations.lifecycle_owned_choices)
-        {
-            let key = (bundle, proposal);
-            let vote = snapshot.votes.get(&key).filter(|vote| {
-                !obligations.stale_vote_keys.contains(&key)
-                    && snapshot.intents.get(&proposal) == Some(&Decision::Choice(vote.choice))
-            });
-            // Removed proposals retain only the votes already owned by the chain lifecycle.
-            if obligations.lifecycle_owned_choices.contains(&proposal)
-                && !vote.is_some_and(|v| super::vote_phase_is_lifecycle_owned(v.phase))
-            {
-                continue;
-            }
-            if vote.is_some() {
-                summary.status = ShareDeliveryStatus::Delivering;
-            }
-            let Some(recovery) = vote.and_then(|v| v.recovery.as_ref()) else {
-                summary.total_shares += VOTE_COMMITMENT_SHARE_COUNT as u64;
+        for &proposal in &obligations.choice_proposals {
+            required_votes.insert((bundle, proposal));
+        }
+    }
+    for (&key, vote) in &snapshot.votes {
+        if super::vote_phase_is_lifecycle_owned(vote.phase) {
+            required_votes.insert(key);
+        }
+    }
+
+    for key @ (bundle, proposal) in required_votes {
+        let vote = snapshot
+            .votes
+            .get(&key)
+            .filter(|_| !obligations.stale_vote_keys.contains(&key));
+        if vote.is_some() {
+            summary.status = ShareDeliveryStatus::Delivering;
+        }
+        let Some(recovery) = vote.and_then(|v| v.recovery.as_ref()) else {
+            summary.total_shares += VOTE_COMMITMENT_SHARE_COUNT as u64;
+            continue;
+        };
+        let expected = if recovery.single_share {
+            &recovery.encrypted_shares[..1.min(recovery.encrypted_shares.len())]
+        } else {
+            &recovery.encrypted_shares
+        };
+        summary.total_shares += expected.len() as u64;
+        if !vote.is_some_and(|v| v.phase == VotePhase::Confirmed) {
+            continue;
+        }
+        for share in expected {
+            let Some(row) = receipts.get(&(bundle, proposal, share.share_index)) else {
                 continue;
             };
-            let expected = if recovery.single_share {
-                &recovery.encrypted_shares[..1.min(recovery.encrypted_shares.len())]
-            } else {
-                &recovery.encrypted_shares
-            };
-            summary.total_shares += expected.len() as u64;
-            if !vote.is_some_and(|v| v.phase == VotePhase::Confirmed) {
-                continue;
+            if row.confirmed {
+                summary.confirmed_shares += 1;
             }
-            for share in expected {
-                let Some(row) = receipts.get(&(bundle, proposal, share.share_index)) else {
-                    continue;
-                };
-                if row.confirmed {
-                    summary.confirmed_shares += 1;
-                }
-                if row.confirmed || !row.sent_to_urls.is_empty() {
-                    summary.accepted_shares += 1;
-                }
-                // A legacy zero target needs a live fleet to resolve. Only
-                // confirmation proves completion for such a row here.
-                let target = (row.target_count as usize).min(SHARE_HELPER_TARGET_COUNT_CAP);
-                if row.confirmed || (target > 0 && row.sent_to_urls.len() >= target) {
-                    summary.fully_replicated_shares += 1;
-                }
+            if row.confirmed || !row.sent_to_urls.is_empty() {
+                summary.accepted_shares += 1;
+            }
+            // A legacy zero target needs a live fleet to resolve. Only
+            // confirmation proves completion for such a row here.
+            let target = (row.target_count as usize).min(SHARE_HELPER_TARGET_COUNT_CAP);
+            if row.confirmed || (target > 0 && row.sent_to_urls.len() >= target) {
+                summary.fully_replicated_shares += 1;
             }
         }
     }

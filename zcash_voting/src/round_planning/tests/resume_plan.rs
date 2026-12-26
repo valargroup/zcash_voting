@@ -1657,6 +1657,8 @@ fn lifecycle_owned_vote_without_ballot_intent_still_yields_an_advance_step() {
             proposal_id: 2,
         }]
     );
+    assert_eq!(plan.share_delivery.status, ShareDeliveryStatus::Delivering);
+    assert_eq!(plan.share_delivery.total_shares, 2);
     assert_eq!(plan.recovered_vote_work.len(), 1);
     assert_eq!(
         plan.recovered_vote_work[0].kind,
@@ -3275,6 +3277,39 @@ fn share_delivery_survives_restart_and_distinguishes_confirmation() {
     assert_eq!(progress(&db).confirmed_shares, 2);
     drop(db);
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn share_delivery_includes_confirmed_votes_without_ballot_intent() {
+    let db = db_with_bundle();
+    db.set_ballot_intent(ROUND, 1, Decision::Choice(0), 3)
+        .unwrap();
+    confirm_vote_fixture(&db, 0, 1, 0);
+    record_all_confirmed_share_fixtures(&db, 0, 1);
+    confirm_vote_fixture(&db, 0, 2, 1);
+    assert_eq!(
+        db.ballot_intents(ROUND).unwrap(),
+        vec![(1, Decision::Choice(0))]
+    );
+
+    // Leaving the roster cannot erase the second vote's outstanding shares.
+    for roster in [&[1, 2][..], &[1][..]] {
+        let plan = resume_plan(&db, ROUND, roster).unwrap();
+        assert!(plan
+            .next_steps
+            .iter()
+            .any(|step| matches!(step, NextStep::SubmitShares { proposal_id: 2, .. })));
+        assert_eq!(
+            plan.share_delivery,
+            ShareDeliverySummary {
+                status: ShareDeliveryStatus::Delivering,
+                total_shares: 4,
+                accepted_shares: 2,
+                fully_replicated_shares: 2,
+                confirmed_shares: 2,
+            }
+        );
+    }
 }
 
 #[test]
