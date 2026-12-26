@@ -19,7 +19,7 @@ static DELIVERY_PERMITS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(D
 /// observed within 50 ms even while all permits remain occupied. The caller
 /// supplies the validated plan's target, which is charged at most at the
 /// protocol helper cap because delivery never fans out past it, and holds the
-/// full charge until its share's outcomes have been journaled.
+/// charge for each outstanding target until acceptance is durable.
 /// Atomic weighted admission keeps queued fan-out outside the delivery deadline
 /// without partially acquired capacity blocking other wallets indefinitely.
 pub(super) async fn acquire(
@@ -44,4 +44,13 @@ pub(super) async fn acquire(
             _ = tokio::time::sleep(Duration::from_millis(50)) => {}
         }
     }
+}
+
+/// Only accepted copies reduce the remaining fan-out. A failed attempt may
+/// need a replacement, and every live share still occupies one workflow slot.
+pub(super) fn release_accepted(permit: &mut SemaphorePermit<'_>) {
+    let excess = permit
+        .num_permits()
+        .saturating_sub(SHARE_HELPER_MAX_CONCURRENT_POSTS);
+    drop(permit.split(excess.min(MAX_CONCURRENT_SHARE_DELIVERIES)));
 }
