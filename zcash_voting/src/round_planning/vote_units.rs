@@ -88,7 +88,7 @@ pub(crate) fn group_vote_units(
     let mut units = Vec::new();
     let mut grouped: BTreeMap<(u32, u32), VoteUnitId> = BTreeMap::new();
 
-    for (&(bundle_index, proposal_id), vote) in &snapshot.votes {
+    for (&(bundle_index, proposal_id), vote) in snapshot.votes.iter() {
         if grouped.contains_key(&(bundle_index, proposal_id)) {
             continue;
         }

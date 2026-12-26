@@ -1093,7 +1093,7 @@ pub(crate) fn generation_for_vote_batch(
     validated_vote_batch(conn, identity).map(|(bound, _)| bound)
 }
 
-fn validated_vote_batch(
+pub(crate) fn validated_vote_batch(
     conn: &rusqlite::Connection,
     identity: &ChainSubmissionIdentity,
 ) -> Result<(BoundGeneration, Vec<VoteRecoveryBundle>), VotingError> {

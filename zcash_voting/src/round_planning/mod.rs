@@ -12,6 +12,7 @@
 //! classifier is the only place that decides whether a unit of work is still
 //! the wallet's to plan; the projection only presents what it found.
 
+pub(crate) mod cache;
 mod classify;
 mod lifecycle;
 mod projection;
@@ -60,8 +61,13 @@ pub(crate) fn plan_round_classified(
     proposal_ids: &[u32],
 ) -> Result<ClassifiedPlan, VotingError> {
     let wallet_id = db.wallet_id();
-    let snapshot = db.read_transaction("plan round", |tx| {
-        load_round_snapshot(tx, &wallet_id, round_id)
+    let cache = db.planning_cache();
+    let snapshot = db.read_transaction("plan round", |tx| match cache {
+        Some(cache) => {
+            let mut state = cache.lock().unwrap_or_else(|error| error.into_inner());
+            snapshot::load_snapshot(tx, &wallet_id, round_id, Some(&mut state))
+        }
+        None => load_round_snapshot(tx, &wallet_id, round_id),
     })?;
     let obligations = classify_round(&snapshot, proposal_ids)?;
     let plan = projection::project(&snapshot, proposal_ids, &obligations)?;

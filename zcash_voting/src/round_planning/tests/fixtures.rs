@@ -2,12 +2,13 @@
 //! durable facts directly and reads the obligations back.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::chain_submission::planning::LifecycleTransactionHashes;
 use crate::phases::{DelegationPhase, DelegationSubmissionStatus, SharePhase, VotePhase};
 use crate::round_planning::{BundleSnapshot, RoundSnapshot, VoteSnapshot};
 use crate::session::Decision;
-use crate::types::{EncryptedShare, ShareDelegationRecord};
+use crate::types::EncryptedShare;
 use crate::vote::{VoteBatchRecovery, VoteRecoveryBundle};
 
 pub(super) const ROUND: &str = "0101010101010101010101010101010101010101010101010101010101010101";
@@ -24,9 +25,8 @@ pub(super) fn snapshot() -> SnapshotBuilder {
             round_id: ROUND.to_string(),
             delegations: Vec::new(),
             bundles: BTreeMap::new(),
-            votes: BTreeMap::new(),
-            shares: Vec::new(),
-            share_phases: Vec::new(),
+            votes: Arc::default(),
+            share_facts: Arc::default(),
             intents: BTreeMap::new(),
             lifecycle_hashes: LifecycleTransactionHashes::default(),
             persisted_immediate_share: None,
@@ -74,13 +74,14 @@ impl SnapshotBuilder {
     ) -> Self {
         let recovery = (phase != VotePhase::Prepared)
             .then(|| recovery_bundle(bundle_index, proposal_id, choice));
-        self.snapshot.votes.insert(
+        Arc::make_mut(&mut self.snapshot.votes).insert(
             (bundle_index, proposal_id),
             VoteSnapshot {
                 choice,
                 phase,
                 tx_hash: None,
                 vc_tree_position: (phase == VotePhase::Confirmed).then_some(7),
+                confirmed: None,
                 recovery,
             },
         );
@@ -136,13 +137,14 @@ impl SnapshotBuilder {
             });
         }
         for recovery in recoveries {
-            self.snapshot.votes.insert(
+            Arc::make_mut(&mut self.snapshot.votes).insert(
                 (bundle_index, recovery.proposal_id),
                 VoteSnapshot {
                     choice: recovery.vote_decision,
                     phase,
                     tx_hash: None,
                     vc_tree_position: (phase == VotePhase::Confirmed).then_some(7),
+                    confirmed: None,
                     recovery: Some(recovery),
                 },
             );
@@ -159,27 +161,17 @@ impl SnapshotBuilder {
         phase: SharePhase,
         accepted: bool,
     ) -> Self {
-        self.snapshot
-            .share_phases
-            .push((bundle_index, proposal_id, share_index, phase));
-        self.snapshot.shares.push(ShareDelegationRecord {
-            round_id: ROUND.to_string(),
-            bundle_index,
-            proposal_id,
-            share_index,
-            sent_to_urls: if accepted {
-                vec!["http://helper.invalid".to_string()]
-            } else {
-                Vec::new()
+        Arc::make_mut(&mut self.snapshot.share_facts).insert(
+            (bundle_index, proposal_id, share_index),
+            crate::round_planning::snapshot::ShareFacts {
+                accepted,
+                accepted_count: usize::from(accepted),
+                target_count: 1,
+                outcome_unknown: false,
+                confirmed: phase == SharePhase::Confirmed,
+                created_at: 100,
             },
-            ambiguous_urls: Vec::new(),
-            attempting_urls: Vec::new(),
-            target_count: 1,
-            nullifier: vec![0x77; 32],
-            confirmed: phase == SharePhase::Confirmed,
-            submit_at: 0,
-            created_at: 100,
-        });
+        );
         self
     }
 
