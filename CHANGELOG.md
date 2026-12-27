@@ -6,17 +6,24 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v5.5.2-rc.11 (2026-12-27)
+
+### Changed
+
+- Reuse validated summaries for confirmed bundles while other bundles in
+  the same round still need recovery. Recheck the entire affected bundle
+  when any of its votes needs recovery.
+- Skip writing a saved bundle policy when its contents are unchanged. This
+  keeps the next planning pass from reloading every bundle unnecessarily.
+
+## v5.5.2-rc.10 (2026-12-26)
+
 ### Changed
 
 - Start the next bundle while confirmed votes finish delivering shares.
   Parallel runs can have up to twice the configured bundle limit in flight.
   The original limit still bounds proving and chain work. Serial runs and
   helper request limits are unchanged.
-
-## v5.5.2-rc.10 (2026-12-26)
-
-### Changed
-
 - Start waiting shares sooner by freeing delivery capacity as each helper
   acceptance is saved. Keep capacity for replacements and preserve the
   existing request limits and deadlines.

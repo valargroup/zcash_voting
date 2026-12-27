@@ -2,15 +2,21 @@
 
 ## Before opening a wallet
 
-Version 5.5.2-rc.10 uses `zakura-wallet-lib` 0.2.0-rc.14 and `zakura-pczt`
+Version 5.5.2-rc.11 uses `zakura-wallet-lib` 0.2.0-rc.14 and `zakura-pczt`
 0.2.0-rc.9. Upgrade the wallet facade, backend, SQLite and PCZT together. Moving
 from 5.5.2-rc.5 or later requires no database migration. The round plan
 view gained a required field in rc.8.
 
+Upgrading from rc.10 requires no application changes. In rc.11, the planner
+can reuse confirmed bundles while recovering others. Revalidating an unchanged
+bundle policy also preserves the cached summaries.
+
 Upgrading from rc.9 requires no application changes. In rc.10, the SDK saves
 each helper acceptance as it arrives. Other shares can start while slower
 helpers are still responding. If a write fails, the SDK still saves the
-other replies it can verify.
+other replies it can verify. Parallel runs can start another bundle while
+a confirmed bundle finishes delivery. The limits on proving, chain work and
+helper requests stay the same.
 
 Upgrading from rc.8 also requires no application changes. In rc.9, the driver can
 start the bundle carrying the immediate share earlier during delegation
@@ -48,9 +54,9 @@ Update direct dependencies together. Common 5.4 and Common 7 expose
 different Rust types, so an application sharing keys, notes or protocol
 types with the default backend needs to use the same family.
 
-| Crate | 5.5.1 | 5.5.2-rc.10 |
+| Crate | 5.5.1 | 5.5.2-rc.11 |
 | --- | --- | --- |
-| zcash_voting | 5.5.1 | 5.5.2-rc.10 |
+| zcash_voting | 5.5.1 | 5.5.2-rc.11 |
 | vote-commitment-tree | 0.10.0 | 0.10.1-rc.3 |
 | vote-commitment-tree-client | 0.12.0 | 0.12.1-rc.3 |
 | voting-crypto-deps | 0.6.0 | 0.6.1-rc.3 |
