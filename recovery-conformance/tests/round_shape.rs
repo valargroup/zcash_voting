@@ -77,6 +77,35 @@ fn a_changed_ballot_cannot_reuse_a_round_identity() {
 }
 
 #[test]
+fn the_proposals_hash_is_the_canonical_ballot_digest() {
+    // Computed outside this codebase, by an encoder checked against
+    // `zcash_voting/test-vectors/ballot_digest_v1.json`. Fields the description
+    // does not send are empty strings, as the chain sees them.
+    let description = RoundDescription::new(&anchor(), 1_893_456_000, suite_ballot());
+    assert_eq!(
+        description.proposals_hash,
+        "5fc3df850b47c81b9c40843629c07dea81cd3012ae07b652dd3f6a6eb5b1a90b"
+    );
+}
+
+#[test]
+fn changed_proposal_text_cannot_reuse_a_round_identity() {
+    let original = RoundDescription::new(&anchor(), 1_893_456_000, suite_ballot());
+
+    let mut retitled = suite_ballot();
+    retitled[0].title = "Retitled".to_string();
+    let mut reworded = suite_ballot();
+    reworded[0].description = Some("Reworded.".to_string());
+    let mut option_explained = suite_ballot();
+    option_explained[0].options[0].description = Some("Explained.".to_string());
+
+    for altered in [retitled, reworded, option_explained] {
+        let changed = RoundDescription::new(&anchor(), 1_893_456_000, altered);
+        assert_ne!(original.proposals_hash, changed.proposals_hash);
+    }
+}
+
+#[test]
 fn the_description_serializes_to_the_fields_svoted_requires() {
     let json = RoundDescription::new(&anchor(), 1_893_456_000, suite_ballot())
         .to_json()
