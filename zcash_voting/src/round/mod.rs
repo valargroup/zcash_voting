@@ -938,6 +938,7 @@ mod ensure_round_tests;
 
 #[cfg(test)]
 mod tests {
+    mod policy_writes;
     use super::*;
 
     const ROUND_ID: &str = "0101010101010101010101010101010101010101010101010101010101010101";

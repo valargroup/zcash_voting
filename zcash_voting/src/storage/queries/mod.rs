@@ -863,10 +863,13 @@ pub fn set_round_bundle_policy(
     let json = encode_bundle_policy(policy).map_err(|e| VotingError::Internal {
         message: format!("failed to encode bundle policy: {e}"),
     })?;
+    // Even an identical UPDATE fires the round-wide planning cache trigger.
+    // IS NOT still allows a missing policy to be restored.
     conn.execute(
         "UPDATE rounds SET bundle_policy_json = :policy
          WHERE round_id = :round_id
            AND wallet_id = :wallet_id
+           AND bundle_policy_json IS NOT :policy
            AND EXISTS (SELECT 1 FROM bundles b
                         WHERE b.round_id = :round_id AND b.wallet_id = :wallet_id)",
         named_params! {
