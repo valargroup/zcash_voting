@@ -688,7 +688,7 @@ impl HelperClient {
                         .map_err(HelperError::Transport)?;
                     let response = require_success(response)?;
                     validate_json_response(&response)?;
-                    parse_share_status(&response)
+                    parse_share_status(&response).map_err(AttemptFailure::Other)
                 }
             })
             .await;
@@ -954,7 +954,7 @@ impl HelperClient {
     async fn post_share(
         &self,
         server_url: &str,
-        body: Vec<u8>,
+        share: ValidatedShare,
         cancel: &(dyn Fn() -> bool + Send + Sync),
         single_attempt: bool,
         post_timeout: Duration,
@@ -962,6 +962,7 @@ impl HelperClient {
     ) -> Result<ShareSubmissionStatus, HelperError> {
         let url = join_helper_url(server_url, &["shares"]).map_err(invalid_request)?;
 
+        let ValidatedShare { body, position } = share;
         if single_attempt {
             if cancel() {
                 return Err(HelperError::Cancelled);
@@ -984,7 +985,10 @@ impl HelperClient {
                 let response = attempt_client
                     .post_json(&url, body, attempt_timeout)
                     .await?;
-                parse_submission_response(response)
+                if missing_commitment(&response, position) {
+                    return Err(AttemptFailure::MissingCommitment);
+                }
+                parse_submission_response(response).map_err(AttemptFailure::Other)
             }
         })
         .await
@@ -1118,7 +1122,7 @@ impl HelperClient {
     ) -> Result<T, HelperError>
     where
         F: Fn(Option<Duration>, HelperClient) -> Fut,
-        Fut: std::future::Future<Output = Result<T, HelperError>>,
+        Fut: std::future::Future<Output = Result<T, AttemptFailure>>,
     {
         let attempts = self.config.retry_delays.len();
         let mut held_error = None;
@@ -1136,6 +1140,11 @@ impl HelperClient {
                 .attempt(u32::try_from(attempt.saturating_add(1)).unwrap_or(u32::MAX));
             let attempt_stage = observations.stage("helper::attempt");
             let attempt_result = operation(remaining, self.observing(attempt_stage.scope())).await;
+            let missing_leaf = matches!(attempt_result, Err(AttemptFailure::MissingCommitment));
+            let attempt_result = attempt_result.map_err(|failure| match failure {
+                AttemptFailure::MissingCommitment => HelperError::Status { status: 400 },
+                AttemptFailure::Other(error) => error,
+            });
             let outcome = match &attempt_result {
                 Ok(_) => crate::ObservationOutcome::Succeeded,
                 Err(HelperError::Cancelled) => crate::ObservationOutcome::Cancelled,
@@ -1152,15 +1161,24 @@ impl HelperClient {
             match attempt_result {
                 Ok(value) => return Ok(value),
                 Err(error) => {
-                    let retryable =
-                        error.is_transient() && (retry_ambiguous || !error.is_ambiguous());
+                    let retryable = missing_leaf
+                        || (error.is_transient() && (retry_ambiguous || !error.is_ambiguous()));
                     if attempt == attempts || !retryable {
                         return Err(error);
                     }
                     if cancel() {
                         return Err(HelperError::Cancelled);
                     }
-                    let delay = self.config.retry_delays[attempt];
+                    let mut delay = self.config.retry_delays[attempt];
+                    if missing_leaf {
+                        // Let the helper apply the block. Keep the configured attempt
+                        // count, longer caller backoffs and the overall fan-out deadline.
+                        delay = delay.max(Duration::from_millis(if attempt == 0 {
+                            1500
+                        } else {
+                            3500
+                        }));
+                    }
                     let Some(wake_at) = tokio::time::Instant::now().checked_add(delay) else {
                         return Err(error);
                     };
@@ -1211,7 +1229,43 @@ impl HelperClient {
     }
 }
 
-fn validate_share_body(share_wire_json: &str) -> Result<Vec<u8>, HelperError> {
+enum AttemptFailure {
+    MissingCommitment,
+    Other(HelperError),
+}
+
+impl From<HelperError> for AttemptFailure {
+    fn from(error: HelperError) -> Self {
+        Self::Other(error)
+    }
+}
+
+struct ValidatedShare {
+    body: Vec<u8>,
+    position: u64,
+}
+
+// vote-sdk v1.8.0 rejects this exact error before enqueue. Absence can
+// indicate a lagging node, but never proves that the leaf will appear.
+// Unknown formats and hash mismatches retain ordinary HTTP 400 handling.
+fn missing_commitment(response: &HelperResponse, position: u64) -> bool {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Rejection {
+        status: String,
+        error: String,
+    }
+    if response.status() != 400 || validate_json_response(response).is_err() {
+        return false;
+    }
+    let Ok(rejection) = serde_json::from_slice::<Rejection>(response.body()) else {
+        return false;
+    };
+    rejection.status == "error"
+        && rejection.error == format!("invalid vote commitment: no leaf at position {position}")
+}
+
+fn validate_share_body(share_wire_json: &str) -> Result<ValidatedShare, HelperError> {
     // Parse into the closed wire schema before health scoring or network I/O.
     // Re-serialization ensures the transport receives only approved fields.
     let share =
@@ -1220,7 +1274,10 @@ fn validate_share_body(share_wire_json: &str) -> Result<Vec<u8>, HelperError> {
         })?;
     share
         .to_json()
-        .map(String::into_bytes)
+        .map(|json| ValidatedShare {
+            body: json.into_bytes(),
+            position: share.vc_tree_position,
+        })
         .map_err(|_| HelperError::InvalidRequest {
             message: "share body does not match the vote-share wire schema".to_string(),
         })
@@ -1370,6 +1427,7 @@ fn join_helper_url(base_url: &str, segments: &[&str]) -> Result<String, VotingEr
 #[cfg(test)]
 mod tests {
     mod ingress_timeout;
+    mod missing_commitment_tests;
     mod observability;
     mod readiness_target;
     use std::{

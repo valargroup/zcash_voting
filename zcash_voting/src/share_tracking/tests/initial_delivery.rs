@@ -2198,3 +2198,48 @@ async fn delivering_one_share_does_not_decode_unrelated_round_rows() {
     // The normal full-list API must still validate every row it returns.
     assert!(share::list(&db, ROUND_ID).is_err());
 }
+
+#[tokio::test(start_paused = true)]
+async fn missing_commitment_retries_only_the_lagging_helper_before_fallback() {
+    for catches_up in [true, false] {
+        let transport = Arc::new(MockTransport::default());
+        let url = |i| format!("{}/shielded-vote/v1/shares", helper(i));
+        let missing = || {
+            Ok(HelperResponse::json(
+                400,
+                br#"{"status":"error","error":"invalid vote commitment: no leaf at position 1"}"#
+                    .to_vec(),
+            ))
+        };
+        transport.queue_post(&url(1), missing());
+        transport.queue_post(&url(1), missing());
+        transport.queue_post(
+            &url(1),
+            if catches_up {
+                json_status("queued")
+            } else {
+                missing()
+            },
+        );
+        transport.queue_post(&url(2), json_status("queued"));
+        transport.queue_post(&url(3), json_status("queued"));
+        let report = submit_initial_share_to_candidates(
+            &client_with(transport.clone()),
+            valid_share_json(),
+            &helpers(3),
+            2,
+            10,
+            &never_cancel(),
+        )
+        .await;
+        assert_eq!(report.accepted_urls.len(), 2);
+        assert!(report.accepted_urls.contains(&helper(2)));
+        assert!(report
+            .accepted_urls
+            .contains(&helper(if catches_up { 1 } else { 3 })));
+        assert!(report.ambiguous_urls.is_empty());
+        assert_eq!(transport.call_count(&url(1)), 3);
+        assert_eq!(transport.call_count(&url(2)), 1);
+        assert_eq!(transport.call_count(&url(3)), usize::from(!catches_up));
+    }
+}
