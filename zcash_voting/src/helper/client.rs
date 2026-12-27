@@ -304,6 +304,9 @@ impl HelperClientConfig {
     }
 
     /// Sets at most two retry backoffs, for at most three total attempts.
+    /// Initial delivery waits at least 1.5 s and 3.5 s respectively when
+    /// the helper reports that the submitted commitment is missing.
+    /// These minimums never add attempts or extend the delivery deadline.
     ///
     /// Every delay must be nonzero and representable by Tokio's monotonic
     /// clock.

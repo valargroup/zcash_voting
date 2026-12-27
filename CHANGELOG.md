@@ -6,6 +6,11 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+### Fixed
+
+- Retry initial share delivery when a helper has yet to apply the block
+  containing a confirmed vote. Restarting the wallet preserves saved deliveries.
+
 ## v5.5.2-rc.11 (2026-12-27)
 
 ### Changed
