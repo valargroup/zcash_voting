@@ -128,8 +128,14 @@ impl Cache {
                     changed_shares.insert(bundle);
                 }
             }
-            for bundle in reload {
-                loaded.extend(read_votes(Some(bundle))?);
+            // Each scoped read scans the whole round's vote rows. With no
+            // confirmed bundle left to reuse, one ordered read costs less.
+            if reload.len() > 1 && self.votes.is_empty() {
+                loaded = read_votes(None)?;
+            } else {
+                for bundle in reload {
+                    loaded.extend(read_votes(Some(bundle))?);
+                }
             }
             // When every cached delivery changed, one ordered read avoids
             // removing and reinserting the whole map one bundle at a time.

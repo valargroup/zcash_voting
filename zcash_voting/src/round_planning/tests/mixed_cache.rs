@@ -163,6 +163,31 @@ fn confirmed_bundle_can_reenter_recovery_without_stale_members_or_payloads() {
 }
 
 #[test]
+fn round_with_no_confirmed_bundle_rereads_its_votes_in_one_pass() {
+    let db = VotingDb::open_in_memory().unwrap();
+    let mut cache = db.planning_cache().unwrap().lock().unwrap();
+    let mut conn = db.conn();
+    let tx = conn.transaction().unwrap();
+    let mut ledger = Ledger::default();
+    for bundle in 0..3 {
+        ledger.votes.insert((bundle, 1), pending(bundle, 1));
+    }
+    ledger.snapshot(&mut cache, &tx);
+    ledger.snapshot(&mut cache, &tx);
+    assert_eq!(ledger.reads.take(), [None, None]);
+    assert_eq!(ledger.shares.take(), [None]);
+
+    // Once a bundle is confirmed and kept, the others are read on their own.
+    tx.execute_batch("INSERT INTO temp.plan_revision VALUES (0,1,0)")
+        .unwrap();
+    ledger.votes.insert((0, 1), confirmed());
+    ledger.snapshot(&mut cache, &tx);
+    ledger.snapshot(&mut cache, &tx);
+    assert_eq!(ledger.reads.take(), [None, Some(1), Some(2)]);
+    assert!(ledger.shares.take().is_empty());
+}
+
+#[test]
 fn global_invalidation_forgets_unfinished_bundles_from_the_previous_snapshot() {
     let db = VotingDb::open_in_memory().unwrap();
     let mut cache = db.planning_cache().unwrap().lock().unwrap();
