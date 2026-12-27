@@ -92,6 +92,8 @@ zakura-pczt-pin = { package = "zakura-pczt", version = "=0.2.0-rc.9", default-fe
 uuid = "1.23.1"
 
 [dev-dependencies]
+# Test-owned SQLite callbacks stop migration at real DDL boundaries.
+rusqlite = { version = "0.37", features = ["hooks"] }
 anyhow = "1"
 base64 = "0.22"
 bytes = "1"
