@@ -137,3 +137,59 @@ fn planning_cache_setup_failure_still_returns_the_durable_plan() {
     assert!(db.planning_cache().is_none());
     assert_eq!(plan_round(&db, ROUND, ROSTER).unwrap(), fresh(&db).unwrap());
 }
+
+#[tokio::test]
+async fn planning_cache_rechecks_mixed_round_after_reopen_rollback_and_external_damage() {
+    let (db, request) = fixture(2);
+    let transport = Arc::new(Transport {
+        request: request.clone(),
+        calls: Mutex::new(Vec::new()),
+    });
+    let control = ChainSubmissionControl::new(1);
+    let client = client_over(&db, transport);
+    let advance = || {
+        client.advance_delegate_and_vote_batch(
+            request.clone(),
+            ChainRecoveryMode::StatusOnly,
+            &control,
+        )
+    };
+    assert!(matches!(
+        advance().await.unwrap(),
+        ChainSubmissionResult::Pending(_)
+    ));
+    assert!(matches!(
+        advance().await.unwrap(),
+        ChainSubmissionResult::Confirmed(_)
+    ));
+
+    // An unfinished vote in a second bundle must not suppress validation of
+    // the confirmed batch or change the delivery obligations after restart.
+    crate::storage::queries::insert_bundle(&db.conn(), ROUND, "wallet-1", 1, &[8]).unwrap();
+    crate::storage::queries::store_vote(&db.conn(), ROUND, "wallet-1", 1, 1, 1, &[1; 32]).unwrap();
+    let mixed = checked_plan(&db);
+    let path = std::env::temp_dir().join(format!("mixed-plan-{}.sqlite", rand::random::<u64>()));
+    let path = path.to_str().unwrap();
+    db.conn().execute("VACUUM INTO ?1", [path]).unwrap();
+    let reader = reopen(path);
+    assert_eq!(checked_plan(&reader), mixed);
+    reader
+        .conn()
+        .execute_batch("BEGIN; DELETE FROM votes WHERE bundle_index=1; ROLLBACK;")
+        .unwrap();
+    assert_eq!(checked_plan(&reader), mixed);
+
+    let writer = reopen(path);
+    let damage =
+        "UPDATE votes SET commitment_bundle_json='invalid' WHERE bundle_index=0 AND proposal_id=1";
+    assert_eq!(writer.conn().execute(damage, []).unwrap(), 1);
+    for _ in 0..2 {
+        assert_eq!(
+            plan_round(&reader, ROUND, ROSTER).unwrap_err().to_string(),
+            fresh(&reader).unwrap_err().to_string()
+        );
+    }
+    drop(writer);
+    drop(reader);
+    std::fs::remove_file(path).unwrap();
+}

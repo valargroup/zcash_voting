@@ -3,7 +3,7 @@
 use super::snapshot::{ShareFacts, VoteSnapshot};
 use crate::types::VotingError;
 use rusqlite::{Connection, Transaction};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub(super) type Votes = BTreeMap<(u32, u32), VoteSnapshot>;
@@ -15,6 +15,9 @@ pub(crate) struct Cache {
     round: String,
     version: Option<(i64, i64, i64)>,
     revisions: BTreeMap<u32, (i64, i64)>,
+    // Recovery payloads belong to the current snapshot only. Remember which
+    // bundles need a fresh read even if no local write has touched them.
+    incomplete: BTreeSet<u32>,
     votes: Arc<Votes>,
     shares: Arc<Shares>,
 }
@@ -106,10 +109,12 @@ impl Cache {
         // An error during a partial refresh leaves version unset, forcing a
         // complete reload next time. No recovery payload survives a snapshot.
         // Snapshots may still be classified after the connection is released.
-        // Copy only on overlapping reads and writes. Each bundle occupies a
-        // contiguous key range, so removing it skips unrelated rows.
+        // Each bundle occupies a contiguous range. Remove the old range
+        // before reading its replacement, which may now be empty.
+        let mut loaded = Votes::new();
         if reuse {
-            let mut changed_shares = std::collections::BTreeSet::new();
+            let mut reload = std::mem::take(&mut self.incomplete);
+            let mut changed_shares = BTreeSet::new();
             for (&bundle, &(v, s)) in &revisions {
                 let old = self.revisions.get(&bundle).copied().unwrap_or_default();
                 if old.0 != v {
@@ -117,10 +122,19 @@ impl Cache {
                     votes
                         .extract_if((bundle, 0)..=(bundle, u32::MAX), |_, _| true)
                         .for_each(drop);
-                    votes.extend(read_votes(Some(bundle))?);
+                    reload.insert(bundle);
                 }
                 if old.1 != s {
                     changed_shares.insert(bundle);
+                }
+            }
+            // Each scoped read scans the whole round's vote rows. With no
+            // confirmed bundle left to reuse, one ordered read costs less.
+            if reload.len() > 1 && self.votes.is_empty() {
+                loaded = read_votes(None)?;
+            } else {
+                for bundle in reload {
+                    loaded.extend(read_votes(Some(bundle))?);
                 }
             }
             // When every cached delivery changed, one ordered read avoids
@@ -142,23 +156,39 @@ impl Cache {
                 }
             }
         } else {
-            self.votes = Arc::new(read_votes(None)?);
+            self.votes = Arc::default();
+            loaded = read_votes(None)?;
             self.shares = Arc::new(read_shares(None)?);
         }
-        if self
-            .votes
-            .values()
-            .any(|vote| vote.confirmed.is_none() || vote.recovery.is_some())
-        {
-            return Ok((
-                std::mem::take(&mut self.votes),
-                std::mem::take(&mut self.shares),
-            ));
-        }
+        let votes = self.snapshot_votes(loaded);
         self.wallet = wallet.to_owned();
         self.round = round.to_owned();
         self.revisions = revisions;
         self.version = Some(version);
-        Ok((self.votes.clone(), self.shares.clone()))
+        Ok((votes, self.shares.clone()))
+    }
+
+    /// Reuse a bundle only when every member has checked confirmation facts.
+    /// A mixed bundle must be read together again to validate batch membership.
+    fn snapshot_votes(&mut self, mut loaded: Votes) -> Arc<Votes> {
+        self.incomplete = loaded
+            .iter()
+            .filter(|(_, vote)| vote.confirmed.is_none() || vote.recovery.is_some())
+            .map(|(&(bundle, _), _)| bundle)
+            .collect();
+        if self.incomplete.is_empty() {
+            if !loaded.is_empty() {
+                Arc::make_mut(&mut self.votes).extend(loaded);
+            }
+            return self.votes.clone();
+        }
+
+        // Keep active rows in the caller's snapshot. Copy only compact facts
+        // into the cache, never the signed recovery material.
+        let confirmed = loaded.extract_if(.., |&(bundle, _), _| !self.incomplete.contains(&bundle));
+        Arc::make_mut(&mut self.votes).extend(confirmed);
+        let mut snapshot = self.votes.as_ref().clone();
+        snapshot.extend(loaded);
+        Arc::new(snapshot)
     }
 }

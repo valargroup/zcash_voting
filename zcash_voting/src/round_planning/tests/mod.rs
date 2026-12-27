@@ -1,6 +1,7 @@
 mod cache;
 mod cast_gating;
 mod fixtures;
+mod mixed_cache;
 mod projection;
 mod resume_plan;
 mod roster_lifecycle_table;
