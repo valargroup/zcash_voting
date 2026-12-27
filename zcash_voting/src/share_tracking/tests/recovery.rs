@@ -2189,10 +2189,7 @@ impl Sidecar {
 #[tokio::test(start_paused = true)]
 async fn the_first_tracking_pass_after_reopening_recovers_an_interrupted_attempt() {
     // The helper-side counterpart of the chain lifecycle's first-resumed-pass
-    // obligation. Every other interrupted-attempt test seeds its marker in the
-    // same process that then recovers it, so none of them can tell a marker
-    // that survived a real close from one that only ever lived in this
-    // connection's page cache.
+    // obligation. Close the database so the test requires a durable marker.
     //
     // The claim is about the *first* pass: an interrupted attempt must draw a
     // duplicate-safe POST from the pass that first sees it after reopening, not
@@ -2260,4 +2257,70 @@ async fn the_first_tracking_pass_after_reopening_recovers_an_interrupted_attempt
         stored.attempting_urls.is_empty(),
         "a resolved attempt must leave the crash marker behind"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn reopening_during_missing_commitment_backoff_reconciles_only_the_interrupted_helper() {
+    let sidecar = Sidecar::new("missing-commitment-backoff");
+    let configured = helpers(2);
+    let accepted = format!("{}/shielded-vote/v1/shares", helper(1));
+    let lagging = format!("{}/shielded-vote/v1/shares", helper(2));
+    let original = {
+        let db = sidecar.open(false);
+        seed_recoverable_vote(&db);
+        let bundle = serialize_recovery(&recovery_bundle_fixture()).unwrap();
+        let body = share::recover_wire_json(&bundle, 1, 0, 456, SUBMIT_AT).unwrap();
+        let submission = InitialShareSubmissionParams {
+            share_wire_json: &body,
+            target_count: 2,
+            now_seconds: SUBMIT_AT - 1,
+            ..initial_submission(&configured)
+        };
+        let transport = Arc::new(MockTransport::default());
+        transport.queue_post(&accepted, json_status("queued"));
+        for _ in 0..2 {
+            transport.queue_post(&lagging, Ok(HelperResponse::json(400,
+                br#"{"status":"error","error":"invalid vote commitment: no leaf at position 456"}"#.to_vec())));
+        }
+        let client = client_with(transport.clone());
+        // Drop the delivery future after the 1.5 s retry, during the 3.5 s wait.
+        // A cooperative cancellation would let the SDK clear the reservation.
+        let interrupted = tokio::time::timeout(
+            Duration::from_secs(2),
+            submit_share_to_helpers(&db, &client, &submission, &never_cancel()),
+        )
+        .await;
+        assert!(interrupted.is_err());
+        assert_eq!(transport.call_count(&lagging), 2);
+        assert_eq!(transport.posts_in_flight.load(Ordering::SeqCst), 0);
+        assert_eq!(transport.call_count(&accepted), 1);
+        transport.posted_json(&lagging)
+    };
+
+    let db = sidecar.open(false);
+    let before = only_share(&db);
+    assert_eq!(before.sent_to_urls, vec![helper(1)]);
+    assert_eq!(before.attempting_urls, vec![helper(2)]);
+    assert!(before.ambiguous_urls.is_empty());
+    let transport = Arc::new(MockTransport::default());
+    transport.queue_post(&lagging, json_status("duplicate"));
+    let client = client_with(transport.clone());
+    let tracking = params(&configured, SUBMIT_AT - 1, &zero_bytes);
+    let resumed = track_pending_shares(&db, &tracking, &client, &never_cancel())
+        .await
+        .unwrap();
+    assert_eq!(resumed.resubmitted.len(), 1);
+    assert_eq!(resumed.resubmitted[0].server_url, helper(2));
+    assert_eq!(transport.posted_json(&lagging), original);
+    let stored = only_share(&db);
+    assert_eq!(stored.sent_to_urls, configured);
+    assert_eq!(stored.submit_at, SUBMIT_AT);
+    assert!(stored.attempting_urls.is_empty());
+    assert!(stored.ambiguous_urls.is_empty());
+    let again = track_pending_shares(&db, &tracking, &client, &never_cancel())
+        .await
+        .unwrap();
+    assert!(again.resubmitted.is_empty());
+    assert_eq!(transport.call_count(&lagging), 1);
+    assert_eq!(transport.call_count(&accepted), 0);
 }

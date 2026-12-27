@@ -955,7 +955,8 @@ report invalid or unfinished entries as not ready.
 | Concurrent initial POSTs across the process | 128 (from `SHARE_HELPER_MAX_CONCURRENT_POSTS`) | `ConfirmedVote::submit_prepared_shares` |
 | Total initial fan-out per share | 60 seconds | committed share delivery |
 | Minimum budget to start an initial POST | 1 second | committed share delivery |
-| Retry backoffs | 200 ms, then 600 ms | `HelperClient::with_retry` |
+| Default retry backoffs | 200 ms, then 600 ms | `HelperClient::with_retry` |
+| Missing commitment on initial delivery | At least 1.5 s for the first backoff and 3.5 s for the second | `HelperClient::with_retry` |
 | Accepted response body | 256 KiB | `HelperClient` and `HyperTransport` |
 | Ready-share poll interval | 15 seconds | `next_tracking_delay_seconds` |
 | Recovery cutoff | 10 seconds before vote end | `track_pending_shares` |
@@ -1045,6 +1046,7 @@ For current POST classification:
 | --- | --- | --- |
 | `queued` or `duplicate` | Definite acceptance | Stop |
 | DNS, connect, TLS, or route failure before dispatch | Definite failure | Retry |
+| HTTP 400 matching the missing commitment rejection below | Definite failure before enqueue | Retry during initial delivery only |
 | HTTP 429 | Definite transient failure | Retry |
 | HTTP 408 with a valid attempt-bound ingress receipt | Definite transient failure of this attempt | Retry within the existing initial-delivery budget |
 | HTTP 500, 502, 503, or 504 | Ambiguous transient failure | Never |
@@ -1055,6 +1057,20 @@ For current POST classification:
 | Other 5xx statuses | Ambiguous non-transient failure | Never |
 | Other non-2xx statuses | Definite non-transient failure | Never |
 | Body outside the closed `VoteShareWire` schema | Local definite failure | No request |
+
+A helper may still be applying the block containing a confirmed vote. Before
+enqueueing, it can return HTTP 400 with a bounded JSON object containing exactly
+`status: "error"` and `error: "invalid vote commitment: no leaf at position N"`.
+The position must exactly match the decimal tree position in the validated
+share. A mismatch, changed wording, malformed body, duplicate or unknown field,
+or non-JSON content type keeps the ordinary HTTP 400 behavior.
+
+Only initial delivery retries this rejection. The longer waits are minimums for
+the corresponding attempt and share the existing retry count and deadline.
+A later ambiguous result stops retries against that helper. If the wallet
+closes during a wait, the saved reservation survives. On reopening, tracking
+reconciles it with at most one POST per helper per pass. A duplicate counts
+as one acceptance and previously saved acceptances remain intact.
 
 Caller-supplied bodies are parsed as the closed `VoteShareWire` schema,
 validated, and canonically reserialized before submission. Invalid JSON,
@@ -1073,7 +1089,11 @@ Enforcement: `HelperError::is_transient`, `HelperError::is_ambiguous`,
 `HelperClient::with_retry`, and `parse_submission_response` in
 [`helper/client.rs`](../zcash_voting/src/helper/client.rs).
 
-Regression tests: `submit_retries_definite_throttling_but_not_ambiguous_failures`,
+Regression tests: `lagging_helper_can_accept_after_applying_the_block`,
+`near_matches_are_never_retried`, `ambiguous_retry_stops_further_posts`,
+`missing_leaf_never_extends_the_delivery_deadline`,
+`reopening_during_missing_commitment_backoff_reconciles_only_the_interrupted_helper`,
+`submit_retries_definite_throttling_but_not_ambiguous_failures`,
 `unusable_successful_submission_is_ambiguous_and_not_retried`,
 `late_cancellation_preserves_ambiguous_submission_errors`,
 `cancellation_suppresses_a_pending_retry`,
