@@ -2363,3 +2363,15 @@ Conformance: `helper_receipts_retry_with_fresh_tokens_and_existing_backoff`,
 `legacy_helper_transport_keeps_generic_timeout_handling`,
 `exhausted_helper_receipts_clear_fresh_reservation_without_acceptance`, and
 `helper_receipt_preserves_prior_ambiguity_after_reopen`.
+
+## Bonsai votes are never one share
+
+With the `bonsai` feature, a vote cast with a Bonsai VAN keeps all its shares
+in the last-moment window, where other votes use `single_share`. Bonsai balances
+are public, so a share holding a whole balance would point at its address if it
+were ever decrypted. The wallet knows such a round by the delegation it keeps for
+it, not from the host. Those shares are still sent immediately, and everything
+else in this document applies to them unchanged.
+
+Conformance: `a_last_moment_vote_keeps_all_its_shares` and
+`a_last_moment_vote_is_one_share`.

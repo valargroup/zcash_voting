@@ -16,11 +16,30 @@ use crate::{
 
 use super::{
     round_lock::HeldRoundLock, step_ledger::StepLedger, step_scope::StepScope,
-    vote_completion::CompletionEntry, RoundExecutor, RoundStepFailure, RoundStepFailureKind,
-    RoundStepOutcome, RoundStepProgress, RoundStepProgressReporter,
+    vote_completion::CompletionEntry, RoundExecutor, RoundHostContext, RoundStepFailure,
+    RoundStepFailureKind, RoundStepOutcome, RoundStepProgress, RoundStepProgressReporter,
 };
 
 impl<T: ChainTransport> RoundExecutor<T> {
+    /// Whether a vote cast now puts its whole weight in one share.
+    ///
+    /// Only a last-moment vote does, and never one with a Bonsai VAN: Bonsai
+    /// balances are public, so a share holding all of one would name the voter
+    /// to anyone who could open it.
+    pub(crate) fn casts_single_share(
+        &self,
+        host: &RoundHostContext,
+        round_id: &str,
+    ) -> Result<bool, VotingError> {
+        #[cfg(feature = "bonsai")]
+        if crate::bonsai::has_delegation(&self.database, round_id)? {
+            return Ok(false);
+        }
+        #[cfg(not(feature = "bonsai"))]
+        let _ = round_id;
+        Ok(host.is_last_moment())
+    }
+
     /// Casts every draft of `bundle_index` as one unit.
     pub(super) async fn run_cast_vote(
         &self,
@@ -50,7 +69,9 @@ impl<T: ChainTransport> RoundExecutor<T> {
                 ));
             }
         }
-        let single_share = host.is_last_moment();
+        let single_share = self
+            .casts_single_share(host, &scope.round_id)
+            .map_err(|error| self.step_voting_failure(error, Some(&scope.step), &ledger))?;
         let mut draft_votes = Vec::with_capacity(drafts.len());
         for draft in drafts {
             let num_options = scope.num_options(draft.proposal_id).ok_or_else(|| {

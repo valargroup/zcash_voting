@@ -33,6 +33,13 @@ opt-level = 3
 [profile.test.package.valar-spiral-rs]
 opt-level = 3
 
+# Building one Bonsai key takes about 230,000 hashes.
+[profile.test.package."zpq-blake2-160@0.5.0-alpha.1"]
+opt-level = 3
+
+[profile.test.package."blake2@0.11.0"]
+opt-level = 3
+
 # Debug info dominates link time across the ~900-test suite and is the main
 # reason `target/` grows without bound. Line tables preserve backtraces and
 # panic locations; full DWARF for third-party crates buys nothing locally.

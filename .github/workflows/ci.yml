@@ -87,6 +87,24 @@ jobs:
             --no-default-features --features lrz \
             --locked --run-ignored ignored-only
 
+  bonsai:
+    name: Bonsai voting
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.138
+      # The `bonsai` feature is off by default, so no other job builds it.
+      - name: Lint and test with Bonsai voting enabled
+        run: make test-bonsai NEXTEST_PROFILE=ci
+      - name: Run ignored Bonsai proof tests
+        run: make proofs-bonsai NEXTEST_PROFILE=ci
+
   vct-backends:
     name: VCT backends
     runs-on: ubuntu-latest

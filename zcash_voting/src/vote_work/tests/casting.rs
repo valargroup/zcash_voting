@@ -182,3 +182,17 @@ async fn a_cast_after_the_authenticated_vote_end_is_refused_before_tree_io() {
         "no tree request may be made for a vote that can no longer be cast"
     );
 }
+
+#[test]
+fn a_last_moment_vote_is_one_share() {
+    let (executor, _) = executor_ready_to_cast("wallet-last-moment");
+    let early = host();
+    let late = RoundHostContext {
+        now_seconds: 90_000,
+        ceremony_start_seconds: Some(0),
+        vote_end_time_seconds: Some(100_000),
+        ..host()
+    };
+    assert!(!executor.casts_single_share(&early, ROUND_ID).unwrap());
+    assert!(executor.casts_single_share(&late, ROUND_ID).unwrap());
+}

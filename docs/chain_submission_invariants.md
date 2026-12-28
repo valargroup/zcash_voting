@@ -1021,6 +1021,13 @@ match that round. Delegation and singleton vote events contain exactly one
 `leaf_index` position attribute; the singleton value contains the final VAN
 position followed by its vote-commitment position.
 
+With the `bonsai` feature, an imported delegation also confirms from a
+`delegate_bonsai` event, which has the same required attributes as
+`delegate_vote`. When a transaction emits a `delegate_bonsai` event, only events
+of that type are considered. Local delegations never accept it.
+`a_delegation_is_sent_once_and_confirmed_by_its_receipt` and
+`a_receipt_for_another_round_is_not_accepted` cover this.
+
 An atomic batch confirms by hash only from one round-matching
 `cast_vote_batch` event containing exactly one each of `batch_digest`,
 `batch_size`, `final_van_leaf_index`, `vote_commitment_leaf_indices`,

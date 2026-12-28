@@ -133,6 +133,11 @@ where
         })
     }
 
+    #[cfg(feature = "bonsai")]
+    pub(super) fn protocol(&self) -> &ChainProtocolClient<T> {
+        &self.protocol
+    }
+
     /// Advances a delegation or singleton vote by one bounded pass.
     pub(super) async fn advance(
         &self,

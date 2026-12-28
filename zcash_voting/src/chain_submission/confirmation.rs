@@ -11,6 +11,7 @@ use super::{
 };
 
 const DELEGATE_VOTE_EVENT: &str = "delegate_vote";
+const DELEGATE_BONSAI_EVENT: &str = "delegate_bonsai";
 const CAST_VOTE_EVENT: &str = "cast_vote";
 const CAST_VOTE_BATCH_EVENT: &str = "cast_vote_batch";
 const LEAF_INDEX_ATTRIBUTE: &str = "leaf_index";
@@ -227,10 +228,20 @@ pub(super) fn validate_imported_delegation_confirmation(
         });
     }
     let round_id = hex::encode(identity.vote_round_id());
-    let event = required_event_for_round(events, DELEGATE_VOTE_EVENT, &round_id)?;
+    // A Bonsai delegation is imported too. Its event differs only in name.
+    let is_bonsai = cfg!(feature = "bonsai")
+        && events
+            .iter()
+            .any(|event| event.event_type == DELEGATE_BONSAI_EVENT);
+    let event_type = if is_bonsai {
+        DELEGATE_BONSAI_EVENT
+    } else {
+        DELEGATE_VOTE_EVENT
+    };
+    let event = required_event_for_round(events, event_type, &round_id)?;
     let final_van_position = parse_compat_u64(
-        required_attribute(event, DELEGATE_VOTE_EVENT, LEAF_INDEX_ATTRIBUTE)?,
-        "delegate_vote leaf_index",
+        required_attribute(event, event_type, LEAF_INDEX_ATTRIBUTE)?,
+        "delegation leaf_index",
     )?;
     ValidatedChainSubmissionConfirmation::from_hash(transaction_hash, final_van_position, vec![])
         .map_err(confirmation_error)

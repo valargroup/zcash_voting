@@ -33,6 +33,9 @@ zakura = [
     "dep:zakura-pczt-pin",
     "dep:zcash_protocol",
 ]
+# Voting with ZEC held at Bonsai addresses. Needs the `zakura` backend, because
+# only Zakura publishes the Hinoki proof system.
+bonsai = ["dep:bonsai-vote", "dep:bonsai-vote-circuit", "dep:zpq-blake2-160"]
 test-fixtures = []
 
 [dependencies]
@@ -80,6 +83,10 @@ zeroize = "1"
 subtle = "2.6"
 voting-circuits = { workspace = true }
 nonempty = "0.11"
+bonsai-vote = { git = "https://github.com/valargroup/voting-circuits", rev = "477b0d1e075f5e448650bdeae37daa0d83dda8d1", optional = true }
+bonsai-vote-circuit = { git = "https://github.com/valargroup/voting-circuits", rev = "477b0d1e075f5e448650bdeae37daa0d83dda8d1", optional = true }
+# The first release that exposes a key's top tree, which the delegation proof needs.
+zpq-blake2-160 = { version = "=0.5.0-alpha.1", optional = true }
 
 zcash_protocol = { workspace = true, optional = true }
 lrz_zcash_protocol = { workspace = true, optional = true }
@@ -105,6 +112,7 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 sha2 = "0.10"
 secrecy = "0.8"
+zakura-pq-keys = "=0.2.0-rc.11"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util", "time"] }
 tower-service = "0.3"
 
@@ -113,4 +121,11 @@ tower-service = "0.3"
 [[example]]
 name = "pir_smoke"
 path = "examples/pir_smoke.rs"
+test = false
+
+# One voter's wallet, run by the vote chain's Bonsai practice vote.
+[[example]]
+name = "bonsai_practice_wallet"
+path = "examples/bonsai_practice_wallet.rs"
+required-features = ["bonsai"]
 test = false
