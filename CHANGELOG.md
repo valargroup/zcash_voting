@@ -6,6 +6,16 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+### Added
+
+- Add the `bonsai` feature, off by default, for voting with ZEC held at Bonsai
+  addresses. The new `bonsai` module checks a round's address list, makes and
+  saves a delegation, sends it, and reads its receipt. `RoundDriver` then votes
+  with it as with any imported delegation, except that a last-moment vote keeps
+  all its shares. Exact transactions are kept in a `bonsai_delegations` table;
+  the numbered database schema is unchanged. The feature needs the default
+  `zakura` backend.
+
 ### Fixed
 
 - Retry initial share delivery when a helper has yet to apply the block

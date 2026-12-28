@@ -456,6 +456,43 @@ impl<T: ChainTransport> ChainSubmissionClient<T> {
         &self.wallet_id
     }
 
+    /// Offers a saved Bonsai delegation to each endpoint until one takes it.
+    ///
+    /// The order is random each time: a server that says it took the
+    /// transaction but drops it must not always come first. Returns `None` if
+    /// the host cancelled before a server took it. Changes no durable state.
+    #[cfg(feature = "bonsai")]
+    pub(crate) async fn post_bonsai_delegation(
+        &self,
+        body: &[u8],
+        control: &ChainSubmissionControl,
+    ) -> Option<crate::bonsai::SendReply> {
+        use super::protocol::PostAttemptOutcome;
+        use crate::bonsai::SendReply;
+
+        let protocol = self.coordinator.protocol();
+        let observations = SubmissionControl::observations(control);
+        let mut order: Vec<usize> = (0..protocol.endpoint_count()).collect();
+        rand::seq::SliceRandom::shuffle(&mut order[..], &mut rand::rngs::OsRng);
+        let mut reply = SendReply::NoAnswer;
+        for endpoint_index in order {
+            if control.is_cancelled() {
+                return None;
+            }
+            match protocol
+                .submit_bonsai_delegation(endpoint_index, body.to_vec(), &observations)
+                .await
+            {
+                PostAttemptOutcome::Accepted(_) => return Some(SendReply::Accepted),
+                PostAttemptOutcome::Rejected { diagnostic, .. } => {
+                    reply = SendReply::Refused(diagnostic.message().to_string());
+                }
+                _ => {}
+            }
+        }
+        Some(reply)
+    }
+
     /// Advances one prepared delegation through one bounded status-only pass.
     ///
     /// The pass may durably reserve before POST, submit, poll a candidate, and

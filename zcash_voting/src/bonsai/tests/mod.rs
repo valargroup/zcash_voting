@@ -1,0 +1,11 @@
+mod address_list;
+mod crash;
+mod delegation;
+mod fixtures;
+mod kept_transaction;
+mod round_address_list;
+mod round_setup;
+mod spending_key;
+mod submission;
+mod transaction;
+mod van_blinding;

@@ -18,7 +18,7 @@ VCT_PACKAGES  := -p vote-commitment-tree -p vote-commitment-tree-client
 # runs the whole suite without failing fast.
 NEXTEST_PROFILE ?= agent
 
-.PHONY: help check test test-lrz check-vct test-vct doc-test proofs msrv fmt clippy \
+.PHONY: help check test test-bonsai proofs-bonsai test-lrz check-vct test-vct doc-test proofs msrv fmt clippy \
 	recovery-conformance-check recovery-conformance recovery-conformance-crash \
 	recovery-conformance-stalls recovery-conformance-fleet \
 	stage-bench-check stage-bench-worker stage-bench stage-bench-unit
@@ -35,6 +35,14 @@ test: ## Run the default Zakura test suite
 	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
 		cargo nextest run -P $(NEXTEST_PROFILE) $(APP_PACKAGES) \
 		--features test-fixtures --locked
+
+test-bonsai: ## Lint and run the default suite with Bonsai voting enabled
+	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+		cargo clippy $(APP_PACKAGES) --all-targets \
+		--features test-fixtures,zcash_voting/bonsai --locked
+	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+		cargo nextest run -P $(NEXTEST_PROFILE) $(APP_PACKAGES) \
+		--features test-fixtures,zcash_voting/bonsai --locked
 
 doc-test: ## Run documentation tests (nextest cannot run these)
 	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
@@ -71,6 +79,11 @@ proofs: ## Run the #[ignore] Halo2 proof tests (release only; slow)
 	@CARGO_TARGET_DIR="$(LRZ_TARGET_DIR)" \
 		cargo nextest run -P $(NEXTEST_PROFILE) --release -p zcash_voting \
 		--no-default-features --features lrz --locked --run-ignored ignored-only
+
+proofs-bonsai: ## Run the #[ignore] Bonsai proof tests (release only)
+	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+		cargo nextest run -P $(NEXTEST_PROFILE) --release -p zcash_voting \
+		--features bonsai --locked --run-ignored ignored-only -E 'test(/^bonsai::/)'
 
 msrv: ## Check every package at the 1.97 MSRV
 	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)/msrv" \

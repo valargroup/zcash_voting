@@ -22,6 +22,8 @@ use crate::ingress_timeout;
 
 const API_PREFIX: [&str; 2] = ["shielded-vote", "v1"];
 const DELEGATION_ENDPOINT: &str = "delegate-vote";
+#[cfg(feature = "bonsai")]
+const BONSAI_DELEGATION_ENDPOINT: &str = "delegate-bonsai";
 const VOTE_ENDPOINT: &str = "cast-vote";
 const VOTE_BATCH_ENDPOINT: &str = "cast-vote-batch";
 // CheckTx may use its complete 120-second server budget to verify a proof. The
@@ -227,6 +229,28 @@ impl<T: ChainTransport> ChainProtocolClient<T> {
                 delegation_key_fingerprint: proof_key_fingerprint,
             },
             dispatch,
+            observations,
+        )
+        .await
+    }
+
+    /// Posts a Bonsai delegation, whose exact transaction the wallet has saved.
+    #[cfg(feature = "bonsai")]
+    pub(super) async fn submit_bonsai_delegation(
+        &self,
+        endpoint_index: usize,
+        body: Vec<u8>,
+        observations: &crate::ObservationScope,
+    ) -> PostAttemptOutcome {
+        self.post(
+            endpoint_index,
+            ChainPost {
+                endpoint: BONSAI_DELEGATION_ENDPOINT,
+                body,
+                expected_batch_digest: None,
+                delegation_key_fingerprint: None,
+            },
+            ChainPostDispatch::default(),
             observations,
         )
         .await

@@ -30,6 +30,8 @@ extern crate lrz_zcash_protocol as zcash_protocol;
 
 pub mod action;
 pub mod backend;
+#[cfg(feature = "bonsai")]
+pub mod bonsai;
 pub mod chain_submission;
 pub mod config;
 pub(crate) mod confirmation;

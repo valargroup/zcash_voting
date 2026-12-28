@@ -13,6 +13,8 @@ use crate::types::{Network, NoteInfo, VotingError, VotingHotkey, VotingRoundPara
 
 const VAN_BLINDING_KEY_DOMAIN: &[u8] = b"zcash_voting/van-blinding-key/v1";
 const VAN_BLINDING_DOMAIN: &[u8] = b"zcash_voting/van-blinding/v1";
+#[cfg(feature = "bonsai")]
+const BONSAI_VAN_BLINDING_DOMAIN: &[u8] = b"zcash_voting/bonsai-van-blinding/v1";
 
 /// Domain-separated key retained with local delegation inputs.
 pub(crate) struct VanBlindingKey(Zeroizing<[u8; 64]>);
@@ -85,11 +87,31 @@ impl VanBlindingKey {
             update_field(&mut state, &value.to_le_bytes());
         }
 
-        let hash = state.finalize();
-        let mut wide = Zeroizing::new([0u8; 64]);
-        wide.copy_from_slice(hash.as_bytes());
-        let field = pallas::Base::from_uniform_bytes(&wide);
-        Ok(VanBlinding(Zeroizing::new(field.to_repr())))
+        Ok(VanBlinding::from_hash(&state))
+    }
+
+    /// Derives the canonical blinding of one Bonsai address's VAN in one round.
+    ///
+    /// The round ID already commits to every round parameter and to the address
+    /// list.
+    #[cfg(feature = "bonsai")]
+    pub(crate) fn derive_bonsai(
+        &self,
+        network: Network,
+        round_id: &[u8; 32],
+        address_commitment: &[u8; 32],
+        ballots: u64,
+    ) -> VanBlinding {
+        let mut state = blake2b_simd::Params::new()
+            .hash_length(64)
+            .key(&self.0[..])
+            .to_state();
+        update_field(&mut state, BONSAI_VAN_BLINDING_DOMAIN);
+        update_field(&mut state, network_label(network));
+        update_field(&mut state, round_id);
+        update_field(&mut state, address_commitment);
+        update_field(&mut state, &ballots.to_le_bytes());
+        VanBlinding::from_hash(&state)
     }
 }
 
@@ -97,7 +119,14 @@ impl VanBlindingKey {
 pub(crate) struct VanBlinding(Zeroizing<[u8; 32]>);
 
 impl VanBlinding {
-    #[cfg(test)]
+    fn from_hash(state: &blake2b_simd::State) -> Self {
+        let mut wide = Zeroizing::new([0u8; 64]);
+        wide.copy_from_slice(state.finalize().as_bytes());
+        let field = pallas::Base::from_uniform_bytes(&wide);
+        Self(Zeroizing::new(field.to_repr()))
+    }
+
+    #[cfg(any(test, feature = "bonsai"))]
     pub(crate) fn bytes(&self) -> &[u8; 32] {
         &self.0
     }
