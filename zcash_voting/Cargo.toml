@@ -84,7 +84,7 @@ zcash_protocol = { workspace = true, optional = true }
 zcash_address = { package = "zakura-address", git = "https://github.com/zakura-core/common.git", rev = "d13e42e5da085e49c42656e322e450e571b7eaca", default-features = false, optional = true }
 wallet-note-encryption = { package = "zakura-note-encryption", git = "https://github.com/zakura-core/common.git", rev = "d13e42e5da085e49c42656e322e450e571b7eaca", default-features = false, optional = true }
 lrz_zcash_protocol = { workspace = true, optional = true }
-zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "7013260d89fddb98dd63718cf1368177fb1e01b6", default-features = false }
+zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "407cd5e8f3bae681c7140124b192f06192c74717", default-features = false }
 uuid = "1.23.1"
 
 [dev-dependencies]
