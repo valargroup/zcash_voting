@@ -1767,12 +1767,21 @@ where
                 .ok_or_else(|| VotingError::InvalidInput {
                     message: "voting account has no ZIP-32 derivation metadata".to_string(),
                 })?;
-        let ufvk = account.ufvk().ok_or_else(|| VotingError::InvalidInput {
-            message: "voting account has no UFVK".to_string(),
+        // The signing path stays with the account. Use the same receiving key
+        // here as in snapshot selection, including for padding and recovery.
+        #[cfg(feature = "zakura")]
+        let orchard_fvk = crate::selection::switched_key(db, account_uuid)?.ok_or_else(|| {
+            VotingError::InvalidInput {
+                message: "voting account has no switched Ironwood key".into(),
+            }
         })?;
-        let orchard_fvk = ufvk.orchard().ok_or_else(|| VotingError::InvalidInput {
-            message: "voting account has no Orchard viewing key".to_string(),
-        })?;
+        #[cfg(feature = "lrz")]
+        let orchard_fvk = account
+            .ufvk()
+            .and_then(|key| key.orchard())
+            .ok_or_else(|| VotingError::InvalidInput {
+                message: "voting account has no Orchard viewing key".to_string(),
+            })?;
 
         Ok(DelegationAccountKeys {
             account_index: u32::from(derivation.account_index()),

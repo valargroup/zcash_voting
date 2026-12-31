@@ -50,7 +50,7 @@ pub(crate) fn plan_vote_authority_transition(
     let gov_comm_rand = parse_base("gov_comm_rand", gov_comm_rand)?;
     let voting_round_id = parse_base("voting_round_id", voting_round_id)?;
     let transition = derive_vote_authority_transition(
-        &sk,
+        &crate::backend::proof_spending_key(&sk)?,
         address_index,
         total_note_value,
         gov_comm_rand,
@@ -270,7 +270,7 @@ pub(crate) fn build_admitted_vote_commitment(
         // Generate spend-auth randomizer for the voting key.
         // The caller will need alpha_v to sign the TX2 sighash with rsk_v = ask_v.randomize(&alpha_v).
         let alpha_v = pallas::Scalar::random(&mut voting_crypto_deps::rand::rngs::OsRng);
-        let sk_for_proof = sk.clone();
+        let sk_for_proof = crate::backend::proof_spending_key(&sk)?;
         let proof_observations = observations.clone();
         let vote_bundle = proof_observations
             .measure_result("zkp2.prove", || {

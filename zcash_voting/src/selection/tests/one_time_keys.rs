@@ -1,6 +1,6 @@
 //! Notes received at one-time keys stay out of delegation.
 use super::{
-    tests::{account_internal_id, insert_ironwood_note, setup_test_account},
+    tests::{account_internal_id, insert_note, insert_voting_note, setup_test_account, switched},
     *,
 };
 use rusqlite::{params, Connection};
@@ -19,12 +19,22 @@ fn select_snapshot_note_infos_skips_notes_received_at_one_time_keys() {
     let (account_uuid, orchard_fvk) = setup_test_account(&mut conn, network);
     let account_ref = account_internal_id(&conn, &account_uuid);
 
-    insert_ironwood_note(&conn, account_ref, &orchard_fvk, 1, 8, divisor, 4);
+    let key = switched::register_key(&mut conn, network, account_uuid, &orchard_fvk);
+    insert_voting_note(&conn, account_ref, &key, 1, 8, divisor, 4);
     // A one-time key receives only at its external index 0, so tag 0.
     let one_time_fvk = KeyId::new(Purpose::Receive, 3)
         .derive(&orchard_fvk)
         .unwrap();
-    let note_id = insert_ironwood_note(&conn, account_ref, &one_time_fvk, 0, 8, divisor, 9);
+    let note_id = insert_note(
+        &conn,
+        account_ref,
+        &one_time_fvk,
+        0,
+        8,
+        divisor,
+        9,
+        orchard::ValuePool::Ironwood,
+    );
     conn.execute(
         "INSERT INTO ironwood_one_time_keys (account_id, purpose, key_index, receiver)
          VALUES (?1, 1, ?2, ?3)",

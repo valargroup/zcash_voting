@@ -6,6 +6,12 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+### Changed
+
+- Zakura wallets delegate only unspent Ironwood notes received at the account's
+  registered switched key by the snapshot height. Original notes and one-time
+  receivers contribute no voting weight. The LRZ backend is unchanged.
+
 ### Fixed
 
 - Retry initial share delivery when a helper has yet to apply the block
