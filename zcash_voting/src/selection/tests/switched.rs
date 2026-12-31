@@ -342,6 +342,17 @@ fn signed_snapshot_delegations() {
         assert_eq!(generated.status, delegate::DelegationProofStatus::Generated);
         assert_eq!(prove().status, delegate::DelegationProofStatus::Reused);
         let request = prepared.signing_request(&db).unwrap();
+        let device = prepared.device_vote_request(&db).unwrap();
+        assert_eq!(device.len(), 1117);
+        assert_eq!(&device[..4], b"ZVT1");
+        assert_eq!(device[8..40], request.alpha);
+        for (slot, note) in device[72..232]
+            .chunks_exact(32)
+            .zip(&prepared.bundle_note_infos)
+        {
+            assert_eq!(slot, note.commitment);
+        }
+        assert_eq!(&device[296..], setup.tx1_effects.as_slice());
         let usk = crate::backend::zcash_keys::keys::UnifiedSpendingKey::from_seed(
             &NETWORK,
             &[7; 32],

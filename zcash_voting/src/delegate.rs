@@ -1623,6 +1623,96 @@ impl PreparedDelegationBundle {
         operation_result
     }
 
+    // Capture the wallet once and read the round, proof and digest in one
+    // SQLite snapshot, even if the active account changes during the operation.
+    fn with_device_snapshot<T>(
+        &self,
+        db: &VotingDb,
+        read: impl FnOnce(&rusqlite::Connection, &str) -> Result<T, VotingError>,
+    ) -> Result<T, VotingError> {
+        let wallet = db.wallet_id();
+        let conn = db.conn();
+        let tx = conn.unchecked_transaction()?;
+        let (params, network) =
+            crate::storage::queries::load_round_params_with_network(&tx, &self.round_id, &wallet)?;
+        crate::storage::operations::validate_delegation_keys_for_round(
+            &params,
+            network,
+            &self.delegation_keys,
+        )?;
+        if self.delegation_keys.account_index != 0 || self.network != network {
+            return Err(VotingError::InvalidInput {
+                message: "Device voting requires account zero on the round network".into(),
+            });
+        }
+        let result = read(&tx, &wallet)?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    /// After proof generation, build the QR payload or Ledger instruction 0x5a
+    /// body. The device derives the synthetic input from the five commitments,
+    /// authority and round, then signs the original TX1 digest. Pass its 64-byte
+    /// reply to the usual signed_bundle path with the saved PCZT and sighash.
+    /// Keep this request private. It contains the wallet's note commitments.
+    pub fn device_vote_request(&self, db: &VotingDb) -> Result<Vec<u8>, VotingError> {
+        self.with_device_snapshot(db, |conn, wallet| {
+            let data = crate::storage::queries::load_delegation_submission_data(
+                conn,
+                &self.round_id,
+                wallet,
+                self.bundle_index,
+            )?;
+            if data.tx1_effects.len() != crate::tx1::TX1_EFFECTS_LEN
+                || data.tx1_effects.first() != Some(&crate::tx1::TX1_EFFECTS_VERSION)
+            {
+                return Err(VotingError::InvalidInput {
+                    message: "Unsupported voting effects".into(),
+                });
+            }
+
+            let seed = crate::storage::queries::load_rseed_signed(
+                conn,
+                &self.round_id,
+                wallet,
+                self.bundle_index,
+            )?;
+            let padding = crate::storage::queries::load_padded_cmx(
+                conn,
+                &self.round_id,
+                wallet,
+                self.bundle_index,
+            )?;
+            let mut out = Vec::with_capacity(1117);
+            out.extend(b"ZVT1");
+            out.extend(self.network.network_type().coin_type().to_le_bytes());
+            out.extend(array32("alpha", data.alpha)?);
+            out.extend(array32("rseed", seed)?);
+            for cm in self
+                .bundle_note_infos
+                .iter()
+                .map(|note| &note.commitment)
+                .chain(padding.iter())
+            {
+                out.extend(array32_slice("cmx", cm)?);
+            }
+            out.extend(array32("vote authority", data.gov_comm)?);
+            out.extend(array32(
+                "round",
+                hex::decode(&self.round_id).map_err(|_| VotingError::InvalidInput {
+                    message: "Invalid voting round".into(),
+                })?,
+            )?);
+            out.extend(data.tx1_effects);
+            if out.len() != 1117 {
+                return Err(VotingError::InvalidInput {
+                    message: "Expected five voting note slots".into(),
+                });
+            }
+            Ok(out)
+        })
+    }
+
     /// Loads the account-scoped data needed to sign this prepared bundle locally.
     ///
     /// Call [`PreparedDelegationBundle::setup`] first so the PCZT sighash and
