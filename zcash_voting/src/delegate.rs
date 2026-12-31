@@ -1721,7 +1721,9 @@ impl PreparedDelegationBundle {
 /// Loads account keys needed by delegation PCZT construction from a wallet DB.
 ///
 /// `account_uuid` must be a UUID string for an account in `db`. The account
-/// must have ZIP-32 derivation metadata, a UFVK, and an Orchard component.
+/// must have ZIP-32 derivation metadata for signing. Zakura requires a registered
+/// switched Ironwood viewing key, even if the account has an original Orchard
+/// key. LRZ uses the Orchard component of the account's unified full viewing key.
 ///
 /// # Errors
 ///

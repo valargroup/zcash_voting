@@ -69,7 +69,7 @@ struct Wallet {
 
 pub(in crate::selection) fn register_key(
     conn: &mut Connection,
-    network: Network,
+    network: impl Parameters,
     account: AccountUuid,
     original: &FullViewingKey,
 ) -> FullViewingKey {
@@ -163,6 +163,60 @@ fn wallet(receipts: &[(Receiver, u64)]) -> Wallet {
         tree,
         root: frontier.root().to_bytes().to_vec(),
     }
+}
+
+#[test]
+fn registering_a_switched_key_reopens_the_snapshot_until_rescanned() {
+    // The default regtest schedule has no NU9, so registration would skip the rescan.
+    #[derive(Clone, Copy)]
+    struct Nu9Regtest;
+    impl Parameters for Nu9Regtest {
+        fn network_type(&self) -> zcash_protocol::consensus::NetworkType {
+            NETWORK.network_type()
+        }
+
+        fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
+            match nu {
+                NetworkUpgrade::Nu8 | NetworkUpgrade::Nu9 => Some(HEIGHT.into()),
+                _ => NETWORK.activation_height(nu),
+            }
+        }
+    }
+
+    let mut conn = Connection::open_in_memory().unwrap();
+    let (account, original) = setup_test_account(&mut conn, NETWORK);
+    rusqlite::vtab::array::load_module(&conn).unwrap();
+    let id = account.expose_uuid().to_string();
+    let height = u64::from(HEIGHT);
+    mark_scanned_through(&conn, 1, height);
+    let select = |conn: &Connection| {
+        let db = WalletDb::from_connection(conn, Nu9Regtest, SystemClock, OsRng);
+        select_notes_with_wallet_db(&db, NETWORK, &id, height, placeholder_tree_state(height))
+    };
+    assert!(matches!(
+        select(&conn),
+        Err(VotingError::NoSpendableNotes { .. })
+    ));
+
+    let switched = register_key(&mut conn, Nu9Regtest, account, &original);
+    assert!(
+        matches!(select(&conn), Err(VotingError::InvalidInput { message })
+        if message.contains("wallet is not synced to voting snapshot height"))
+    );
+
+    // Model the scanner finding a receipt and completing the reopened block.
+    let account_ref = account_internal_id(&conn, &account);
+    insert_voting_note(&conn, account_ref, &switched, 1, HEIGHT, BALLOT, 0);
+    mark_scanned_through(&conn, 1, height);
+    conn.execute(
+        "INSERT INTO hybrid_scanned_blocks (height, block_hash)
+         SELECT height, hash FROM blocks WHERE height = ?1",
+        [HEIGHT],
+    )
+    .unwrap();
+    let selected = select(&conn).unwrap();
+    assert_eq!(selected.notes.len(), 1);
+    assert_eq!(selected.notes[0].value_zatoshi, BALLOT);
 }
 
 #[test]

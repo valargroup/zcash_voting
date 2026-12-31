@@ -27,6 +27,21 @@ config source and network transport, fetch bytes, and pass those bytes into
 direct HTTPS implementation for Rust consumers that do not need a custom
 transport.
 
+## Zakura voting eligibility
+
+The Zakura wallet counts Ironwood receipts and change received at the account's
+registered switched key by the snapshot and still unspent at that height.
+Original and one-time receipts contribute no weight, even in a mixed wallet.
+Registering a switched key does not move existing funds. For example, a wallet
+with 5 ZEC at the original key and 2 ZEC at the switched key has 2 ZEC eligible
+before bundle rounding. This is a wallet selection policy. The chain verifier
+and the LRZ wallet keep their existing rules.
+
+After registering a key, finish scanning with the required hybrid payloads
+through the snapshot before presenting the weight as final. The voting library
+checks ordinary scan progress in `select_notes_with_wallet_db`. That height
+alone does not establish complete hybrid history.
+
 ## Building
 
 Use the supported Make targets, which keep separate build directories for each
