@@ -44,7 +44,7 @@ fn nullifier_bytes_to_base(bytes: &[u8], label: &str) -> Result<pallas::Base, Vo
     })
 }
 
-fn validate_delegation_keys_for_round(
+pub(crate) fn validate_delegation_keys_for_round(
     params: &VotingRoundParams,
     stored_network: Network,
     keys: &DelegationKeys,

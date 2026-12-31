@@ -1623,36 +1623,62 @@ impl PreparedDelegationBundle {
         operation_result
     }
 
-    /// After proof generation, build the QR payload or Ledger instruction 0x5a
-    /// body. Only hardware account zero is supported in this version.
-    pub fn device_vote_request(&self, db: &VotingDb) -> Result<[u8; 140], VotingError> {
-        let req = self.signing_request(db)?;
+    // Capture the wallet once and read the round, proof and digest in one
+    // SQLite snapshot, even if the active account changes during the operation.
+    fn with_device_snapshot<T>(
+        &self,
+        db: &VotingDb,
+        read: impl FnOnce(&rusqlite::Connection, &str) -> Result<T, VotingError>,
+    ) -> Result<T, VotingError> {
         let wallet = db.wallet_id();
-        let data = crate::storage::queries::load_delegation_submission_data(
-            &db.conn(),
-            &self.round_id,
-            &wallet,
-            self.bundle_index,
+        let conn = db.conn();
+        let tx = conn.unchecked_transaction()?;
+        let (params, network) =
+            crate::storage::queries::load_round_params_with_network(&tx, &self.round_id, &wallet)?;
+        crate::storage::operations::validate_delegation_keys_for_round(
+            &params,
+            network,
+            &self.delegation_keys,
         )?;
-        if req.account_index != 0
-            || data.tx1_effects.first() != Some(&crate::tx1::TX1_EFFECTS_VERSION)
-        {
+        if self.delegation_keys.account_index != 0 || self.network != network {
             return Err(VotingError::InvalidInput {
-                message: "Voting devices require account zero and version two effects".into(),
+                message: "Device voting requires account zero on the round network".into(),
             });
         }
-        let coin: u32 = if req.network == Network::Mainnet {
-            133
-        } else {
-            1
-        };
-        let mut out = [0; 140];
-        out[..4].copy_from_slice(b"ZV01");
-        out[4..8].copy_from_slice(&coin.to_le_bytes());
-        out[12..44].copy_from_slice(&req.alpha);
-        let message = vote_message(&self.round_id, &data.gov_comm, &req.sighash)?;
-        out[44..].copy_from_slice(&message[16..]);
-        Ok(out)
+        let result = read(&tx, &wallet)?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    /// After proof generation, build the QR payload or Ledger instruction 0x5a
+    /// body. Returns an error for other accounts, networks or effects versions.
+    pub fn device_vote_request(&self, db: &VotingDb) -> Result<[u8; 140], VotingError> {
+        self.with_device_snapshot(db, |conn, wallet| {
+            let data = crate::storage::queries::load_delegation_submission_data(
+                conn,
+                &self.round_id,
+                wallet,
+                self.bundle_index,
+            )?;
+            if data.tx1_effects.first() != Some(&crate::tx1::TX1_EFFECTS_VERSION) {
+                return Err(VotingError::InvalidInput {
+                    message: "Unsupported voting effects".into(),
+                });
+            }
+            let digest = crate::storage::queries::load_pczt_sighash(
+                conn,
+                &self.round_id,
+                wallet,
+                self.bundle_index,
+            )?;
+            let mut out = [0; 140];
+            out[..4].copy_from_slice(b"ZV01");
+            out[4..8].copy_from_slice(&self.network.network_type().coin_type().to_le_bytes());
+            out[12..44].copy_from_slice(&array32("alpha", data.alpha)?);
+            let message = vote_message(&self.round_id, &data.gov_comm, &digest)?;
+            out[44..].copy_from_slice(&message[16..]);
+            Ok(out)
+        })
     }
 
     /// Accept only a vote-specific signature. Never retry as a payment signature.
@@ -1661,17 +1687,17 @@ impl PreparedDelegationBundle {
         db: &VotingDb,
         sig: [u8; 64],
     ) -> Result<SignedDelegationBundle, VotingError> {
-        let request = self.device_vote_request(db)?;
-        let wallet = db.wallet_id();
-        let submission = submission_with_sighash_constraint(
-            &db.conn(),
-            &wallet,
-            &self.round_id,
-            self.bundle_index,
-            sig,
-            Some(array32("digest", request[108..].to_vec())?),
-            Authorization::DeviceVote,
-        )?;
+        let submission = self.with_device_snapshot(db, |conn, wallet| {
+            submission_with_sighash_constraint(
+                conn,
+                wallet,
+                &self.round_id,
+                self.bundle_index,
+                sig,
+                None,
+                Authorization::DeviceVote,
+            )
+        })?;
         Ok(SignedDelegationBundle {
             submission,
             pczt_bytes: Vec::new(),

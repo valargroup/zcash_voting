@@ -353,7 +353,11 @@ fn signed_snapshot_delegations() {
         let signature = ask
             .randomize(&crate::backend::wallet_randomizer(&alpha))
             .sign(OsRng, &request.sighash);
+        let mut wrong_network = prepared.clone();
+        wrong_network.network = Network::Mainnet;
+        assert!(wrong_network.device_vote_request(&db).is_err());
         let payload = prepared.device_vote_request(&db).unwrap();
+        assert_eq!(payload[4..8], 1u32.to_le_bytes());
         assert_eq!(&payload[..4], b"ZV01");
         assert_eq!(payload[12..44], request.alpha);
         assert_eq!(payload[44..76], [1; 32]);
@@ -365,6 +369,7 @@ fn signed_snapshot_delegations() {
             .randomize(&crate::backend::wallet_randomizer(&alpha))
             .sign(OsRng, &message);
         let vote_sig: [u8; 64] = (&vote).into();
+        assert!(wrong_network.device_signed_bundle(&db, vote_sig).is_err());
         assert!(prepared
             .device_signed_bundle(&db, (&signature).into())
             .is_err());
