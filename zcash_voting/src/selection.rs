@@ -579,6 +579,26 @@ where
     let switched =
         switched_key(db, account_id)?.ok_or(VotingError::NoSpendableNotes { snapshot_height })?;
     #[cfg(feature = "zakura")]
+    if db.params().is_nu_active(
+        zcash_protocol::consensus::NetworkUpgrade::Nu9,
+        snapshot_block_height,
+    ) {
+        use zcash_client_backend::data_api::HybridHistory;
+        // Compact-only scans can advance the ordinary scan height without
+        // discovering switched payments. The wallet currently certifies coverage
+        // through its known tip, so a gap after the snapshot also delays selection.
+        let covered = db
+            .hybrid_coverage(account_id)
+            .map_err(|e| VotingError::Internal {
+                message: format!("failed to check hybrid history: {e}"),
+            })?;
+        if !covered || wallet_fully_scanned_height(db)? < snapshot_height {
+            return Err(VotingError::InvalidInput {
+                message: format!("finish syncing hybrid history before voting at snapshot height {snapshot_height}"),
+            });
+        }
+    }
+    #[cfg(feature = "zakura")]
     let ufvk = &switched_ufvk(switched)?;
     #[cfg(feature = "zakura")]
     let selected = db.get_unspent_switched_ironwood_notes_at_historical_height(

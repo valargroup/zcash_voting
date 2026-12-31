@@ -208,6 +208,11 @@ fn registering_a_switched_key_reopens_the_snapshot_until_rescanned() {
     let account_ref = account_internal_id(&conn, &account);
     insert_voting_note(&conn, account_ref, &switched, 1, HEIGHT, BALLOT, 0);
     mark_scanned_through(&conn, 1, height);
+    // A compact-only scan can finish the ordinary queue with missing payloads.
+    assert!(
+        matches!(select(&conn), Err(VotingError::InvalidInput { message })
+        if message.contains("hybrid history"))
+    );
     conn.execute(
         "INSERT INTO hybrid_scanned_blocks (height, block_hash)
          SELECT height, hash FROM blocks WHERE height = ?1",
@@ -247,6 +252,38 @@ fn only_switched_receipts_and_change_count_in_a_mixed_wallet() {
     assert_eq!(
         crate::round::quantized_bundle_set_weight(&plan).unwrap(),
         BALLOT
+    );
+}
+
+#[test]
+fn upgrading_does_not_replace_a_saved_original_key_plan() {
+    let wallet = wallet(&[(Original, BALLOT), (Switched, BALLOT)]);
+    let id = parse_account_uuid(&wallet.account).unwrap();
+    let account = wallet.db.get_account(id).unwrap().unwrap();
+    let original = account.ufvk().unwrap();
+    let note = test_note_with_version(original.orchard().unwrap(), 1, BALLOT, NoteVersion::V3);
+    let old = [NoteInfo::from_orchard_note(&note, 0, Scope::External, original, &NETWORK).unwrap()];
+    let new = select_snapshot_note_infos(&wallet.db, &wallet.account, HEIGHT.into()).unwrap();
+    let round = crate::VotingRoundParams {
+        vote_round_id: "01".repeat(32),
+        snapshot_height: HEIGHT.into(),
+        ea_pk: voting_circuits::spend_auth_g_affine().to_bytes().to_vec(),
+        nc_root: wallet.root,
+        nullifier_imt_root: SpacedLeafImtProvider::new().root().to_repr().to_vec(),
+    };
+    let db = VotingDb::open_in_memory().unwrap();
+    db.set_wallet_id(&wallet.account);
+    db.init_round(NETWORK, &round, None).unwrap();
+    let saved = db.ensure_bundles(&round.vote_round_id, &old).unwrap();
+    let err = db.ensure_bundles(&round.vote_round_id, &new).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("notes do not match persisted setup"),
+        "{err}"
+    );
+    assert_eq!(
+        db.ensure_bundles(&round.vote_round_id, &old).unwrap(),
+        saved
     );
 }
 

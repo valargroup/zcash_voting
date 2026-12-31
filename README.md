@@ -37,10 +37,27 @@ with 5 ZEC at the original key and 2 ZEC at the switched key has 2 ZEC eligible
 before bundle rounding. This is a wallet selection policy. The chain verifier
 and the LRZ wallet keep their existing rules.
 
-After registering a key, finish scanning with the required hybrid payloads
-through the snapshot before presenting the weight as final. The voting library
-checks ordinary scan progress in `select_notes_with_wallet_db`. That height
-alone does not establish complete hybrid history.
+For snapshots at or after NU9 activation, selection waits for hybrid payload
+coverage through the wallet's known tip. A compact-only scan can miss payments
+even when its ordinary scan height has reached the snapshot. The wallet reports
+coverage through the tip, so a gap after the snapshot also delays selection.
+
+Finish an in-progress round using the wallet version that created its bundle
+plan. If the selected notes change after an upgrade, the library refuses to
+replace the saved plan. Keep the original voting database for recovery.
+
+### Hardware signing
+
+Check that the signer recognizes the switched receiving key before offering
+delegation. The signed note and the eligible notes use the same viewing key.
+Devices that derive only the original account address reject the spend even
+though the account signing key is unchanged. Ledger also needs the matching
+outgoing viewing key to display the payment to the voting hotkey.
+
+The Ledger Zcash app at `f62d3c7` and Keystone firmware at `d2987b99` reject
+switched delegation. Rebuilding the request or reformatting its memo cannot
+change ownership. A successful software signature or QR round trip alone
+does not establish device compatibility.
 
 ## Building
 
@@ -96,7 +113,7 @@ round and share-tracking drivers:
 2. Record choices and explicit skips with `set_ballot_intents`. Supply a
    `RoundHostSource` with fresh timing, authenticated service configuration,
    and delegation signing inputs. Software wallets supply a `SpendAuthSigner`;
-   Keystone wallets supply device signatures. Root wallet seeds stay in the
+   compatible external signers supply device signatures. Root wallet seeds stay in the
    wallet.
 3. Call `RoundDriver::run`. It selects work from durable state, overlaps
    independent bundles, owns chain submission/recovery and initial helper

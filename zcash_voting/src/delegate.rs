@@ -1671,6 +1671,9 @@ impl PreparedDelegationBundle {
         operation_result
     }
 
+    /// For switched accounts the signer must recognize the switched recipient
+    /// as its own. A signer deriving only the original address rejects the spend.
+    ///
     /// Builds or reloads the exact Keystone signing request, including after
     /// background proof generation or restart. Legacy setup without its original
     /// PCZT returns [`VotingError::DelegationPcztUnavailable`]. Concurrent setup
