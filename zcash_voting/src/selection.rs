@@ -755,6 +755,11 @@ fn parse_account_uuid(account_uuid: &str) -> Result<AccountUuid, VotingError> {
 mod one_time_key_tests;
 
 #[cfg(test)]
+pub(crate) use tests::{
+    account_internal_id, insert_orchard_note, insert_voting_note, setup_voting_account,
+};
+
+#[cfg(test)]
 mod tests {
     #[cfg(feature = "zakura")]
     pub(super) mod switched;
@@ -1227,7 +1232,7 @@ mod tests {
         }
     }
 
-    pub(super) fn account_internal_id(
+    pub(crate) fn account_internal_id(
         conn: &Connection,
         account_uuid: &zcash_client_sqlite::AccountUuid,
     ) -> i64 {
@@ -1273,7 +1278,7 @@ mod tests {
         }
     }
 
-    fn insert_orchard_note(
+    pub(crate) fn insert_orchard_note(
         conn: &Connection,
         account_ref: i64,
         orchard_fvk: &orchard::keys::FullViewingKey,
@@ -1294,7 +1299,7 @@ mod tests {
         )
     }
 
-    pub(super) fn insert_voting_note(
+    pub(crate) fn insert_voting_note(
         conn: &Connection,
         account_ref: i64,
         orchard_fvk: &orchard::keys::FullViewingKey,
@@ -1370,14 +1375,16 @@ mod tests {
         conn.last_insert_rowid()
     }
 
-    fn setup_voting_account(
+    pub(crate) fn setup_voting_account(
         conn: &mut Connection,
         network: Network,
     ) -> (AccountUuid, orchard::keys::FullViewingKey) {
         let (account, original) = setup_test_account(conn, network);
         #[cfg(feature = "zakura")]
-        let original = switched::register_key(conn, network, account, &original);
-        (account, original)
+        let voting_key = switched::register_key(conn, network, account, &original);
+        #[cfg(feature = "lrz")]
+        let voting_key = original;
+        (account, voting_key)
     }
 
     pub(super) fn setup_test_account(
