@@ -3,7 +3,7 @@
 //! TX1 remains a PCZT-only signing artifact. This encoding carries only the
 //! fields needed to reconstruct its V6 shielded signature digest.
 //!
-//! Both versions fix the remaining profile to V6 on NU6.3 (see
+//! All versions fix the remaining profile to V6 on NU6.3 (see
 //! [`TX1_CONSENSUS_BRANCH_ID`]), zero lock and expiry, absent transparent,
 //! Sapling, and Orchard bundles, and one Ironwood V3 bundle with flags `0x07`
 //! and one action. The action spends a 1-zatoshi signed note. The version
@@ -13,8 +13,9 @@
 //! | --- | --- | --- |
 //! | 1 | 0 zatoshi | 1 |
 //! | 2 | 1 zatoshi | 0 |
+//! | 3 (vote-only authorization) | 1 zatoshi | 0 |
 //!
-//! New delegations use version 2, because Ledger's Zcash app 3.11.1 and later
+//! PCZT delegations use version 2, because Ledger's Zcash app 3.11.1 and later
 //! hide zero-value outputs and refuse to sign a TX1 with nothing to show.
 //! Version 1 remains readable for setups saved by earlier releases. V6
 //! signatures do not commit to the shielded anchor.
@@ -27,6 +28,8 @@ use zcash_protocol::consensus::BranchId;
 
 /// Version byte for the current TX1 effects encoding.
 pub const TX1_EFFECTS_VERSION: u8 = 2;
+/// Account-zero hardware voting uses the same effects and a distinct signed message.
+pub(crate) const DEVICE_VOTE_VERSION: u8 = 3;
 /// Version byte of the TX1 effects earlier releases saved, which pay the
 /// hotkey 0 zatoshi.
 pub(crate) const ZERO_OUTPUT_TX1_EFFECTS_VERSION: u8 = 1;
@@ -74,11 +77,11 @@ pub(crate) fn hotkey_output_value(effects: &[u8]) -> Result<DelegationOutputValu
         });
     }
     match effects[0] {
-        TX1_EFFECTS_VERSION => Ok(TX1_HOTKEY_OUTPUT),
+        TX1_EFFECTS_VERSION | DEVICE_VOTE_VERSION => Ok(TX1_HOTKEY_OUTPUT),
         ZERO_OUTPUT_TX1_EFFECTS_VERSION => Ok(DelegationOutputValue::Zero),
         other => Err(VotingError::InvalidInput {
             message: format!(
-                "unsupported tx1_effects version: expected {TX1_EFFECTS_VERSION} or \
+                "unsupported tx1_effects version: expected {DEVICE_VOTE_VERSION}, {TX1_EFFECTS_VERSION} or \
                  {ZERO_OUTPUT_TX1_EFFECTS_VERSION}, got {other}"
             ),
         }),
@@ -209,7 +212,7 @@ mod tests {
         assert!(validate_tx1_effects(&effects[..effects.len() - 1]).is_err());
 
         let mut unsupported = effects;
-        unsupported[0] = TX1_EFFECTS_VERSION + 1;
+        unsupported[0] = DEVICE_VOTE_VERSION + 1;
         assert!(validate_tx1_effects(&unsupported).is_err());
     }
 

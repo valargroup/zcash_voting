@@ -353,6 +353,35 @@ fn signed_snapshot_delegations() {
         let signature = ask
             .randomize(&crate::backend::wallet_randomizer(&alpha))
             .sign(OsRng, &request.sighash);
+        let payload = prepared.device_vote_request(&db).unwrap();
+        assert_eq!(&payload[..4], b"ZV01");
+        assert_eq!(payload[12..44], request.alpha);
+        assert_eq!(payload[44..76], [1; 32]);
+        assert_eq!(payload[76..108], generated.proof.van_comm);
+        assert_eq!(payload[108..], request.sighash);
+        let mut message = b"ZcashVoteAuthV1!".to_vec();
+        message.extend_from_slice(&payload[44..]);
+        let vote = ask
+            .randomize(&crate::backend::wallet_randomizer(&alpha))
+            .sign(OsRng, &message);
+        let vote_sig: [u8; 64] = (&vote).into();
+        assert!(prepared
+            .device_signed_bundle(&db, (&signature).into())
+            .is_err());
+        assert!(prepared
+            .submission(&db, PreparedSigner::signature(vote_sig, request.sighash))
+            .is_err());
+        let device = prepared.device_signed_bundle(&db, vote_sig).unwrap();
+        assert_eq!(device.submission.tx1_effects[0], 3);
+        let recovered = delegate::submission_with_conn(
+            &db.conn(),
+            &db.wallet_id(),
+            &round.vote_round_id,
+            index,
+            vote_sig,
+        )
+        .unwrap();
+        assert_eq!(recovered, device.submission);
         let signed = prepared
             .signed_bundle(
                 &db,

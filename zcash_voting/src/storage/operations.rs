@@ -336,9 +336,11 @@ pub(crate) fn verify_delegation_spend_auth_signature(
     let rk_bytes: [u8; 32] = rk.try_into().map_err(|_| VotingError::Internal {
         message: format!("rk must be 32 bytes, got {}", rk.len()),
     })?;
-    let sighash_bytes: [u8; 32] = sighash.try_into().map_err(|_| VotingError::Internal {
-        message: format!("pczt_sighash must be 32 bytes, got {}", sighash.len()),
-    })?;
+    if sighash.len() != 32 && !(sighash.len() == 112 && sighash.starts_with(b"ZcashVoteAuthV1!")) {
+        return Err(VotingError::Internal {
+            message: "Invalid delegation message".into(),
+        });
+    }
     let signature_bytes: [u8; 64] =
         signature
             .try_into()
@@ -352,7 +354,7 @@ pub(crate) fn verify_delegation_spend_auth_signature(
         })?;
     let sig = Signature::<SpendAuth>::from(signature_bytes);
     verification_key
-        .verify(&sighash_bytes, &sig)
+        .verify(sighash, &sig)
         .map_err(|_| VotingError::InvalidInput {
             message: "signature does not verify against stored delegation rk and sighash"
                 .to_string(),

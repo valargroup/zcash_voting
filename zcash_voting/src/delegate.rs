@@ -1623,6 +1623,65 @@ impl PreparedDelegationBundle {
         operation_result
     }
 
+    /// After proof generation, build the QR payload or Ledger instruction 0x5a
+    /// body. Only hardware account zero is supported in this version.
+    pub fn device_vote_request(&self, db: &VotingDb) -> Result<[u8; 140], VotingError> {
+        let req = self.signing_request(db)?;
+        let wallet = db.wallet_id();
+        let data = crate::storage::queries::load_delegation_submission_data(
+            &db.conn(),
+            &self.round_id,
+            &wallet,
+            self.bundle_index,
+        )?;
+        if req.account_index != 0
+            || data.tx1_effects.first() != Some(&crate::tx1::TX1_EFFECTS_VERSION)
+        {
+            return Err(VotingError::InvalidInput {
+                message: "Voting devices require account zero and version two effects".into(),
+            });
+        }
+        let coin: u32 = if req.network == Network::Mainnet {
+            133
+        } else {
+            1
+        };
+        let mut out = [0; 140];
+        out[..4].copy_from_slice(b"ZV01");
+        out[4..8].copy_from_slice(&coin.to_le_bytes());
+        out[12..44].copy_from_slice(&req.alpha);
+        let message = vote_message(&self.round_id, &data.gov_comm, &req.sighash)?;
+        out[44..].copy_from_slice(&message[16..]);
+        Ok(out)
+    }
+
+    /// Accept only a vote-specific signature. Never retry as a payment signature.
+    pub fn device_signed_bundle(
+        &self,
+        db: &VotingDb,
+        sig: [u8; 64],
+    ) -> Result<SignedDelegationBundle, VotingError> {
+        let request = self.device_vote_request(db)?;
+        let wallet = db.wallet_id();
+        let submission = submission_with_sighash_constraint(
+            &db.conn(),
+            &wallet,
+            &self.round_id,
+            self.bundle_index,
+            sig,
+            Some(array32("digest", request[108..].to_vec())?),
+            Authorization::DeviceVote,
+        )?;
+        Ok(SignedDelegationBundle {
+            submission,
+            pczt_bytes: Vec::new(),
+            eligible_weight_zatoshi: self.eligible_weight_zatoshi(),
+            delegated_weight_zatoshi: self.delegated_weight_zatoshi()?,
+            bundle_count: self.layout.bundle_count,
+            bundle_index: self.bundle_index,
+        })
+    }
+
     /// Loads the account-scoped data needed to sign this prepared bundle locally.
     ///
     /// Call [`PreparedDelegationBundle::setup`] first so the PCZT sighash and
@@ -2263,6 +2322,7 @@ pub(crate) fn submission_with_conn(
         bundle_index,
         spend_auth_signature,
         None,
+        Authorization::Recover,
     )
 }
 
@@ -2281,7 +2341,27 @@ fn submission_with_expected_sighash(
         bundle_index,
         spend_auth_signature,
         Some(expected_sighash),
+        Authorization::Pczt,
     )
+}
+
+fn vote_message(round: &str, authority: &[u8], digest: &[u8]) -> Result<[u8; 112], VotingError> {
+    let mut msg = [0; 112];
+    msg[..16].copy_from_slice(b"ZcashVoteAuthV1!");
+    hex::decode_to_slice(round, &mut msg[16..48]).map_err(|_| VotingError::InvalidInput {
+        message: "Invalid vote round".into(),
+    })?;
+    msg[48..80].copy_from_slice(&array32("authority", authority.to_vec())?);
+    msg[80..].copy_from_slice(&array32("digest", digest.to_vec())?);
+    Ok(msg)
+}
+
+enum Authorization {
+    Pczt,
+    DeviceVote,
+    // Queued submissions store only a signature. Identify the signed message
+    // by verification before reconstructing the version byte.
+    Recover,
 }
 
 fn submission_with_sighash_constraint(
@@ -2291,6 +2371,7 @@ fn submission_with_sighash_constraint(
     bundle_index: u32,
     spend_auth_signature: [u8; 64],
     expected_sighash: Option<[u8; 32]>,
+    authorization: Authorization,
 ) -> Result<DelegationSubmission, VotingError> {
     let data = crate::storage::queries::load_delegation_submission_data(
         conn,
@@ -2315,11 +2396,30 @@ fn submission_with_sighash_constraint(
             });
         }
     }
-    crate::storage::operations::verify_delegation_spend_auth_signature(
-        &data.rk,
-        &stored_sighash,
-        &spend_auth_signature,
-    )?;
+    let mut effects = data.tx1_effects;
+    let verify = |message: &[u8]| {
+        crate::storage::operations::verify_delegation_spend_auth_signature(
+            &data.rk,
+            message,
+            &spend_auth_signature,
+        )
+    };
+    let verify_vote = || {
+        if effects.first() != Some(&crate::tx1::TX1_EFFECTS_VERSION) {
+            return Err(VotingError::InvalidInput {
+                message: "Unsupported voting effects".into(),
+            });
+        }
+        verify(&vote_message(round_id, &data.gov_comm, &stored_sighash)?)
+    };
+    match authorization {
+        Authorization::Pczt => verify(&stored_sighash)?,
+        Authorization::Recover if verify(&stored_sighash).is_ok() => {}
+        Authorization::DeviceVote | Authorization::Recover => {
+            verify_vote()?;
+            effects[0] = crate::tx1::DEVICE_VOTE_VERSION;
+        }
+    }
 
     let sighash: [u8; 32] = stored_sighash
         .try_into()
@@ -2336,7 +2436,7 @@ fn submission_with_sighash_constraint(
         vote_round_id: data.vote_round_id,
         spend_auth_sig: spend_auth_signature,
         sighash,
-        tx1_effects: data.tx1_effects,
+        tx1_effects: effects,
         proof_key_fingerprint: data.proof_key_fingerprint,
     })
 }
