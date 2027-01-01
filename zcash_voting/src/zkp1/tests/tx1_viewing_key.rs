@@ -4,8 +4,8 @@ use super::fixtures::*;
 use super::*;
 
 /// Proves one voting note received at `note_viewing_key` for a TX1 that
-/// spends from `tx1_fvk_bytes`. Every other input is a placeholder that
-/// proving only reads after both viewing keys are accepted.
+/// spends from `tx1_fvk_bytes`. Every other input is a placeholder whose
+/// contents proving only reads after both viewing keys are accepted.
 fn prove_with_tx1_key(note_viewing_key: &str, tx1_fvk_bytes: &[u8]) -> VotingError {
     let zero = pallas::Base::from(0u64);
     let reporter = TestReporter {
@@ -83,17 +83,33 @@ fn a_key_of_another_account_is_refused() {
     );
 }
 
-/// The account's own key passes both key checks, so proving moves on and
-/// stops at the first placeholder input instead.
+/// Proving read past both key checks: it stopped at the placeholder hotkey
+/// address, the first input it reads once the viewing keys are accepted.
+fn assert_stopped_at_the_hotkey_address(error: &VotingError) {
+    assert!(
+        error.to_string().contains("invalid hotkey address bytes"),
+        "{error}"
+    );
+}
+
 #[test]
 fn the_accounts_own_key_passes_the_key_checks() {
     let (note_viewing_key, account) = test_viewing_key(&NETWORK);
 
     let error = prove_with_tx1_key(&note_viewing_key, &account.to_bytes());
 
-    let message = error.to_string();
-    assert!(
-        !message.contains("TX1") && !message.contains("receiving key"),
-        "{message}"
-    );
+    assert_stopped_at_the_hotkey_address(&error);
+}
+
+/// A note received at the account's switched key proves with a TX1 that
+/// spends from the original receiver: the two keys share `ak` and `nk` and
+/// differ only in their viewing randomness.
+#[cfg(feature = "zakura")]
+#[test]
+fn the_original_key_is_accepted_for_notes_at_the_switched_key() {
+    let (_, original) = test_viewing_key(&NETWORK);
+
+    let error = prove_with_tx1_key(&switched_viewing_key(&original), &original.to_bytes());
+
+    assert_stopped_at_the_hotkey_address(&error);
 }

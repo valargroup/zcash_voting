@@ -124,9 +124,8 @@ The wallet MUST fix the following inputs before building TX1:
 
 The account FVK, notes' receiving key, account index, seed fingerprint,
 network, selected notes, padding secrets, voting hotkey, and voting round ID
-MUST be taken from the same
-persisted delegation-bundle context. A wallet MUST NOT allow an external
-signer response to replace any of these values.
+MUST be taken from the same persisted delegation-bundle context. A wallet MUST
+NOT allow an external signer response to replace any of these values.
 
 ## Notes used by TX1
 

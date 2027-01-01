@@ -61,7 +61,8 @@ recognize the spend as its own.
 By default the payment to the voting hotkey is built without an outgoing
 viewing key. Ledger needs one to recover and display that output: enable
 `with_ledger_output_review()` before the first delegation setup, and the
-output is encrypted with the original account's external outgoing viewing key.
+output's recovery data is encrypted with the original account's external
+outgoing viewing key.
 See [the signing transaction](docs/delegation-signing-transaction.md).
 
 The proof comes from the delegation circuit in
