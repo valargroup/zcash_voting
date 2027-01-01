@@ -905,6 +905,8 @@ pub fn extract_spend_auth_sig(
 mod tests {
     #[path = "output_recovery.rs"]
     mod output_recovery;
+    #[path = "split_receiver.rs"]
+    mod split_receiver;
     #[path = "tx1_profile.rs"]
     mod tx1_profile;
 

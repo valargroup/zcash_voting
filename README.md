@@ -52,16 +52,21 @@ replace the saved plan. Keep the original voting database for recovery.
 
 ### Hardware signing
 
-Check that the signer recognizes the switched receiving key before offering
-delegation. The signed note and the eligible notes use the same viewing key.
-Devices that derive only the original account address reject the spend even
-though the account signing key is unchanged. Ledger also needs the matching
-outgoing viewing key to display the payment to the voting hotkey.
+The transaction the signer authorizes spends a note at the account's original
+receiver and encrypts the payment to the voting hotkey with the original
+outgoing viewing key. The eligible notes, change and padding use the switched
+receiving key. The delegation proof ties both receivers to the account's
+signing and nullifier keys, so a device that derives only the original account
+address can review and sign the request.
 
-The Ledger Zcash app at `f62d3c7` and Keystone firmware at `d2987b99` reject
-switched delegation. Rebuilding the request or reformatting its memo cannot
-change ownership. A successful software signature or QR round trip alone
-does not establish device compatibility.
+The proof comes from the delegation circuit in
+[voting-circuits#168](https://github.com/valargroup/voting-circuits/pull/168).
+Its verifying key differs from the released one, so the vote chain must verify
+with the same key before wallets offer this.
+
+Confirm the flow on the target device before offering delegation. A successful
+software signature or QR round trip alone does not establish device
+compatibility.
 
 ## Building
 
