@@ -36,8 +36,9 @@ For example, 5 ZEC at the original key and 2 ZEC at the switched key give
 7 ZEC before bundle rounding and privacy trimming. The LRZ wallet keeps
 its existing rules.
 
-Use `recoverable_bundle_policy_v2()` for previews, signing and recovery in
-new rounds. Each proof covers up to five notes and two receivers. A receiver
+All policies, including the default, limit each proof to five notes and two
+receivers. Use `recoverable_bundle_policy_v1()` consistently for preview,
+setup and recovery when rebuilding from a fresh voting database. A receiver
 is a viewing key paired with a scope (receipt or change). For example,
 0.0625 ZEC of original change and 0.0625 ZEC of switched change now reach
 the 0.125 ZEC minimum together. Adding an original receipt would need a
@@ -45,9 +46,9 @@ second proof.
 
 The wallet groups notes from largest to smallest, breaking ties by note
 position. It starts a new bundle when the next note would exceed the note
-or value limit or introduce a third receiver. Rounding and privacy trimming
-follow the same rules as v1. The wallet does not rearrange bundles to
-recover fractional ballots.
+or value limit or introduce a third receiver. Each bundle rounds down to
+whole ballots before privacy trimming. The wallet does not rearrange
+bundles to recover fractional ballots.
 
 Pass the wallet scanner’s consensus parameters to `SqliteWalletDbOpener` or
 `select_notes_with_lwd`. Switched-note selection returns an error if the

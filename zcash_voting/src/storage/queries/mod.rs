@@ -32,7 +32,6 @@ pub(crate) use share_delegations::{
 const NOTE_IDENTITY_HASH_BYTES: usize = 32;
 const NOTE_IDENTITY_DOMAIN: &[u8] = b"zcash-voting-note-identity-v1";
 const BUNDLE_POLICY_SCHEMA_VERSION: u32 = 1;
-const RECEIVER_POLICY_SCHEMA_VERSION: u32 = 2;
 
 fn deserialize_required_option<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
@@ -64,7 +63,7 @@ struct PersistedBundlePolicyV1 {
 impl From<BundlePolicy> for PersistedBundlePolicyV1 {
     fn from(policy: BundlePolicy) -> Self {
         match policy.planner_version() {
-            BundlePlannerVersion::V1 | BundlePlannerVersion::V2 => Self {
+            BundlePlannerVersion::V1 => Self {
                 max_real_notes_per_bundle: policy.max_real_notes_per_bundle(),
                 bundle_addition_threshold_zatoshi: policy.bundle_addition_threshold(),
                 max_privacy_bundles: policy.max_privacy_bundles(),
@@ -76,9 +75,11 @@ impl From<BundlePolicy> for PersistedBundlePolicyV1 {
 }
 
 impl PersistedBundlePolicyV1 {
-    fn into_policy(self, planner: BundlePlannerVersion) -> Result<BundlePolicy, VotingError> {
-        let mut policy =
-            BundlePolicy::new_with_planner_version(self.max_real_notes_per_bundle, planner)?;
+    fn into_policy(self) -> Result<BundlePolicy, VotingError> {
+        let mut policy = BundlePolicy::new_with_planner_version(
+            self.max_real_notes_per_bundle,
+            BundlePlannerVersion::V1,
+        )?;
         if let Some(threshold) = self.bundle_addition_threshold_zatoshi {
             policy = policy.with_bundle_addition_threshold(threshold);
         }
@@ -98,10 +99,7 @@ struct PersistedBundlePolicyEnvelope<T> {
 
 fn encode_bundle_policy(policy: BundlePolicy) -> Result<String, serde_json::Error> {
     serde_json::to_string(&PersistedBundlePolicyEnvelope::<PersistedBundlePolicyV1> {
-        version: match policy.planner_version() {
-            BundlePlannerVersion::V1 => BUNDLE_POLICY_SCHEMA_VERSION,
-            BundlePlannerVersion::V2 => RECEIVER_POLICY_SCHEMA_VERSION,
-        },
+        version: BUNDLE_POLICY_SCHEMA_VERSION,
         policy: policy.into(),
     })
 }
@@ -109,16 +107,14 @@ fn encode_bundle_policy(policy: BundlePolicy) -> Result<String, serde_json::Erro
 fn decode_bundle_policy(json: &str) -> Result<BundlePolicy, String> {
     let envelope: PersistedBundlePolicyEnvelope<serde_json::Value> =
         serde_json::from_str(json).map_err(|e| format!("invalid versioned policy: {e}"))?;
-    let planner = match envelope.version {
-        BUNDLE_POLICY_SCHEMA_VERSION => BundlePlannerVersion::V1,
-        RECEIVER_POLICY_SCHEMA_VERSION => BundlePlannerVersion::V2,
-        other => return Err(format!("unsupported schema version {other}")),
-    };
+    if envelope.version != BUNDLE_POLICY_SCHEMA_VERSION {
+        return Err(format!("unsupported schema version {}", envelope.version));
+    }
     let persisted: PersistedBundlePolicyV1 = serde_json::from_value(envelope.policy)
-        .map_err(|e| format!("invalid version {} policy: {e}", envelope.version))?;
+        .map_err(|e| format!("invalid version 1 policy: {e}"))?;
 
     persisted
-        .into_policy(planner)
+        .into_policy()
         .map_err(|e| format!("invalid policy value: {e}"))
 }
 
@@ -135,14 +131,6 @@ mod bundle_policy_schema_tests {
             .with_privacy_drop_bps(75)
             .unwrap()
             .with_max_privacy_drop_zatoshi(Some(99))
-    }
-
-    #[test]
-    fn saved_receiver_plan_retains_the_grouping_rule() {
-        let policy = crate::recoverable_bundle_policy_v2();
-        let json = encode_bundle_policy(policy).unwrap();
-        assert_eq!(decode_bundle_policy(&json).unwrap(), policy);
-        assert_ne!(policy, crate::recoverable_bundle_policy_v1());
     }
 
     #[test]
@@ -183,7 +171,7 @@ mod bundle_policy_schema_tests {
     #[test]
     fn bundle_policy_rejects_unknown_schema_versions() {
         let json = serde_json::json!({
-            "version": RECEIVER_POLICY_SCHEMA_VERSION + 1,
+            "version": BUNDLE_POLICY_SCHEMA_VERSION + 1,
             "policy": PersistedBundlePolicyV1::from(custom_policy())
         });
 

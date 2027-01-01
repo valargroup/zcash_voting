@@ -31,10 +31,8 @@ const _: () = assert!(RECOVERABLE_V1_MAX_REAL_NOTES_PER_BUNDLE == BUNDLE_NOTE_SL
 
 /// Bundle count the privacy trim aims for when the drop budget allows it.
 ///
-/// Bundle count is `ceil(note_count / BUNDLE_NOTE_SLOTS)`, so a holder whose
-/// value sits in a few large notes plus a long dust tail emits many delegation
-/// submissions that carry almost no voting weight. Trimming that tail shrinks
-/// the observable submission count for exactly those holders.
+/// A long tail of small notes can require many submissions that carry little
+/// voting weight. Trimming that tail reduces the observable submission count.
 pub const DEFAULT_MAX_PRIVACY_BUNDLES: usize = RECOVERABLE_V1_MAX_PRIVACY_BUNDLES;
 
 /// Default share of selected note value the privacy trim may discard, in basis
@@ -60,14 +58,14 @@ const BPS_DENOMINATOR: u128 = 10_000;
 pub(crate) enum BundlePlannerVersion {
     #[default]
     V1,
-    V2,
 }
 
 /// Controls how many real wallet notes are placed into each voting bundle.
 ///
 /// Bundles with fewer than [`BUNDLE_NOTE_SLOTS`] real notes are still padded
 /// later by the proof construction path. This policy only controls how many
-/// selected wallet notes can appear in one real bundle.
+/// selected wallet notes can appear in one real bundle. Every policy limits a
+/// bundle to two receivers, each identified by a viewing key and scope.
 ///
 /// Serialized with every round so the plan re-derives identically after an SDK
 /// upgrade that changes the defaults. The planner version is part of the policy
@@ -149,12 +147,6 @@ impl Default for PrivacyTrimPolicy {
 }
 
 impl BundlePolicy {
-    /// Allow two receivers per proof while keeping the size, value and privacy limits.
-    pub fn with_receiver_pairs(mut self) -> Self {
-        self.planner_version = BundlePlannerVersion::V2;
-        self
-    }
-
     pub(crate) fn new_with_planner_version(
         max_real_notes_per_bundle: usize,
         planner_version: BundlePlannerVersion,
@@ -333,7 +325,7 @@ impl Default for BundlePolicy {
 ///
 /// Wallets that need delegation recovery after voting database loss should use
 /// this policy both when first preparing the round and when rebuilding it. It
-/// selects the frozen v1 planner as well as the v1 numeric settings, including
+/// fixes the grouping rules and numeric settings, including
 /// the 25,000 ZEC boundary that keeps the canonical ZIP-318 note shape in one
 /// bundle.
 pub fn recoverable_bundle_policy_v1() -> BundlePolicy {
@@ -347,13 +339,6 @@ pub fn recoverable_bundle_policy_v1() -> BundlePolicy {
             max_drop_zatoshi: Some(RECOVERABLE_V1_MAX_PRIVACY_DROP_ZATOSHI),
         }),
     }
-}
-
-/// Combine original and switched notes using at most two (key, scope) pairs
-/// per proof. Use this same policy for preview, setup and deterministic recovery.
-/// All size, value and privacy limits are the same as in v1.
-pub fn recoverable_bundle_policy_v2() -> BundlePolicy {
-    recoverable_bundle_policy_v1().with_receiver_pairs()
 }
 
 /// What the privacy trim removed from a bundle plan.
@@ -588,13 +573,13 @@ fn introduces_third_receiver(bundle: &[NoteInfo], note: &NoteInfo) -> bool {
         && bundle.iter().any(|n| receiver(n) != receiver(first))
 }
 
-/// Split notes into sequential, largest-first bundles. V2 also starts a
-/// new bundle when the next note would introduce a third receiver.
+/// Split notes into sequential, largest-first bundles.
 ///
 /// Algorithm:
 /// 1. Sort notes by value DESC, then position ASC as tiebreaker
 /// 2. Fill bundles sequentially to policy capacity
-/// 3. Start a new bundle when adding a note would exceed the optional threshold
+/// 3. Start a new bundle before exceeding the optional value threshold or
+///    adding a third receiver.
 /// 4. Drop bundles with total < BALLOT_DIVISOR
 /// 5. Re-sort notes within each surviving bundle by position
 /// 6. Sort surviving bundles by total value DESC (min position as tiebreaker)
@@ -631,7 +616,7 @@ pub fn chunk_notes_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> Chun
     sorted.sort_by(|a, b| b.value.cmp(&a.value).then(a.position.cmp(&b.position)));
 
     // Step 2: Fill bundles sequentially to the configured real-note capacity,
-    // starting a new bundle when another note would cross the value threshold.
+    // respecting the circuit's two receivers and the policy's value limit.
     let mut bundle_notes: Vec<Vec<NoteInfo>> = Vec::new();
     let mut current_total = 0;
     let max_real_notes = policy.max_real_notes_per_bundle();
@@ -639,13 +624,8 @@ pub fn chunk_notes_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> Chun
 
     for note in sorted {
         let needs_new_bundle = match bundle_notes.last() {
-            Some(bundle)
-                if policy.planner_version() == BundlePlannerVersion::V2
-                    && introduces_third_receiver(bundle, &note) =>
-            {
-                true
-            }
             Some(bundle) if bundle.len() >= max_real_notes => true,
+            Some(bundle) if introduces_third_receiver(bundle, &note) => true,
             Some(bundle) if !bundle.is_empty() => bundle_addition_would_exceed_threshold_v1(
                 current_total,
                 note.value,

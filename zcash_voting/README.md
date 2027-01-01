@@ -45,10 +45,10 @@ Import `zcash_voting::prelude::*` and use the SDK-owned lifecycle:
    Snapshot selection supports Ironwood V3 notes from NU6.3 activation onward,
    independently of later consensus branch IDs. Changes to note, tree, or
    circuit formats still require explicit support. Bundle policy is persisted
-   per round and includes privacy trimming by default. Use
-   `recoverable_bundle_policy_v2()` for preview, setup and recovery of new
-   mixed-wallet rounds. Keep `recoverable_bundle_policy_v1()` for rounds
-   prepared with v1. Preserve the existing sidecar and voting hotkey secret.
+   per round and includes privacy trimming by default. Every policy splits
+   before a third receiver. For deterministic recovery, use
+   `recoverable_bundle_policy_v1()` for preview, setup and recovery.
+   Preserve the existing sidecar and voting hotkey secret.
 2. Bind a `RoundExecutor` to the round, network, authenticated proposal roster,
    and voting hotkey. Record each choice or explicit skip with
    `set_ballot_intents`, including the expected network and option counts.

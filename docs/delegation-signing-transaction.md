@@ -210,8 +210,8 @@ The same seven inputs always produce the same `rho_signed`. Local voting hotkey
 delegation derives its VAN blinding from the hotkey secret, network, round
 parameters, bundle index, and real note identities. Restoring or reusing all of
 those inputs with the same bundle policy reproduces the same VAN. Use
-`recoverable_bundle_policy_v2()` to combine up to two receivers per proof and retain
-`recoverable_bundle_policy_v1()` for existing v1 plans. Each policy pins
+`recoverable_bundle_policy_v1()` for both setup and recovery. Every policy
+limits each proof to two receivers. The recoverable policy also pins
 the complete bundle shape, including the 25,000 ZEC addition
 threshold used for canonical ZIP-318 notes. A fresh voting database may
 generate different padding notes, so rebuilding the delegation can produce a

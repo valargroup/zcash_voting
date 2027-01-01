@@ -313,7 +313,7 @@ fn partial_switch_counts_the_input_or_its_replacement_at_the_snapshot() {
                 .unwrap();
         crate::note_bundling::canonical_note_bundle_plan_for_notes(
             &notes,
-            crate::recoverable_bundle_policy_v2(),
+            crate::recoverable_bundle_policy_v1(),
         )
         .unwrap()
     };
@@ -342,7 +342,7 @@ fn mixed_wallet_recovers_the_ballot_lost_by_rounding_per_key() {
         (Original, BALLOT),
     ]);
     let mut notes = select_snapshot_note_infos(&wallet.db, &wallet.account, HEIGHT.into()).unwrap();
-    let policy = crate::recoverable_bundle_policy_v2();
+    let policy = crate::recoverable_bundle_policy_v1();
     let plan = |notes: &[NoteInfo]| {
         crate::note_bundling::canonical_note_bundle_plan_for_notes(notes, policy).unwrap()
     };
@@ -374,7 +374,7 @@ fn sub_ballot_receipts_pool_across_generations() {
     let notes = select_snapshot_note_infos(&wallet.db, &wallet.account, HEIGHT.into()).unwrap();
     let split = crate::note_bundling::canonical_note_bundle_plan_for_notes(
         &notes,
-        crate::recoverable_bundle_policy_v2(),
+        crate::recoverable_bundle_policy_v1(),
     )
     .unwrap();
     assert_eq!(split.eligible_weight, BALLOT);
@@ -383,10 +383,21 @@ fn sub_ballot_receipts_pool_across_generations() {
 }
 
 #[test]
-fn upgrading_does_not_replace_a_saved_switched_only_plan() {
-    let wallet = wallet(&[(Original, BALLOT), (Switched, BALLOT)]);
-    let new = select_snapshot_note_infos(&wallet.db, &wallet.account, HEIGHT.into()).unwrap();
-    let old = &new[1..];
+fn default_preview_and_saved_round_split_before_a_third_receiver() {
+    // The three notes add up to four ballots. The first two receivers
+    // contribute two whole ballots and the third contributes one.
+    let wallet = wallet(&[
+        (Original, 3 * BALLOT / 2),
+        (Switched, 5 * BALLOT / 4),
+        (Change, 5 * BALLOT / 4),
+    ]);
+    let preview =
+        select_snapshot_notes(&wallet.db, &wallet.account, HEIGHT.into(), wallet.tree).unwrap();
+    assert_eq!(crate::voting_power(&preview), 3 * BALLOT);
+    let notes = preview.voting_note_infos();
+    let bundles = crate::round::note_bundles(&notes).unwrap();
+    assert_eq!(bundles, [notes[..2].to_vec(), notes[2..].to_vec()]);
+
     let round = crate::VotingRoundParams {
         vote_round_id: "01".repeat(32),
         snapshot_height: HEIGHT.into(),
@@ -397,30 +408,17 @@ fn upgrading_does_not_replace_a_saved_switched_only_plan() {
     let db = VotingDb::open_in_memory().unwrap();
     db.set_wallet_id(&wallet.account);
     db.init_round(NETWORK, &round, None).unwrap();
-    let saved = db
-        .ensure_bundles_with_policy(
-            &round.vote_round_id,
-            old,
-            crate::recoverable_bundle_policy_v2(),
-        )
-        .unwrap();
-    // Even the same count and weight cannot substitute a different note.
-    let changed = db
-        .ensure_bundles(&round.vote_round_id, &new[..1])
-        .unwrap_err();
-    assert!(
-        changed
-            .to_string()
-            .contains("notes do not match persisted setup"),
-        "{changed}"
+    let saved = db.ensure_bundles(&round.vote_round_id, &notes).unwrap();
+    assert_eq!(saved.bundle_count, 2);
+    assert_eq!(saved.eligible_weight, crate::voting_power(&preview));
+    assert_eq!(
+        crate::round::note_bundles_for_round(&notes, &db, &round.vote_round_id).unwrap(),
+        bundles
     );
-    let err = db.ensure_bundles(&round.vote_round_id, &new).unwrap_err();
-    assert!(
-        err.to_string()
-            .contains("notes do not match persisted setup"),
-        "{err}"
+    assert_eq!(
+        crate::voting_power_for_round(&preview, &db, &round.vote_round_id).unwrap(),
+        saved.eligible_weight
     );
-    assert_eq!(db.ensure_bundles(&round.vote_round_id, old).unwrap(), saved);
 }
 
 #[test]
@@ -452,7 +450,7 @@ fn fresh_database_recovers_a_mixed_change_commitment() {
                 account_uuid: &wallet.account,
                 voting_hotkey: &hotkey,
                 bundle_index: 0,
-                bundle_policy: crate::recoverable_bundle_policy_v2(),
+                bundle_policy: crate::recoverable_bundle_policy_v1(),
             },
         )
         .unwrap();
@@ -553,7 +551,7 @@ fn signed_snapshot_delegations() {
                     account_uuid: &wallet.account,
                     voting_hotkey: &hotkey,
                     bundle_index: index,
-                    bundle_policy: crate::recoverable_bundle_policy_v2(),
+                    bundle_policy: crate::BundlePolicy::default(),
                 },
             )
             .unwrap();

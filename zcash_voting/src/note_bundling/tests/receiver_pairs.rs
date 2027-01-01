@@ -15,7 +15,7 @@ fn mixed_notes_keep_largest_first_order_without_backfilling() {
         voting_note(2, 3 * BALLOT_DIVISOR, 2),
         voting_note(3, 2 * BALLOT_DIVISOR, 1),
     ];
-    let plan = chunk_notes_with_policy(&notes, recoverable_bundle_policy_v2());
+    let plan = chunk_notes(&notes);
     assert_eq!(
         plan.bundles,
         vec![
@@ -23,12 +23,13 @@ fn mixed_notes_keep_largest_first_order_without_backfilling() {
             vec![notes[0].clone(), notes[3].clone()]
         ]
     );
-    assert_eq!(
-        chunk_notes_with_policy(&notes, recoverable_bundle_policy_v1())
-            .bundles
-            .len(),
-        1
-    );
+    for policy in [
+        BundlePolicy::new(4).unwrap(),
+        BundlePolicy::from_optional_max_real_notes_per_bundle(Some(5)).unwrap(),
+        recoverable_bundle_policy_v1(),
+    ] {
+        assert_eq!(chunk_notes_with_policy(&notes, policy), plan);
+    }
 }
 
 #[test]
@@ -38,7 +39,7 @@ fn a_third_receiver_and_the_value_limit_each_force_a_split() {
         voting_note(1, BALLOT_DIVISOR, 1),
         voting_note(2, BALLOT_DIVISOR, 2),
     ];
-    let policy = recoverable_bundle_policy_v2();
+    let policy = recoverable_bundle_policy_v1();
     assert_eq!(chunk_notes_with_policy(&notes, policy).bundles.len(), 2);
     notes[1].scope = 0;
     let capped = policy.with_bundle_addition_threshold(2 * BALLOT_DIVISOR);
@@ -62,7 +63,6 @@ fn privacy_budget_is_shared_by_both_keys() {
     ];
     let policy = BundlePolicy::new(1)
         .unwrap()
-        .with_receiver_pairs()
         .with_max_privacy_drop_zatoshi(Some(BALLOT_DIVISOR));
     let plan = chunk_notes_with_policy(&notes, policy);
     assert_eq!(plan.bundles.len(), 3);
