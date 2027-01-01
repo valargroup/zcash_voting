@@ -3941,6 +3941,7 @@ mod tests {
             rho: vec![0x04; 32],
             rseed: vec![0x05; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: "uview1test".to_string(),
         }
     }
@@ -3955,6 +3956,7 @@ mod tests {
             rho: vec![0x04; 32],
             rseed: vec![0x05; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: "uview1test".to_string(),
         }
     }
@@ -3970,6 +3972,7 @@ mod tests {
             rho: vec![0x04; 32],
             rseed: vec![0x05; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: "uview1test".to_string(),
         }
     }
@@ -5477,6 +5480,7 @@ mod tests {
                 rho: vec![0; 32],
                 rseed: vec![0; 32],
                 scope: 0,
+                is_switched: false,
                 ufvk_str: String::new(),
             })
             .collect();
@@ -5558,6 +5562,7 @@ mod tests {
                 rho: vec![0; 32],
                 rseed: vec![0; 32],
                 scope: 0,
+                is_switched: false,
                 ufvk_str: String::new(),
             })
             .collect();
@@ -5684,6 +5689,7 @@ mod tests {
             rho: vec![0; 32],
             rseed: vec![0; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: String::new(),
         }];
         db.ensure_bundles(ROUND_ID, &notes).unwrap();
@@ -6538,6 +6544,7 @@ mod tests {
                 rho: vec![0; 32],
                 rseed: vec![0; 32],
                 scope: 0,
+                is_switched: false,
                 ufvk_str: String::new(),
             }],
         )
@@ -7201,6 +7208,7 @@ mod tests {
                 rho: vec![0; 32],
                 rseed: vec![0; 32],
                 scope: 0,
+                is_switched: false,
                 ufvk_str: String::new(),
             }],
         )
@@ -7415,6 +7423,7 @@ mod tests {
                 rho: vec![0; 32],
                 rseed: vec![0; 32],
                 scope: 0,
+                is_switched: false,
                 ufvk_str: crate::backend::encode_full_viewing_key(&ufvk, &Network::Regtest)
                     .unwrap(),
             })
@@ -7663,6 +7672,7 @@ mod tests {
                 rho: vec![0; 32],
                 rseed: vec![0; 32],
                 scope: 0,
+                is_switched: false,
                 ufvk_str: String::new(),
             }],
         )

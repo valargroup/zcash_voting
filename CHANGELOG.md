@@ -28,10 +28,11 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   the wallet tip for NU9 snapshots. The LRZ backend is unchanged.
 - Use wallet-libraries 0.3.0-alpha.2 and Common 8.0.0-alpha.12 on the Zakura
   wallet path.
-- Use recoverable bundle policy v2 to separate original and switched notes
-  and split receipts from change within each key. Padding stays with TX1 on
-  the original receiver.
-  The delegation verifier and its key remain unchanged.
+- Recoverable bundle policy v2 combines original receipts and change while
+  keeping switched receipts and switched change separate. Padding stays with
+  TX1 on the original receiver. The delegation verifier and its key remain unchanged.
+- **Breaking:** Callers constructing `NoteInfo` or `NoteRef` directly must set
+  `is_switched` according to the receiving key. Wallet selection sets it automatically.
 - **Breaking:** `zkp1::build_and_prove_delegation` takes the viewing key of the
   receiver the signed transaction spends from as a required argument. Pass the
   account's original Orchard viewing key. It is checked against the notes' key

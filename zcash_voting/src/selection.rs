@@ -629,7 +629,7 @@ where
     let original_notes = db
         .get_unspent_ironwood_notes_at_historical_height(account.id(), snapshot_block_height)
         .map_err(selection_error)?;
-    let groups = std::iter::once((original, original_notes));
+    let groups = std::iter::once((original, false, original_notes));
     #[cfg(feature = "zakura")]
     let groups = {
         let extra = if let Some(key) = switched.as_ref() {
@@ -640,16 +640,21 @@ where
                     snapshot_block_height,
                 )
                 .map_err(selection_error)?;
-            Some((key, receipts))
+            Some((key, true, receipts))
         } else {
             None
         };
         groups.chain(extra)
     };
-    let selected =
-        groups.flat_map(|(key, receipts)| receipts.into_iter().map(move |note| (note, key)));
+    let selected = groups.flat_map(|(key, is_switched, receipts)| {
+        receipts
+            .into_iter()
+            .map(move |note| (note, key, is_switched))
+    });
     let mut notes = Vec::new();
-    for (note, ufvk) in selected.filter(|(note, _)| note.note().version() == voting_note_version) {
+    for (note, ufvk, is_switched) in
+        selected.filter(|(note, ..)| note.note().version() == voting_note_version)
+    {
         #[cfg(feature = "zakura")]
         {
             if note.one_time_key_id().is_some() {
@@ -667,13 +672,14 @@ where
         let value = note.note().value().inner();
         let position = u64::from(note.note_commitment_tree_position());
         let output_index: u32 = note.output_index().into();
-        let note_info = NoteInfo::from_orchard_note(
+        let mut note_info = NoteInfo::from_orchard_note(
             note.note(),
             position,
             note.spending_key_scope(),
             ufvk,
             db.params(),
         )?;
+        note_info.is_switched = is_switched;
         let note_ref = NoteRef {
             pool: voting_protocol.pool().to_string(),
             txid_hex: note.txid().to_string(),
@@ -686,6 +692,7 @@ where
             rho: note_info.rho.clone(),
             rseed: note_info.rseed.clone(),
             scope: note_info.scope,
+            is_switched,
             ufvk_str: note_info.ufvk_str.clone(),
             commitment_tree_position: position,
             mined_height: note

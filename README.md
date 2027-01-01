@@ -53,17 +53,21 @@ replace the saved plan. Keep the original voting database for recovery.
 ### Hardware signing
 
 The hardware wallet recognizes the synthetic spend at the original address.
-Padding also uses the original key. The second receiver in the existing proof
-covers either switched receipts or switched change. Both receivers share the
-account's signing and nullifier keys.
+Padding and original receipts share that receiver. The second receiver in
+the proof can cover original change, switched receipts or switched change.
+Both receivers share the account's signing and nullifier keys.
 
 Use `recoverable_bundle_policy_v2()` for selection previews, signing and
-recovery in new rounds. It groups notes by receiving key and separates
-receipts from change within each key. All groups share one privacy budget.
-Each bundle rounds down to a multiple of 0.125 ZEC. For example, two
-0.10 ZEC receipts at different keys contribute zero, while two at the same
-key can contribute 0.125 ZEC together. The original v1 policy cannot
-prepare mixed-key bundles.
+recovery in new rounds. Original receipts and change can share a bundle.
+Switched receipts and switched change each form a separate group. A group
+can fill multiple bundles, and all three groups share one privacy budget.
+Each bundle rounds down to a multiple of 0.125 ZEC. An original receipt and
+original change worth 0.0625 ZEC each can contribute 0.125 ZEC together.
+The same two amounts at the switched key round down separately to zero.
+
+Wallet selection fills in `is_switched` on each note. Callers constructing
+notes directly must preserve this flag and the actual receipt or change
+scope. Signing and proving check the viewing keys independently.
 
 By default the payment to the voting hotkey is built without an outgoing
 viewing key. Ledger needs one to recover and display that output: enable

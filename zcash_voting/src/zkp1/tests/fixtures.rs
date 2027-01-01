@@ -15,6 +15,7 @@ pub(super) fn note_received_at(viewing_key: &str) -> NoteInfo {
         rho: vec![0; 32],
         rseed: vec![0; 32],
         scope: 0,
+        is_switched: false,
         ufvk_str: viewing_key.to_string(),
     }
 }

@@ -505,6 +505,7 @@ mod tests {
             rho: vec![0; 32],
             rseed: vec![0; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: "ufvk".to_string(),
         }
     }

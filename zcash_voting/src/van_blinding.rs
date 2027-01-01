@@ -145,6 +145,7 @@ mod tests {
             rho: vec![0x06; 32],
             rseed: vec![0x07; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: String::new(),
         }
     }

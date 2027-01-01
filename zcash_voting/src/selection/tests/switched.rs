@@ -328,12 +328,12 @@ fn partial_switch_counts_the_input_or_its_replacement_at_the_snapshot() {
 }
 
 #[test]
-fn mixed_wallet_groups_receipts_and_change_by_key_before_rounding() {
+fn mixed_wallet_combines_only_original_receipts_and_change() {
     let wallet = wallet(&[
         (Original, 3 * BALLOT + BALLOT / 2),
         (Switched, 2 * BALLOT + BALLOT / 2),
-        (Change, BALLOT),
-        (OriginalChange, BALLOT),
+        (Change, BALLOT + BALLOT / 2),
+        (OriginalChange, BALLOT / 2),
         (Original, BALLOT),
     ]);
     let mut notes = select_snapshot_note_infos(&wallet.db, &wallet.account, HEIGHT.into()).unwrap();
@@ -348,11 +348,20 @@ fn mixed_wallet_groups_receipts_and_change_by_key_before_rounding() {
             .iter()
             .map(|bundle| bundle.iter().map(|n| n.position).collect::<Vec<_>>())
             .collect::<Vec<_>>(),
-        [vec![0, 4], vec![1], vec![2], vec![3]]
+        [vec![0, 3, 4], vec![1], vec![2]]
     );
     assert_eq!(split.eligible_weight, 8 * BALLOT);
+    assert_eq!(split.dropped_count, 0);
+    assert_eq!(
+        split.bundles[0]
+            .iter()
+            .map(|note| note.scope)
+            .collect::<Vec<_>>(),
+        [0, 1, 0]
+    );
     let preview =
         select_snapshot_notes(&wallet.db, &wallet.account, HEIGHT.into(), wallet.tree).unwrap();
+    assert_eq!(preview.voting_note_infos(), notes);
     assert_eq!(
         crate::voting_power_with_policy(&preview, policy),
         split.eligible_weight
@@ -360,6 +369,17 @@ fn mixed_wallet_groups_receipts_and_change_by_key_before_rounding() {
     notes.push(notes[0].clone());
     notes.reverse();
     assert_eq!(plan(&notes), split);
+}
+
+#[test]
+fn only_original_receipts_and_change_can_reach_one_ballot_together() {
+    let policy = crate::recoverable_bundle_policy_v2();
+    for (receipt, change, expected) in [(Original, OriginalChange, BALLOT), (Switched, Change, 0)] {
+        let wallet = wallet(&[(receipt, BALLOT / 2), (change, BALLOT / 2)]);
+        let preview =
+            select_snapshot_notes(&wallet.db, &wallet.account, HEIGHT.into(), wallet.tree).unwrap();
+        assert_eq!(crate::voting_power_with_policy(&preview, policy), expected);
+    }
 }
 
 #[test]
@@ -448,17 +468,19 @@ fn verify_submission(round: &crate::VotingRoundParams, signed: &delegate::Delega
 #[ignore = "real signed wallet delegation proofs"]
 fn signed_snapshot_delegations() {
     for (expected_count, receipts) in [
-        (1, vec![(Original, BALLOT)]),
+        (
+            1,
+            vec![(Original, BALLOT / 2), (OriginalChange, BALLOT / 2)],
+        ),
         (1, vec![(Switched, BALLOT)]),
         (2, vec![(Switched, BALLOT), (Change, BALLOT)]),
         (
-            4,
+            3,
             vec![
-                (Original, 2 * BALLOT),
+                (Original, BALLOT / 2),
                 (Change, 3 * BALLOT),
-                (Original, 2 * BALLOT),
                 (Switched, BALLOT),
-                (OriginalChange, BALLOT),
+                (OriginalChange, BALLOT / 2),
             ],
         ),
     ] {
@@ -496,6 +518,24 @@ fn signed_snapshot_delegations() {
                 },
             )
             .unwrap();
+            if prepared
+                .bundle_note_infos
+                .iter()
+                .any(|note| !note.is_switched)
+            {
+                assert_eq!(
+                    prepared
+                        .bundle_note_infos
+                        .iter()
+                        .map(|note| note.scope)
+                        .collect::<Vec<_>>(),
+                    [0, 1]
+                );
+                assert!(prepared
+                    .bundle_note_infos
+                    .iter()
+                    .all(|note| !note.is_switched));
+            }
             let setup = prepared.setup(&db, &NoopProgressReporter).unwrap();
             let prove = || {
                 prepared

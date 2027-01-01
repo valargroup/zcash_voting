@@ -846,6 +846,7 @@ mod tests {
             nullifier: note.nullifier(fvk).to_bytes().to_vec(),
             position: 0,
             scope: 0,
+            is_switched: false,
             ufvk_str,
         }
     }
@@ -1094,6 +1095,7 @@ mod tests {
                     nullifier: note.nullifier(&fvk).to_bytes().to_vec(),
                     position: i as u64,
                     scope: 0,
+                    is_switched: false,
                     ufvk_str: ufvk_str.clone(),
                 }
             })

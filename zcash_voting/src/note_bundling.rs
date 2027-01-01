@@ -149,7 +149,7 @@ impl Default for PrivacyTrimPolicy {
 }
 
 impl BundlePolicy {
-    /// Separate receiving keys and scopes while keeping all packing and privacy limits.
+    /// Separate keys and split switched receipts from change, preserving all limits.
     pub fn with_separate_receivers(mut self) -> Self {
         self.planner_version = BundlePlannerVersion::V2;
         self
@@ -349,7 +349,7 @@ pub fn recoverable_bundle_policy_v1() -> BundlePolicy {
     }
 }
 
-/// Group original and switched notes by receiving key and receipt/change scope.
+/// Pack original notes together, switched receipts separately and switched change separately.
 /// All size, value and privacy limits are the same as in v1.
 pub fn recoverable_bundle_policy_v2() -> BundlePolicy {
     recoverable_bundle_policy_v1().with_separate_receivers()
@@ -571,9 +571,11 @@ fn distinct_notes_by_nullifier_v1(notes: &[NoteInfo]) -> Vec<NoteInfo> {
         .collect()
 }
 
-/// Wallet selection encodes one canonical viewing key per generation.
-fn receiver_group(note: &NoteInfo) -> (&str, u32) {
-    (&note.ufvk_str, note.scope)
+/// TX1 already covers original receipts, leaving the second receiver for
+/// original change. A switched bundle needs that receiver for every real note.
+/// Keep each note's actual scope intact for reconstruction and proving.
+fn receiver_group(note: &NoteInfo) -> (&str, Option<u32>) {
+    (&note.ufvk_str, note.is_switched.then_some(note.scope))
 }
 
 /// Split notes into value-aware bundles using the default policy.
@@ -761,12 +763,13 @@ mod tests {
             rho: vec![0; 32],
             rseed: vec![0; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: String::new(),
         }
     }
 
     #[test]
-    fn receiver_rounding_and_eligibility_are_deterministic() {
+    fn switched_receiver_rounding_and_eligibility_are_deterministic() {
         let d = BALLOT_DIVISOR;
         let cases = [
             (vec![d - 1], vec![], 0, 0),
@@ -787,6 +790,7 @@ mod tests {
             for (scope, values) in [(0, external), (1, change)] {
                 for value in values {
                     let mut note = make_note(value, notes.len() as u64);
+                    note.is_switched = true;
                     note.scope = scope;
                     notes.push(note);
                 }
@@ -824,6 +828,9 @@ mod tests {
         let mut change = make_note(100 * d, 6);
         change.scope = 1;
         notes.push(change);
+        for note in &mut notes {
+            note.is_switched = true;
+        }
         let result = chunk_notes_with_policy(&notes, policy);
         assert_eq!(result.privacy_trim.dropped_bundles, 1);
         assert_eq!(result.privacy_trim.dropped_value, d);
@@ -932,6 +939,7 @@ mod tests {
             rho: vec![0x04; 32],
             rseed: vec![0x05; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: String::new(),
             commitment_tree_position: position,
             mined_height: 1,

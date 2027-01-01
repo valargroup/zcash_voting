@@ -182,8 +182,10 @@ slots with the exact synthetic padding notes used by the proof.
 For every padding slot, the wallet samples a fresh valid `rho` and a fresh
 valid `rseed`, constructs a note under the original account FVK, and computes
 its extracted note commitment. The first receiver covers the synthetic spend
-and padding. For switched notes the second covers all real notes in this
-bundle, either external receipts or internal change. The wallet persists
+and padding. Original receipts use that same receiver, leaving the second
+receiver for original change in the same bundle. For switched notes the
+second receiver covers all real notes in the bundle, either external
+receipts or internal change. The wallet persists
 the padding secrets so the proof can reconstruct the same notes.
 
 Let `cmx[0]` through `cmx[4]` be the canonical 32-byte encodings of the

@@ -829,6 +829,7 @@ mod pir_tests {
             rho: vec![4; 32],
             rseed: vec![5; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: "uviewtest".to_string(),
         }];
         db.create_round(
@@ -992,6 +993,7 @@ mod pir_tests {
             rho: vec![4; 32],
             rseed: vec![5; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: "uviewtest".to_string(),
         };
         let err = precompute_pir_proofs(
@@ -1018,6 +1020,7 @@ mod pir_tests {
             rho: vec![4; 32],
             rseed: vec![5; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: "uviewtest".to_string(),
         }];
         let result = precompute_pir_proofs(
@@ -1042,6 +1045,7 @@ mod pir_tests {
             rho: vec![4; 32],
             rseed: vec![5; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: "uviewtest".to_string(),
         }
     }
@@ -1321,6 +1325,7 @@ mod pir_tests {
             rho: vec![4; 32],
             rseed: vec![5; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: "uviewtest".to_string(),
         }];
 
@@ -1525,6 +1530,7 @@ mod tree_sync_tests {
             rho: vec![4; 32],
             rseed: vec![5; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: "uviewtest".to_string(),
         }
     }
@@ -1789,6 +1795,7 @@ mod session_reset_tests {
             rho: vec![4; 32],
             rseed: vec![5; 32],
             scope: 0,
+            is_switched: false,
             ufvk_str: "uviewtest".to_string(),
         }
     }

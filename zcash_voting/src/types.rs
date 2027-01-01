@@ -619,12 +619,16 @@ pub struct NoteInfo {
     pub rseed: Vec<u8>,
     /// Key scope: 0 = external, 1 = internal.
     pub scope: u32,
+    /// Whether this note came from the wallet's switched key. Used only for
+    /// planning. Signing and proving independently check the actual keys.
+    pub is_switched: bool,
     /// Unified full viewing key string for this note's account.
     pub ufvk_str: String,
 }
 
 impl NoteInfo {
-    /// Builds voting note metadata from a shielded note owned by the given UFVK.
+    /// Builds voting note metadata for an original receiver. Callers supplying
+    /// a switched UFVK must set [`Self::is_switched`] before bundle planning.
     ///
     /// The `orchard` crate represents both Orchard/V2 and Ironwood/V3 notes, but
     /// voting is Ironwood-only: the delegation circuit accepts V3 real notes
@@ -671,6 +675,7 @@ impl NoteInfo {
             rho: note.rho().to_bytes().to_vec(),
             rseed: note.rseed().as_bytes().to_vec(),
             scope,
+            is_switched: false,
             ufvk_str: crate::backend::encode_full_viewing_key(ufvk, network)?,
         })
     }
@@ -699,6 +704,8 @@ pub struct NoteRef {
     pub rho: Vec<u8>,
     pub rseed: Vec<u8>,
     pub scope: u32,
+    /// Mirrors [`NoteInfo::is_switched`] so previews use the signing plan.
+    pub is_switched: bool,
     pub ufvk_str: String,
     pub commitment_tree_position: u64,
     pub mined_height: u64,
@@ -717,6 +724,7 @@ impl NoteRef {
             rho: self.rho.clone(),
             rseed: self.rseed.clone(),
             scope: self.scope,
+            is_switched: self.is_switched,
             ufvk_str: self.ufvk_str.clone(),
         }
     }
@@ -1483,6 +1491,7 @@ mod tests {
                 rho: vec![4; 32],
                 rseed: vec![5; 32],
                 scope: 1,
+                is_switched: false,
                 ufvk_str: "uviewtest".to_string(),
                 commitment_tree_position: 42,
                 mined_height: 100,

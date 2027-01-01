@@ -62,6 +62,7 @@ fn bundle_note() -> NoteInfo {
         rho: vec![0x14; 32],
         rseed: vec![0x15; 32],
         scope: 0,
+        is_switched: false,
         ufvk_str: "uview1pipelinefixture".to_string(),
     }
 }
