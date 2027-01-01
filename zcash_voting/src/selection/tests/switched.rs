@@ -61,7 +61,7 @@ impl crate::pir::PirProofSource for Snapshot {
 }
 
 struct Wallet {
-    db: WalletDb<Connection, Network, SystemClock, OsRng>,
+    db: WalletDb<Connection, FixtureParams, SystemClock, OsRng>,
     account: String,
     tree: TreeState,
     root: Vec<u8>,
@@ -139,7 +139,7 @@ fn wallet(receipts: &[(Receiver, u64)]) -> Wallet {
         )));
     }
     let mut frontier = Frontier::<MerkleHashOrchard, 32>::empty();
-    let mut db = WalletDb::from_connection(conn, NETWORK, SystemClock, OsRng);
+    let mut db = WalletDb::from_connection(conn, FixtureParams(NETWORK), SystemClock, OsRng);
     db.with_ironwood_tree_mut(|tree| {
         for &leaf in &leaves {
             tree.append(leaf, Retention::Marked)?;
@@ -166,6 +166,20 @@ fn wallet(receipts: &[(Receiver, u64)]) -> Wallet {
 }
 
 #[test]
+fn switched_snapshot_rejects_unknown_nu9_activation() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    let (account, key) = setup_voting_account(&mut conn, NETWORK);
+    let account_ref = account_internal_id(&conn, &account);
+    insert_voting_note(&conn, account_ref, &key, 1, HEIGHT, BALLOT, 0);
+    mark_scanned_through(&conn, 1, HEIGHT.into());
+    let db = WalletDb::from_connection(conn, NETWORK, SystemClock, OsRng);
+    assert!(matches!(
+        select_snapshot_note_infos(&db, &account.expose_uuid().to_string(), HEIGHT.into()),
+        Err(VotingError::InvalidInput { message }) if message.contains("NU9 activation height")
+    ));
+}
+
+#[test]
 fn registering_a_switched_key_reopens_the_snapshot_until_rescanned() {
     // The default regtest schedule has no NU9, so registration would skip the rescan.
     #[derive(Clone, Copy)]
@@ -183,24 +197,30 @@ fn registering_a_switched_key_reopens_the_snapshot_until_rescanned() {
         }
     }
 
-    let mut conn = Connection::open_in_memory().unwrap();
-    let (account, original) = setup_test_account(&mut conn, NETWORK);
+    use crate::{SqliteWalletDbOpener, WalletDbOpener};
+    let path = format!(
+        "file:coverage-{}?mode=memory&cache=shared",
+        uuid::Uuid::new_v4()
+    );
+    let mut conn = Connection::open(&path).unwrap();
     rusqlite::vtab::array::load_module(&conn).unwrap();
+    let (account, original) = setup_test_account(&mut conn, NETWORK);
     let id = account.expose_uuid().to_string();
     let height = u64::from(HEIGHT);
     mark_scanned_through(&conn, 1, height);
-    let select = |conn: &Connection| {
-        let db = WalletDb::from_connection(conn, Nu9Regtest, SystemClock, OsRng);
+    let opener = SqliteWalletDbOpener::new(&path, Nu9Regtest);
+    let select = || {
+        let db = opener.open_for_read().unwrap();
         select_notes_with_wallet_db(&db, NETWORK, &id, height, placeholder_tree_state(height))
     };
     assert!(matches!(
-        select(&conn),
+        select(),
         Err(VotingError::NoSpendableNotes { .. })
     ));
 
     let switched = register_key(&mut conn, Nu9Regtest, account, &original);
     assert!(
-        matches!(select(&conn), Err(VotingError::InvalidInput { message })
+        matches!(select(), Err(VotingError::InvalidInput { message })
         if message.contains("wallet is not synced to voting snapshot height"))
     );
 
@@ -208,9 +228,17 @@ fn registering_a_switched_key_reopens_the_snapshot_until_rescanned() {
     let account_ref = account_internal_id(&conn, &account);
     insert_voting_note(&conn, account_ref, &switched, 1, HEIGHT, BALLOT, 0);
     mark_scanned_through(&conn, 1, height);
+    // Reopening a fork as stock Regtest loses the activation height.
+    let unknown = SqliteWalletDbOpener::new(&path, NETWORK)
+        .open_for_read()
+        .unwrap();
+    assert!(matches!(
+        select_notes_with_wallet_db(&unknown, NETWORK, &id, height, placeholder_tree_state(height)),
+        Err(VotingError::InvalidInput {message}) if message.contains("NU9 activation height")
+    ));
     // A compact-only scan can finish the ordinary queue with missing payloads.
     assert!(
-        matches!(select(&conn), Err(VotingError::InvalidInput { message })
+        matches!(select(), Err(VotingError::InvalidInput { message })
         if message.contains("hybrid history"))
     );
     conn.execute(
@@ -219,7 +247,7 @@ fn registering_a_switched_key_reopens_the_snapshot_until_rescanned() {
         [HEIGHT],
     )
     .unwrap();
-    let selected = select(&conn).unwrap();
+    let selected = select().unwrap();
     assert_eq!(selected.notes.len(), 1);
     assert_eq!(selected.notes[0].value_zatoshi, BALLOT);
 }

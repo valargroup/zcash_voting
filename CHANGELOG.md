@@ -24,6 +24,9 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Fixed
 
+- Reject switched-note selection when the wallet lacks a NU9 activation height.
+  SQLite callers can pass the same network parameters used for scanning.
+
 - Retry initial share delivery when a helper has yet to apply the block
   containing a confirmed vote. Restarting the wallet preserves saved deliveries.
 

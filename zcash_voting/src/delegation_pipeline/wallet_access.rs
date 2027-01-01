@@ -27,13 +27,15 @@ pub trait WalletDbOpener: Send + Sync {
 
 /// Opens a SQLite wallet database by path with the SDK's default settings.
 #[derive(Clone, Debug)]
-pub struct SqliteWalletDbOpener {
+pub struct SqliteWalletDbOpener<P = Network> {
     path: String,
-    network: Network,
+    network: P,
 }
 
-impl SqliteWalletDbOpener {
-    pub fn new(path: impl Into<String>, network: Network) -> Self {
+impl<P: Parameters> SqliteWalletDbOpener<P> {
+    /// Pass the same consensus parameters used by the wallet scanner, including
+    /// the NU9 activation height on private forks.
+    pub fn new(path: impl Into<String>, network: P) -> Self {
         Self {
             path: path.into(),
             network,
@@ -41,9 +43,9 @@ impl SqliteWalletDbOpener {
     }
 }
 
-impl WalletDbOpener for SqliteWalletDbOpener {
+impl<P: Parameters + Send + Sync> WalletDbOpener for SqliteWalletDbOpener<P> {
     type Conn = rusqlite::Connection;
-    type Params = Network;
+    type Params = P;
     type Clock = zcash_client_sqlite::util::SystemClock;
     type Rng = voting_crypto_deps::rand::rngs::OsRng;
 
@@ -54,7 +56,7 @@ impl WalletDbOpener for SqliteWalletDbOpener {
             .map_err(|e| VotingError::from_sqlite("failed to open wallet database", &e))?;
         Ok(WalletDb::from_connection(
             conn,
-            self.network,
+            self.network.clone(),
             zcash_client_sqlite::util::SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         ))

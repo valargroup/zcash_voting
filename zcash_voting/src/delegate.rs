@@ -2913,7 +2913,7 @@ mod tests {
 
         let wallet_db = WalletDb::from_connection(
             &conn,
-            Network::Regtest,
+            crate::selection::FixtureParams(Network::Regtest),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -3267,7 +3267,7 @@ mod tests {
 
         let db = WalletDb::from_connection(
             &conn,
-            Network::Regtest,
+            crate::selection::FixtureParams(Network::Regtest),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -3306,7 +3306,7 @@ mod tests {
         let (account_uuid, _) = setup_test_account_for_network(&mut conn, Network::Regtest);
         let db = WalletDb::from_connection(
             &conn,
-            Network::Regtest,
+            crate::selection::FixtureParams(Network::Regtest),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );

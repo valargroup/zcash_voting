@@ -37,6 +37,10 @@ with 5 ZEC at the original key and 2 ZEC at the switched key has 2 ZEC eligible
 before bundle rounding. This is a wallet selection policy. The chain verifier
 and the LRZ wallet keep their existing rules.
 
+Pass the wallet scanner’s consensus parameters to `SqliteWalletDbOpener` or
+`select_notes_with_lwd`. Switched-note selection returns an error if the
+parameters lack a NU9 activation height, including on private forks.
+
 For snapshots at or after NU9 activation, selection waits for hybrid payload
 coverage through the wallet's known tip. A compact-only scan can miss payments
 even when its ordinary scan height has reached the snapshot. The wallet reports

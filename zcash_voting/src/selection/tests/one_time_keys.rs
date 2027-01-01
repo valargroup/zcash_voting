@@ -55,7 +55,7 @@ fn select_snapshot_note_infos_skips_notes_received_at_one_time_keys() {
 
     let db = WalletDb::from_connection(
         &conn,
-        network,
+        FixtureParams(network),
         SystemClock,
         voting_crypto_deps::rand::rngs::OsRng,
     );

@@ -130,6 +130,8 @@ where
 }
 
 /// Selects voting-eligible notes and fetches the real snapshot anchor.
+/// Pass the same network parameters used to scan the wallet, including the
+/// NU9 activation height for switched notes.
 ///
 /// Fetches the anchor before opening the wallet database so async API futures
 /// do not hold a non-`Send` database handle across an `.await`.
@@ -142,7 +144,7 @@ pub async fn select_notes_with_lwd(
     voting_db: &VotingDb,
     db_path: &str,
     lightwalletd_url: &str,
-    network: Network,
+    network: impl Parameters,
     snapshot_height: u64,
 ) -> Result<SelectedNotes, VotingError> {
     observe_select_notes_with_lwd(
@@ -160,7 +162,7 @@ pub(crate) async fn observe_select_notes_with_lwd(
     voting_db: &VotingDb,
     db_path: &str,
     lightwalletd_url: &str,
-    network: Network,
+    network: impl Parameters,
     snapshot_height: u64,
     observations: &crate::ObservationScope,
 ) -> Result<SelectedNotes, VotingError> {
@@ -176,6 +178,11 @@ pub(crate) async fn observe_select_notes_with_lwd(
         let conn = rusqlite::Connection::open(db_path).map_err(|e| VotingError::Internal {
             message: format!("failed to open wallet database: {e}"),
         })?;
+        let voting_network = match network.network_type() {
+            zcash_protocol::consensus::NetworkType::Main => Network::Mainnet,
+            zcash_protocol::consensus::NetworkType::Test => Network::Testnet,
+            zcash_protocol::consensus::NetworkType::Regtest => Network::Regtest,
+        };
         let wallet_db = WalletDb::from_connection(
             conn,
             network,
@@ -184,7 +191,7 @@ pub(crate) async fn observe_select_notes_with_lwd(
         );
         observe_select_notes_with_wallet_db(
             &wallet_db,
-            network,
+            voting_network,
             &wallet_id,
             snapshot_height,
             anchor_tree_state,
@@ -579,10 +586,14 @@ where
     let switched =
         switched_key(db, account_id)?.ok_or(VotingError::NoSpendableNotes { snapshot_height })?;
     #[cfg(feature = "zakura")]
-    if db.params().is_nu_active(
-        zcash_protocol::consensus::NetworkUpgrade::Nu9,
-        snapshot_block_height,
-    ) {
+    let nu9 = db
+        .params()
+        .activation_height(zcash_protocol::consensus::NetworkUpgrade::Nu9)
+        .ok_or_else(|| VotingError::InvalidInput {
+            message: "switched voting requires the wallet's NU9 activation height".into(),
+        })?;
+    #[cfg(feature = "zakura")]
+    if snapshot_block_height >= nu9 {
         use zcash_client_backend::data_api::HybridHistory;
         // Compact-only scans can advance the ordinary scan height without
         // discovering switched payments. The wallet currently certifies coverage
@@ -777,6 +788,7 @@ mod one_time_key_tests;
 #[cfg(test)]
 pub(crate) use tests::{
     account_internal_id, insert_orchard_note, insert_voting_note, setup_voting_account,
+    FixtureParams,
 };
 
 #[cfg(test)]
@@ -798,6 +810,24 @@ mod tests {
     use zcash_client_sqlite::{util::SystemClock, wallet::init::init_wallet_db};
     use zcash_primitives::block::BlockHash;
     use zcash_protocol::consensus::{NetworkUpgrade, Parameters};
+
+    // Synthetic snapshots that only exercise note selection predate hybrid scanning.
+    #[derive(Clone, Copy)]
+    pub(crate) struct FixtureParams(pub(crate) Network);
+
+    impl Parameters for FixtureParams {
+        fn network_type(&self) -> zcash_protocol::consensus::NetworkType {
+            self.0.network_type()
+        }
+
+        fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
+            #[cfg(feature = "zakura")]
+            if nu == NetworkUpgrade::Nu9 {
+                return Some(u32::MAX.into());
+            }
+            self.0.activation_height(nu)
+        }
+    }
 
     #[test]
     fn select_snapshot_notes_returns_snapshot_eligible_ironwood_notes() {
@@ -835,7 +865,7 @@ mod tests {
         mark_scanned_through(&conn, 0, snapshot_height);
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -880,7 +910,7 @@ mod tests {
         mark_scanned_through(&conn, 0, snapshot_height);
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -925,7 +955,7 @@ mod tests {
         mark_scanned_through(&conn, 0, snapshot_height);
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -955,7 +985,7 @@ mod tests {
 
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -1014,7 +1044,7 @@ mod tests {
         mark_scanned_through(&conn, 0, snapshot_height - 1);
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -1075,7 +1105,7 @@ mod tests {
 
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -1106,7 +1136,7 @@ mod tests {
         mark_scanned_through(&conn, 0, snapshot_height);
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -1156,7 +1186,7 @@ mod tests {
 
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
