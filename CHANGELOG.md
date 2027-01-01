@@ -6,6 +6,13 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+### Added
+
+- `zcash_voting::backend::wallet_randomizer` converts a delegation signing
+  randomizer to the wallet backend's type. Software signers that randomize the
+  account signing key themselves must use it, because the Zakura wallet and the
+  prover now use different Common releases.
+
 ### Changed
 
 - Zakura wallets delegate only unspent Ironwood notes received at the account's
