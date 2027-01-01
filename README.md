@@ -29,19 +29,19 @@ transport.
 
 ## Zakura voting eligibility
 
-The Zakura wallet counts Ironwood receipts and change received at the account's
-registered switched key by the snapshot and still unspent at that height.
-Original and one-time receipts contribute no weight, even in a mixed wallet.
-Registering a switched key does not move existing funds. For example, a wallet
-with 5 ZEC at the original key and 2 ZEC at the switched key has 2 ZEC eligible
-before bundle rounding. This is a wallet selection policy. The chain verifier
-and the LRZ wallet keep their existing rules.
+The Zakura wallet counts Ironwood receipts and change at the original key and
+any registered switched key. Notes must be unspent at the snapshot height.
+One-time receivers are excluded. A holder can delegate without switching.
+For example, 5 ZEC at the original key and 2 ZEC at the switched key give
+7 ZEC before bundle rounding and privacy trimming. The chain verifier and
+the LRZ wallet keep their existing rules.
 
 Pass the wallet scanner’s consensus parameters to `SqliteWalletDbOpener` or
 `select_notes_with_lwd`. Switched-note selection returns an error if the
 parameters lack a NU9 activation height, including on private forks.
 
-For snapshots at or after NU9 activation, selection waits for hybrid payload
+For accounts with a switched key and snapshots at or after NU9 activation,
+selection waits for hybrid payload
 coverage through the wallet's known tip. A compact-only scan can miss payments
 even when its ordinary scan height has reached the snapshot. The wallet reports
 coverage through the tip, so a gap after the snapshot also delays selection.
@@ -57,11 +57,13 @@ Padding also uses the original key. The second receiver in the existing proof
 covers either switched receipts or switched change. Both receivers share the
 account's signing and nullifier keys.
 
-Use `recoverable_bundle_policy_v2()` for switched notes. It separates receipts
-and change before rounding each bundle down to a multiple of 0.125 ZEC. For
-example, 1.10 ZEC received and 0.15 ZEC in change count as 1.125 ZEC.
-Two groups below 0.125 ZEC each contribute nothing, even if their combined
-value reaches the threshold. Use the same policy for eligibility and signing.
+Use `recoverable_bundle_policy_v2()` for selection previews, signing and
+recovery in new rounds. It groups notes by receiving key and separates
+receipts from change within each key. All groups share one privacy budget.
+Each bundle rounds down to a multiple of 0.125 ZEC. For example, two
+0.10 ZEC receipts at different keys contribute zero, while two at the same
+key can contribute 0.125 ZEC together. The original v1 policy cannot
+prepare mixed-key bundles.
 
 By default the payment to the voting hotkey is built without an outgoing
 viewing key. Ledger needs one to recover and display that output: enable

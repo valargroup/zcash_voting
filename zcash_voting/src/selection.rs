@@ -1,7 +1,7 @@
 //! Wallet note selection helpers for voting snapshots.
 //!
-//! Zakura wallets delegate only Ironwood notes received at the account's
-//! registered switched key. Original and one-time receivers are excluded.
+//! Zakura wallets count original and registered switched Ironwood notes.
+//! Notes received at one-time keys stay out of delegation.
 
 #[allow(unused_imports)]
 pub(crate) use crate::backend::{
@@ -553,6 +553,40 @@ fn switched_ufvk(
     crate::backend::zcash_keys::keys::UnifiedFullViewingKey::parse(&encoded).map_err(|_| invalid())
 }
 
+/// A compact-only scan can miss switched payments. Do not report partial
+/// voting power even when the original balance is already available.
+#[cfg(feature = "zakura")]
+fn ensure_hybrid_history<C: Borrow<rusqlite::Connection>, P: Parameters, CL, R>(
+    db: &WalletDb<C, P, CL, R>,
+    account: AccountUuid,
+    height: BlockHeight,
+) -> Result<(), VotingError> {
+    use zcash_client_backend::data_api::HybridHistory;
+    let nu9 = db
+        .params()
+        .activation_height(zcash_protocol::consensus::NetworkUpgrade::Nu9)
+        .ok_or_else(|| VotingError::InvalidInput {
+            message: "switched voting requires the wallet's NU9 activation height".into(),
+        })?;
+    if height < nu9 {
+        return Ok(());
+    }
+    let covered = db
+        .hybrid_coverage(account)
+        .map_err(|e| VotingError::Internal {
+            message: format!("failed to check hybrid history: {e}"),
+        })?;
+    let snapshot_height = u64::from(u32::from(height));
+    if !covered || wallet_fully_scanned_height(db)? < snapshot_height {
+        return Err(VotingError::InvalidInput {
+            message: format!(
+                "finish syncing hybrid history before voting at snapshot height {snapshot_height}"
+            ),
+        });
+    }
+    Ok(())
+}
+
 fn select_snapshot_note_entries<C, P, CL, R>(
     db: &WalletDb<C, P, CL, R>,
     account_uuid: &str,
@@ -580,58 +614,42 @@ where
     let voting_protocol = VotingShieldedProtocol::for_height(db.params(), snapshot_height)?;
     let voting_note_version = voting_protocol.note_version();
 
-    // Only the Zakura backend has key switches. Never fall back to the
-    // original account key when the wallet has no switched balance.
-    #[cfg(feature = "zakura")]
-    let switched =
-        switched_key(db, account_id)?.ok_or(VotingError::NoSpendableNotes { snapshot_height })?;
-    #[cfg(feature = "zakura")]
-    let nu9 = db
-        .params()
-        .activation_height(zcash_protocol::consensus::NetworkUpgrade::Nu9)
-        .ok_or_else(|| VotingError::InvalidInput {
-            message: "switched voting requires the wallet's NU9 activation height".into(),
-        })?;
-    #[cfg(feature = "zakura")]
-    if snapshot_block_height >= nu9 {
-        use zcash_client_backend::data_api::HybridHistory;
-        // Compact-only scans can advance the ordinary scan height without
-        // discovering switched payments. The wallet currently certifies coverage
-        // through its known tip, so a gap after the snapshot also delays selection.
-        let covered = db
-            .hybrid_coverage(account_id)
-            .map_err(|e| VotingError::Internal {
-                message: format!("failed to check hybrid history: {e}"),
-            })?;
-        if !covered || wallet_fully_scanned_height(db)? < snapshot_height {
-            return Err(VotingError::InvalidInput {
-                message: format!("finish syncing hybrid history before voting at snapshot height {snapshot_height}"),
-            });
-        }
-    }
-    #[cfg(feature = "zakura")]
-    let ufvk = &switched_ufvk(switched)?;
-    #[cfg(feature = "zakura")]
-    let selected = db.get_unspent_switched_ironwood_notes_at_historical_height(
-        account.id(),
-        snapshot_block_height,
-    );
-
-    #[cfg(feature = "lrz")]
-    let ufvk = account.ufvk().ok_or_else(|| VotingError::InvalidInput {
+    let original = account.ufvk().ok_or_else(|| VotingError::InvalidInput {
         message: "voting account has no UFVK".to_string(),
     })?;
-    #[cfg(feature = "lrz")]
-    let selected =
-        db.get_unspent_ironwood_notes_at_historical_height(account.id(), snapshot_block_height);
-    let selected = selected.map_err(|e| VotingError::Internal {
+    let selection_error = |e| VotingError::Internal {
         message: format!("failed to select unspent shielded voting notes at snapshot height: {e}"),
-    })?;
+    };
+    #[cfg(feature = "zakura")]
+    let switched = switched_key(db, account_id)?
+        .map(switched_ufvk)
+        .transpose()?;
+    // The two historical queries are disjoint. Keep each note paired with
+    // its own viewing key through reconstruction, including after a switch.
+    let original_notes = db
+        .get_unspent_ironwood_notes_at_historical_height(account.id(), snapshot_block_height)
+        .map_err(selection_error)?;
+    let groups = std::iter::once((original, original_notes));
+    #[cfg(feature = "zakura")]
+    let groups = {
+        let extra = if let Some(key) = switched.as_ref() {
+            ensure_hybrid_history(db, account_id, snapshot_block_height)?;
+            let receipts = db
+                .get_unspent_switched_ironwood_notes_at_historical_height(
+                    account.id(),
+                    snapshot_block_height,
+                )
+                .map_err(selection_error)?;
+            Some((key, receipts))
+        } else {
+            None
+        };
+        groups.chain(extra)
+    };
+    let selected =
+        groups.flat_map(|(key, receipts)| receipts.into_iter().map(move |note| (note, key)));
     let mut notes = Vec::new();
-    for note in selected
-        .into_iter()
-        .filter(|note| note.note().version() == voting_note_version)
-    {
+    for (note, ufvk) in selected.filter(|(note, _)| note.note().version() == voting_note_version) {
         #[cfg(feature = "zakura")]
         {
             if note.one_time_key_id().is_some() {
@@ -642,7 +660,7 @@ where
                 key.address(recipient.diversifier(), note.spending_key_scope()) == recipient
             }) {
                 return Err(VotingError::InvalidInput {
-                    message: "Ironwood recipient does not match the switched key and scope".into(),
+                    message: "Ironwood recipient does not match its receiving key and scope".into(),
                 });
             }
         }

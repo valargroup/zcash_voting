@@ -113,7 +113,7 @@ The wallet MUST fix the following inputs before building TX1:
 | Snapshot height | The height at which eligible notes and witnesses were selected. NU6.3 MUST be active on the stored round network at this height. |
 | Legacy consensus branch ID argument | Ignored by delegation setup. Retained for source compatibility only; it selects neither eligible notes nor the TX1 signing branch. |
 | Account FVK | The 96-byte Ironwood-capable full viewing key of the account's original receiver. TX1 spends from it. |
-| Notes' receiving key | The full viewing key the eligible notes were received at. It has the account FVK's `ak` and `nk`. For an account that switched keys its `rivk` differs; otherwise it is the account FVK. Every note of a bundle MUST have the same one. |
+| Notes' receiving key | The original account FVK or a switched key with the same `ak` and `nk` and a different `rivk`. Every real note in a bundle MUST share one receiving key. |
 | Seed fingerprint | The ZIP-32 fingerprint used by an external signer to select the correct seed. |
 | Account index | The ZIP-32 account index for the spending key. |
 | Voting hotkey address | A valid 43-byte raw Ironwood address on the same network. |
@@ -182,7 +182,7 @@ slots with the exact synthetic padding notes used by the proof.
 For every padding slot, the wallet samples a fresh valid `rho` and a fresh
 valid `rseed`, constructs a note under the original account FVK, and computes
 its extracted note commitment. The first receiver covers the synthetic spend
-and padding. For switched accounts the second covers all real notes in this
+and padding. For switched notes the second covers all real notes in this
 bundle, either external receipts or internal change. The wallet persists
 the padding secrets so the proof can reconstruct the same notes.
 
@@ -208,7 +208,9 @@ the same voting-round field element used in the VAN and ZKP #1.
 The same seven inputs always produce the same `rho_signed`. Local voting hotkey
 delegation derives its VAN blinding from the hotkey secret, network, round
 parameters, bundle index, and real note identities. Restoring or reusing all of
-those inputs with `recoverable_bundle_policy_v1()` reproduces the same VAN. The
+those inputs with the same planning policy reproduces the same VAN. Use
+`recoverable_bundle_policy_v2()` for separate original and switched bundles.
+Keep `recoverable_bundle_policy_v1()` for rounds created with v1. Each
 policy pins the complete bundle shape, including the 25,000 ZEC addition
 threshold used for canonical ZIP-318 notes. A fresh voting database may
 generate different padding notes, so rebuilding the delegation can produce a

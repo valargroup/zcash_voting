@@ -429,8 +429,8 @@ pub struct PrepareDelegationBundleParams<'a> {
     pub account_uuid: &'a str,
     pub voting_hotkey: &'a VotingHotkey,
     pub bundle_index: u32,
-    /// Use [`crate::recoverable_bundle_policy_v1`] when the bundle must be
-    /// reconstructed after losing the voting database.
+    /// Use [`crate::recoverable_bundle_policy_v2`] to reconstruct separate
+    /// original and switched bundles after losing the voting database.
     pub bundle_policy: BundlePolicy,
 }
 
@@ -1728,9 +1728,8 @@ impl PreparedDelegationBundle {
 /// Loads account keys needed by delegation PCZT construction from a wallet DB.
 ///
 /// `account_uuid` must be a UUID string for an account in `db`. The account
-/// must have ZIP-32 derivation metadata for signing. Zakura requires a registered
-/// switched Ironwood viewing key, even if the account has an original Orchard
-/// key. LRZ uses the Orchard component of the account's unified full viewing key.
+/// must have ZIP-32 derivation metadata and the original Orchard viewing key
+/// for signing. Any registered switched key must belong to that same account.
 ///
 /// # Errors
 ///
@@ -1776,14 +1775,7 @@ where
                 .ok_or_else(|| VotingError::InvalidInput {
                     message: "voting account has no ZIP-32 derivation metadata".to_string(),
                 })?;
-        // TX1 and padding use the original account receiver. Real notes
-        // use the switched receiver with the same ak and nk.
-        #[cfg(feature = "zakura")]
-        let switched = crate::selection::switched_key(db, account_uuid)?.ok_or_else(|| {
-            VotingError::InvalidInput {
-                message: "voting account has no switched Ironwood key".into(),
-            }
-        })?;
+        // TX1 and padding use the original account receiver for both generations.
         let orchard_fvk = account
             .ufvk()
             .and_then(|key| key.orchard())
@@ -1792,7 +1784,9 @@ where
             })?;
 
         #[cfg(feature = "zakura")]
-        if switched.to_bytes()[..64] != orchard_fvk.to_bytes()[..64] {
+        if crate::selection::switched_key(db, account_uuid)?
+            .is_some_and(|switched| switched.to_bytes()[..64] != orchard_fvk.to_bytes()[..64])
+        {
             return Err(VotingError::InvalidInput {
                 message: "Switched receiver belongs to a different voting account".into(),
             });

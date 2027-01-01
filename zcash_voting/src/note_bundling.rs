@@ -149,7 +149,7 @@ impl Default for PrivacyTrimPolicy {
 }
 
 impl BundlePolicy {
-    /// Separate receipts from change while keeping all packing and privacy limits.
+    /// Separate receiving keys and scopes while keeping all packing and privacy limits.
     pub fn with_separate_receivers(mut self) -> Self {
         self.planner_version = BundlePlannerVersion::V2;
         self
@@ -349,7 +349,7 @@ pub fn recoverable_bundle_policy_v1() -> BundlePolicy {
     }
 }
 
-/// Plan switched receipts and change separately for the two-receiver verifier.
+/// Group original and switched notes by receiving key and receipt/change scope.
 /// All size, value and privacy limits are the same as in v1.
 pub fn recoverable_bundle_policy_v2() -> BundlePolicy {
     recoverable_bundle_policy_v1().with_separate_receivers()
@@ -571,6 +571,11 @@ fn distinct_notes_by_nullifier_v1(notes: &[NoteInfo]) -> Vec<NoteInfo> {
         .collect()
 }
 
+/// Wallet selection encodes one canonical viewing key per generation.
+fn receiver_group(note: &NoteInfo) -> (&str, u32) {
+    (&note.ufvk_str, note.scope)
+}
+
 /// Split notes into value-aware bundles using the default policy.
 pub fn chunk_notes(notes: &[NoteInfo]) -> ChunkResult {
     chunk_notes_with_policy(notes, BundlePolicy::default())
@@ -621,8 +626,9 @@ pub fn chunk_notes_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> Chun
     sorted.sort_by(|a, b| b.value.cmp(&a.value).then(a.position.cmp(&b.position)));
 
     if separate {
-        // Stable sort preserves value and position order within each scope.
-        sorted.sort_by_key(|note| note.scope);
+        // A receipt and a switched receipt share a scope but need different
+        // proofs. Preserve value and position order within each receiver.
+        sorted.sort_by(|a, b| receiver_group(a).cmp(&receiver_group(b)));
     }
 
     // Step 2: Fill bundles sequentially to the configured real-note capacity,
@@ -638,7 +644,7 @@ pub fn chunk_notes_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> Chun
                 if separate
                     && bundle
                         .first()
-                        .is_some_and(|first| first.scope != note.scope) =>
+                        .is_some_and(|first| receiver_group(first) != receiver_group(&note)) =>
             {
                 true
             }

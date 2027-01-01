@@ -22,14 +22,15 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   private fork. `SqliteWalletDbOpener` is now generic over those parameters
   and `selection::select_notes_with_lwd` accepts any `Parameters` type. Code
   that passes `Network` still compiles.
-- Zakura wallets delegate only unspent Ironwood notes received at the account's
-  registered switched key by the snapshot height. Original notes and one-time
-  receivers contribute no voting weight. NU9 snapshots require complete hybrid
-  history through the wallet tip. The LRZ backend is unchanged.
+- Zakura wallets delegate Ironwood notes unspent at the snapshot height from
+  the original key and any registered switched key. One-time receivers stay
+  excluded. Accounts with a switched key need complete hybrid history through
+  the wallet tip for NU9 snapshots. The LRZ backend is unchanged.
 - Use wallet-libraries 0.3.0-alpha.2 and Common 8.0.0-alpha.12 on the Zakura
   wallet path.
-- Use recoverable bundle policy v2 for switched accounts. Group receipts
-  and change separately and keep padding with TX1 on the original receiver.
+- Use recoverable bundle policy v2 to separate original and switched notes
+  and split receipts from change within each key. Padding stays with TX1 on
+  the original receiver.
   The delegation verifier and its key remain unchanged.
 - **Breaking:** `zkp1::build_and_prove_delegation` takes the viewing key of the
   receiver the signed transaction spends from as a required argument. Pass the
