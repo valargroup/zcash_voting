@@ -1293,12 +1293,7 @@ impl VotingDb {
             &params,
             stored_network,
             &keys.fvk_bytes,
-            &crate::zkp1::receiving_key(
-                notes.first().ok_or_else(|| VotingError::InvalidInput {
-                    message: "Missing voting notes".into(),
-                })?,
-                &stored_network,
-            )?,
+            &crate::zkp1::shared_receiving_key(notes, &stored_network)?,
             &keys.hotkey_raw_address,
             keys.coin_type,
             &keys.seed_fingerprint,
@@ -2133,7 +2128,7 @@ impl VotingDb {
 
         let result = crate::zkp1::observe_build_and_prove_delegation(
             notes,
-            Some(&keys.fvk_bytes),
+            &keys.fvk_bytes,
             &keys.hotkey_raw_address,
             hotkey_output_value,
             &alpha,

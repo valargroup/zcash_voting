@@ -173,6 +173,34 @@ pub(crate) fn receiving_key(
     Ok(fvk)
 }
 
+/// The one receiving key that every note of a delegation bundle was received at.
+///
+/// Padding and the proof derive their addresses from it. Signing preparation
+/// calls this so a bundle whose notes disagree is refused before the
+/// transaction is signed, not when the proof is built afterwards.
+pub(crate) fn shared_receiving_key(
+    notes: &[NoteInfo],
+    network: &Network,
+) -> Result<FullViewingKey, VotingError> {
+    let (first, rest) = notes
+        .split_first()
+        .ok_or_else(|| VotingError::InvalidInput {
+            message: "a delegation bundle needs at least one voting note".into(),
+        })?;
+    let key = receiving_key(first, network)?;
+    for (offset, note) in rest.iter().enumerate() {
+        if receiving_key(note, network)?.to_bytes() != key.to_bytes() {
+            return Err(VotingError::InvalidInput {
+                message: format!(
+                    "note[{}] has a different receiving key than note[0]",
+                    offset + 1
+                ),
+            });
+        }
+    }
+    Ok(key)
+}
+
 /// Reconstruct an `orchard::Note` from raw wallet DB fields.
 fn reconstruct_note(
     full_note: &NoteInfo,
@@ -299,7 +327,13 @@ fn parse_merkle_path(witness: &WitnessData) -> Result<MerklePath, VotingError> {
 /// # Arguments
 ///
 /// - `full_notes`: wallet notes up to [`BUNDLE_NOTE_SLOTS`] (from
-///   `get_wallet_notes_at_snapshot`).
+///   `get_wallet_notes_at_snapshot`). They must share one receiving key, which
+///   also derives the padding.
+/// - `tx1_fvk_bytes`: 96-byte viewing key of the account receiver that the
+///   signed TX1 spends from. It is the account's original key, and may differ
+///   from the notes' receiving key only in its viewing randomness: both must
+///   share `ak` and `nk`. Passing the notes' key for a wallet whose TX1 uses
+///   another receiver yields a proof that cannot match the signed TX1.
 /// - `hotkey_raw_address`: 43-byte raw Orchard address of the voting hotkey.
 ///   The output note pays it the current TX1's 1 zatoshi, so this proves a
 ///   TX1 built by this release (see [`crate::tx1`]).
@@ -315,6 +349,7 @@ fn parse_merkle_path(witness: &WitnessData) -> Result<MerklePath, VotingError> {
 #[allow(clippy::too_many_arguments)]
 pub fn build_and_prove_delegation(
     full_notes: &[NoteInfo],
+    tx1_fvk_bytes: &[u8],
     hotkey_raw_address: &[u8],
     alpha_bytes: &[u8],
     van_comm_rand_bytes: &[u8],
@@ -328,7 +363,7 @@ pub fn build_and_prove_delegation(
 ) -> Result<DelegationProofResult, VotingError> {
     observe_build_and_prove_delegation(
         full_notes,
-        None,
+        tx1_fvk_bytes,
         hotkey_raw_address,
         crate::tx1::TX1_HOTKEY_OUTPUT,
         alpha_bytes,
@@ -346,7 +381,7 @@ pub fn build_and_prove_delegation(
 
 pub(crate) fn observe_build_and_prove_delegation(
     full_notes: &[NoteInfo],
-    tx1_key: Option<&[u8]>,
+    tx1_fvk_bytes: &[u8],
     hotkey_raw_address: &[u8],
     hotkey_output_value: DelegationOutputValue,
     alpha_bytes: &[u8],
@@ -478,18 +513,19 @@ pub(crate) fn observe_build_and_prove_delegation(
             });
         }
 
-        let receiver = shared_fvk.expect("guaranteed by n >= 1 check");
-        let fvk = match tx1_key {
-            None => receiver,
-            Some(bytes) => FullViewingKey::from_bytes(bytes.try_into().map_err(|_| {
-                VotingError::InvalidInput {
-                    message: "Invalid TX1 viewing key length".into(),
-                }
-            })?)
-            .ok_or_else(|| VotingError::InvalidInput {
-                message: "Invalid TX1 viewing key".into(),
-            })?,
-        };
+        // TX1 keeps the account's original receiver. The circuit builder
+        // checks that it shares ak and nk with the notes' receiving key.
+        let fvk = FullViewingKey::from_bytes(tx1_fvk_bytes.try_into().map_err(|_| {
+            VotingError::InvalidInput {
+                message: format!(
+                    "TX1 viewing key must be 96 bytes, got {}",
+                    tx1_fvk_bytes.len()
+                ),
+            }
+        })?)
+        .ok_or_else(|| VotingError::InvalidInput {
+            message: "TX1 viewing key is not a valid Orchard full viewing key".into(),
+        })?;
         let nc_root = nc_root.expect("guaranteed by n >= 1 check");
         let nf_imt_root = nf_imt_root.expect("guaranteed by n >= 1 check");
 
@@ -610,6 +646,9 @@ pub(crate) fn observe_build_and_prove_delegation(
 
 #[cfg(test)]
 mod tests {
+    #[path = "receiving_key.rs"]
+    mod receiving_key;
+
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Arc;
@@ -699,6 +738,7 @@ mod tests {
         // Empty notes should fail.
         let result = build_and_prove_delegation(
             &[],
+            &[0u8; 96],
             &[0u8; 43],
             &[0u8; 32],
             &[0u8; 32],
@@ -1049,6 +1089,7 @@ mod tests {
         let start = std::time::Instant::now();
         let result = build_and_prove_delegation(
             &full_notes,
+            &fvk.to_bytes(),
             &hotkey_raw_address,
             &alpha.to_repr(),
             &van_comm_rand.to_repr(),
