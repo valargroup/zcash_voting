@@ -3594,9 +3594,9 @@ dependencies = [
 
 [[package]]
 name = "voting-circuits"
-version = "0.16.1-rc.3"
+version = "0.17.0-rc.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5488641cea6d5aaa6937f7d9b82dea3bbef5ccdd7679039fa797245e8dd3d07"
+checksum = "75dfa0c83a13d75468c0b085a1daf4e13686c63fa24825e2f04955cf710dc60a"
 dependencies = [
  "blake2b_simd",
  "itertools",

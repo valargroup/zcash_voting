@@ -1253,7 +1253,7 @@ impl VotingDb {
         // round gate excludes deletion without serializing unrelated bundles.
         let _setup_lease =
             self.acquire_delegation_setup_lease(round_id, &wallet_id, bundle_index)?;
-        let (params, stored_network) = {
+        let (params, stored_network, notes_receiving_key) = {
             let conn = self.conn();
             let (params, stored_network) =
                 queries::load_round_params_with_network(&conn, round_id, &wallet_id)?;
@@ -1264,7 +1264,10 @@ impl VotingDb {
                 &stored_network,
                 params.snapshot_height,
             )?;
-            (params, stored_network)
+            // Likewise a bundle whose notes were received at different keys:
+            // its padding could only follow one of them, and no proof exists.
+            let notes_receiving_key = crate::zkp1::shared_receiving_key(notes, &stored_network)?;
+            (params, stored_network, notes_receiving_key)
         };
         // Before any stored setup is reused, make sure it belongs to the hotkey
         // this call carries. Nothing is discarded yet: the replacement takes
@@ -1293,6 +1296,7 @@ impl VotingDb {
             &params,
             stored_network,
             &keys.fvk_bytes,
+            &notes_receiving_key,
             &keys.hotkey_raw_address,
             keys.coin_type,
             &keys.seed_fingerprint,
@@ -2127,6 +2131,7 @@ impl VotingDb {
 
         let result = crate::zkp1::observe_build_and_prove_delegation(
             notes,
+            &keys.fvk_bytes,
             &keys.hotkey_raw_address,
             hotkey_output_value,
             &alpha,
@@ -3449,6 +3454,7 @@ mod tests {
     mod fixtures;
     mod keystone_signatures;
     mod keystone_snapshot;
+    mod mixed_receiving_keys;
     mod proof_persistence;
     mod proof_phase;
     mod setup_target_rebuild;
@@ -7345,10 +7351,20 @@ mod tests {
         assert_eq!(submission.sighash, stored_sighash.to_vec());
     }
 
+    fn bundle_test_viewing_key() -> zcash_keys::keys::UnifiedFullViewingKey {
+        zcash_keys::keys::UnifiedSpendingKey::from_seed(
+            &Network::Regtest,
+            &[0x42; 32],
+            voting_crypto_deps::zip32::AccountId::ZERO,
+        )
+        .unwrap()
+        .to_unified_full_viewing_key()
+    }
+
     /// Multi-bundle test: 6 notes → 2 bundles (5+1), independent delegation + vote storage per bundle.
     #[test]
     fn test_multi_bundle_delegation_and_voting() {
-        use orchard::keys::{FullViewingKey, SpendingKey};
+        let ufvk = bundle_test_viewing_key();
 
         let db = test_db();
         db.init_round(Network::Regtest, &test_params_nu6_3(), None)
@@ -7369,7 +7385,8 @@ mod tests {
                 rho: vec![0; 32],
                 rseed: vec![0; 32],
                 scope: 0,
-                ufvk_str: String::new(),
+                ufvk_str: crate::backend::encode_full_viewing_key(&ufvk, &Network::Regtest)
+                    .unwrap(),
             })
             .collect();
 
@@ -7391,8 +7408,7 @@ mod tests {
         drop(conn);
 
         // Derive keys for build_governance_pczt
-        let sk = SpendingKey::from_bytes([0x42; 32]).expect("valid spending key");
-        let fvk = FullViewingKey::from(&sk);
+        let fvk = ufvk.orchard().unwrap();
         let fvk_bytes = fvk.to_bytes().to_vec();
         let voting_hotkey =
             VotingHotkey::from_stored_secret(&[0x43; 64], crate::types::Network::Regtest).unwrap();
@@ -7480,13 +7496,14 @@ mod tests {
 
     #[test]
     fn restored_hotkey_reconstructs_van_after_voting_database_loss() {
-        use orchard::keys::{FullViewingKey, SpendingKey};
-
-        fn note(position: u8, value: u64) -> NoteInfo {
+        let ufvk = bundle_test_viewing_key();
+        let note = |position: u8, value: u64| {
             let mut note = identity_note_with_position(position);
+            note.ufvk_str =
+                crate::backend::encode_full_viewing_key(&ufvk, &Network::Regtest).unwrap();
             note.value = value;
             note
-        }
+        };
 
         fn build_from_fresh_database(
             hotkey: &VotingHotkey,
@@ -7502,8 +7519,8 @@ mod tests {
                 .ensure_bundles_with_policy(ROUND_ID, notes, crate::recoverable_bundle_policy_v1())
                 .unwrap();
 
-            let spending_key = SpendingKey::from_bytes([0x42; 32]).expect("valid spending key");
-            let full_viewing_key = FullViewingKey::from(&spending_key);
+            let full_viewing_key =
+                crate::zkp1::receiving_key(&notes[0], &Network::Regtest).unwrap();
             let keys =
                 test_delegation_keys(full_viewing_key.to_bytes().to_vec(), hotkey, [0x42; 32], 0);
             let bundles = crate::round::note_bundles_for_round(notes, &db, ROUND_ID).unwrap();

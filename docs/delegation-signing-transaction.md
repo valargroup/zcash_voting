@@ -112,7 +112,8 @@ The wallet MUST fix the following inputs before building TX1:
 | Network | The network stored for the voting round. |
 | Snapshot height | The height at which eligible notes and witnesses were selected. NU6.3 MUST be active on the stored round network at this height. |
 | Legacy consensus branch ID argument | Ignored by delegation setup. Retained for source compatibility only; it selects neither eligible notes nor the TX1 signing branch. |
-| Account FVK | The 96-byte Ironwood-capable full viewing key for the account that owns the eligible notes. |
+| Account FVK | The 96-byte Ironwood-capable full viewing key of the account's original receiver. TX1 spends from it. |
+| Notes' receiving key | The full viewing key the eligible notes were received at. It has the account FVK's `ak` and `nk`. For an account that switched keys its `rivk` differs; otherwise it is the account FVK. Every note of a bundle MUST have the same one. |
 | Seed fingerprint | The ZIP-32 fingerprint used by an external signer to select the correct seed. |
 | Account index | The ZIP-32 account index for the spending key. |
 | Voting hotkey address | A valid 43-byte raw Ironwood address on the same network. |
@@ -121,10 +122,10 @@ The wallet MUST fix the following inputs before building TX1:
 | VAN commitment | The commitment to the voting hotkey, delegated weight, round, and blinding factor. |
 | Round name and weight | Display-only memo data. |
 
-The account FVK, account index, seed fingerprint, network, selected notes,
-padding secrets, voting hotkey, and voting round ID MUST be taken from the same
-persisted delegation-bundle context. A wallet MUST NOT allow an external
-signer response to replace any of these values.
+The account FVK, notes' receiving key, account index, seed fingerprint,
+network, selected notes, padding secrets, voting hotkey, and voting round ID
+MUST be taken from the same persisted delegation-bundle context. A wallet MUST
+NOT allow an external signer response to replace any of these values.
 
 ## Notes used by TX1
 
@@ -179,8 +180,10 @@ eligible notes first, in persisted bundle order, then fills the remaining
 slots with the exact synthetic padding notes used by the proof.
 
 For every padding slot, the wallet samples a fresh valid `rho` and a fresh
-valid `rseed`, constructs a note for the delegating account, and computes its
-extracted note commitment. The wallet persists these padding secrets because
+valid `rseed`, constructs a note under the notes' receiving key, and computes
+its extracted note commitment. Padding never uses the account FVK when the two
+keys differ: the proof checks every slot, real or padding, against the notes'
+receiving key. The wallet persists these padding secrets because
 the proof must reconstruct the same notes.
 
 Let `cmx[0]` through `cmx[4]` be the canonical 32-byte encodings of the
@@ -221,7 +224,8 @@ continues to sample a fresh VAN blinding.
 After deriving `rho_signed`, the wallet:
 
 1. derives the recipient from the delegating account FVK at external
-   diversifier index zero;
+   diversifier index zero, which is the account's original receiver even when
+   the eligible notes were received at another key;
 2. samples a fresh 32-byte `rseed_signed`, retrying until it is valid for
    `rho_signed`; and
 3. constructs an Ironwood V3 note with:
