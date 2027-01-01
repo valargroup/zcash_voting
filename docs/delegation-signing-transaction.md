@@ -113,7 +113,7 @@ The wallet MUST fix the following inputs before building TX1:
 | Snapshot height | The height at which eligible notes and witnesses were selected. NU6.3 MUST be active on the stored round network at this height. |
 | Legacy consensus branch ID argument | Ignored by delegation setup. Retained for source compatibility only; it selects neither eligible notes nor the TX1 signing branch. |
 | Account FVK | The 96-byte Ironwood-capable full viewing key of the account's original receiver. TX1 spends from it. |
-| Notes' receiving key | The full viewing key the eligible notes were received at. It has the account FVK's `ak` and `nk`. For an account that switched keys its `rivk` differs; otherwise it is the account FVK. Every note of a bundle MUST have the same one. |
+| Notes' receiving key | The original account FVK or a switched key with the same `ak` and `nk` and a different `rivk`. Every note in a bundle MUST share one receiving key. Receipts and change may use different scopes of that key. |
 | Seed fingerprint | The ZIP-32 fingerprint used by an external signer to select the correct seed. |
 | Account index | The ZIP-32 account index for the spending key. |
 | Voting hotkey address | A valid 43-byte raw Ironwood address on the same network. |
@@ -208,8 +208,10 @@ the same voting-round field element used in the VAN and ZKP #1.
 The same seven inputs always produce the same `rho_signed`. Local voting hotkey
 delegation derives its VAN blinding from the hotkey secret, network, round
 parameters, bundle index, and real note identities. Restoring or reusing all of
-those inputs with `recoverable_bundle_policy_v1()` reproduces the same VAN. The
-policy pins the complete bundle shape, including the 25,000 ZEC addition
+those inputs with the same bundle policy reproduces the same VAN. Use
+`recoverable_bundle_policy_v2()` to group by receiving key and retain
+`recoverable_bundle_policy_v1()` for existing v1 plans. Each policy pins
+the complete bundle shape, including the 25,000 ZEC addition
 threshold used for canonical ZIP-318 notes. A fresh voting database may
 generate different padding notes, so rebuilding the delegation can produce a
 different `rho_signed` and PCZT even though it reconstructs the same VAN. That

@@ -6,6 +6,15 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+### Changed
+
+- Zakura wallets count Ironwood notes unspent at the snapshot under the
+  original and registered switched keys. One-time receivers remain excluded.
+  Switched accounts require complete hybrid history through the wallet tip
+  for NU9 snapshots. The LRZ backend is unchanged.
+- Use recoverable bundle policy v2 to group receipts and change by receiving
+  key. Each bundle rounds down independently. Saved v1 plans keep their rules.
+
 ## v6.0.0-rc.0 (2027-01-01)
 
 See [Upgrading from 5.5](zcash_voting/README.md#upgrading-from-55) before

@@ -60,6 +60,7 @@ const BPS_DENOMINATOR: u128 = 10_000;
 pub(crate) enum BundlePlannerVersion {
     #[default]
     V1,
+    V2,
 }
 
 /// Controls how many real wallet notes are placed into each voting bundle.
@@ -148,6 +149,12 @@ impl Default for PrivacyTrimPolicy {
 }
 
 impl BundlePolicy {
+    /// Separate receiving keys while keeping all packing and privacy limits.
+    pub fn with_separate_receiving_keys(mut self) -> Self {
+        self.planner_version = BundlePlannerVersion::V2;
+        self
+    }
+
     pub(crate) fn new_with_planner_version(
         max_real_notes_per_bundle: usize,
         planner_version: BundlePlannerVersion,
@@ -342,6 +349,12 @@ pub fn recoverable_bundle_policy_v1() -> BundlePolicy {
     }
 }
 
+/// Group notes by receiving key. Receipts and change at one key can share a proof.
+/// All size, value and privacy limits are the same as in v1.
+pub fn recoverable_bundle_policy_v2() -> BundlePolicy {
+    recoverable_bundle_policy_v1().with_separate_receiving_keys()
+}
+
 /// What the privacy trim removed from a bundle plan.
 ///
 /// Reported separately from the sub-ballot drop because the two mean different
@@ -524,21 +537,9 @@ pub(crate) fn canonical_note_bundle_plan_for_notes(
     notes: &[NoteInfo],
     policy: BundlePolicy,
 ) -> Result<ChunkResult, VotingError> {
-    match policy.planner_version() {
-        BundlePlannerVersion::V1 => canonical_note_bundle_plan_v1_for_notes(notes, policy),
-    }
-}
-
-// This is the recovery contract for already-created v1 VANs. Add and dispatch
-// a new planner version instead of changing its validation, deduplication, or
-// packing behavior.
-fn canonical_note_bundle_plan_v1_for_notes(
-    notes: &[NoteInfo],
-    policy: BundlePolicy,
-) -> Result<ChunkResult, VotingError> {
     validate_notes_for_round(notes)?;
     let distinct_notes = distinct_notes_by_nullifier_v1(notes);
-    Ok(chunk_notes_v1_with_policy(&distinct_notes, policy))
+    Ok(chunk_notes_with_policy(&distinct_notes, policy))
 }
 
 /// Notes whose PIR proofs [`crate::precompute::precompute_pir_proofs`] will fetch.
@@ -598,12 +599,9 @@ pub fn chunk_notes(notes: &[NoteInfo]) -> ChunkResult {
 /// notes across bundles can recover slightly more weight. It is chosen so that
 /// the low-value tail is contiguous and droppable.
 pub fn chunk_notes_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> ChunkResult {
-    match policy.planner_version() {
-        BundlePlannerVersion::V1 => chunk_notes_v1_with_policy(notes, policy),
-    }
-}
-
-fn chunk_notes_v1_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> ChunkResult {
+    // Keep the v1 ordering for saved rounds. Group v2 notes before packing
+    // so both keys share one global ranking and privacy budget afterwards.
+    let separate = policy.planner_version() == BundlePlannerVersion::V2;
     if notes.is_empty() {
         return ChunkResult {
             bundles: vec![],
@@ -622,6 +620,12 @@ fn chunk_notes_v1_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> Chunk
     let mut sorted = notes.to_vec();
     sorted.sort_by(|a, b| b.value.cmp(&a.value).then(a.position.cmp(&b.position)));
 
+    if separate {
+        // Wallet selection encodes one viewing key per generation. Stable
+        // sorting keeps value and position order across both scopes of a key.
+        sorted.sort_by(|a, b| a.ufvk_str.cmp(&b.ufvk_str));
+    }
+
     // Step 2: Fill bundles sequentially to the configured real-note capacity,
     // starting a new bundle when another note would cross the value threshold.
     let mut bundle_notes: Vec<Vec<NoteInfo>> = Vec::new();
@@ -631,6 +635,14 @@ fn chunk_notes_v1_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> Chunk
 
     for note in sorted {
         let needs_new_bundle = match bundle_notes.last() {
+            Some(bundle)
+                if separate
+                    && bundle
+                        .first()
+                        .is_some_and(|first| first.ufvk_str != note.ufvk_str) =>
+            {
+                true
+            }
             Some(bundle) if bundle.len() >= max_real_notes => true,
             Some(bundle) if !bundle.is_empty() => bundle_addition_would_exceed_threshold_v1(
                 *bundle_totals.last().expect("bundle total exists"),

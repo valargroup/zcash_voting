@@ -29,19 +29,25 @@ transport.
 
 ## Zakura voting eligibility
 
-The Zakura wallet counts Ironwood receipts and change received at the account's
-registered switched key by the snapshot and still unspent at that height.
-Original and one-time receipts contribute no weight, even in a mixed wallet.
-Registering a switched key does not move existing funds. For example, a wallet
-with 5 ZEC at the original key and 2 ZEC at the switched key has 2 ZEC eligible
-before bundle rounding. This is a wallet selection policy. The chain verifier
-and the LRZ wallet keep their existing rules.
+The Zakura wallet counts Ironwood receipts and change at the original key and
+any registered switched key. Notes must be unspent at the snapshot height.
+One-time receivers are excluded. A holder can delegate without switching.
+For example, 5 ZEC at the original key and 2 ZEC at the switched key give
+7 ZEC before bundle rounding and privacy trimming. The LRZ wallet keeps
+its existing rules.
+
+Use `recoverable_bundle_policy_v2()` for previews, signing and recovery in
+new rounds. It separates original and switched notes, with one privacy
+budget across both groups. Receipts and change at the same key can share
+a bundle. Two notes worth 0.0625 ZEC each reach the 0.125 ZEC minimum
+together at one key. At different keys they round down separately to zero.
 
 Pass the wallet scanner’s consensus parameters to `SqliteWalletDbOpener` or
 `select_notes_with_lwd`. Switched-note selection returns an error if the
 parameters lack a NU9 activation height, including on private forks.
 
-For snapshots at or after NU9 activation, selection waits for hybrid payload
+For accounts with a switched key and snapshots at or after NU9 activation,
+selection waits for hybrid payload
 coverage through the wallet's known tip. A compact-only scan can miss payments
 even when its ordinary scan height has reached the snapshot. The wallet reports
 coverage through the tip, so a gap after the snapshot also delays selection.
@@ -54,8 +60,8 @@ recovery. See [Upgrading from 5.5](zcash_voting/README.md#upgrading-from-55).
 ### Hardware signing
 
 The transaction the signer authorizes spends a note at the account's original
-receiver. The eligible notes, change and padding use the switched receiving
-key. The delegation proof ties both receivers to the account's signing and
+receiver. Each bundle uses its own receiving key for real notes and padding.
+The delegation proof ties both receivers to the account's signing and
 nullifier keys, so a device that derives only the original account address can
 recognize the spend as its own.
 
