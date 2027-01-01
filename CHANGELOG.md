@@ -26,7 +26,7 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   registered switched key by the snapshot height. Original notes and one-time
   receivers contribute no voting weight. NU9 snapshots require complete hybrid
   history through the wallet tip. The LRZ backend is unchanged.
-- Use wallet-libraries 0.3.0-alpha.1 and Common 8.0.0-alpha.11 on the Zakura
+- Use wallet-libraries 0.3.0-alpha.2 and Common 8.0.0-alpha.12 on the Zakura
   wallet path. The delegation circuit and verification key are unchanged.
 
 ### Fixed

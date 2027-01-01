@@ -21,7 +21,7 @@ voting-circuits = { version = "=0.16.1-rc.3", default-features = false }
 voting-crypto-deps = { version = "=0.6.1-rc.3", default-features = false }
 # Zakura publishes protocol as `zakura-protocol` with lib name `zcash_protocol`.
 # Packages select one of these through the `zakura` / `lrz` features.
-zcash_protocol = { version = "=8.0.0-alpha.11", package = "zakura-protocol", default-features = false }
+zcash_protocol = { version = "=8.0.0-alpha.12", package = "zakura-protocol", default-features = false }
 lrz_zcash_protocol = { version = "0.11", package = "zcash_protocol" }
 
 [profile.test.package.imt-tree]
