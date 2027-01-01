@@ -65,10 +65,9 @@ output's recovery data is encrypted with the original account's external
 outgoing viewing key.
 See [the signing transaction](docs/delegation-signing-transaction.md).
 
-The proof comes from the delegation circuit in
-[voting-circuits#168](https://github.com/valargroup/voting-circuits/pull/168).
-Its verifying key differs from the released one, so the vote chain must verify
-with the same key before wallets offer this.
+The delegation circuit in `voting-circuits 0.17.0-rc.0` uses a different
+verifying key from the 0.16 series. The vote chain must use the new key
+before wallets offer this flow.
 
 Confirm the flow on the target device before offering delegation. A successful
 software signature or QR round trip alone does not establish device
