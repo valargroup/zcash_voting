@@ -16,6 +16,7 @@ fn assert_output_recovery(ledger_output_review: bool) {
         &mock_nu6_3_params(),
         VotingNetwork::Regtest,
         &mock_fvk_bytes(),
+        &mock_receiving_key(),
         &mock_hotkey_address(),
         VotingNetwork::Regtest.network_type().coin_type(),
         &MOCK_SEED_FP,

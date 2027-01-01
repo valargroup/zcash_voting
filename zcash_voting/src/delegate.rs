@@ -326,7 +326,7 @@ impl BranchIdProvider for LightwalletdBranchIdProvider {
 pub struct DelegationAccountKeys {
     /// ZIP-32 account index of the loaded wallet account.
     pub account_index: u32,
-    /// Orchard full viewing key bytes for the loaded account.
+    /// Original Orchard viewing key for TX1. Voting notes carry their own receiving key.
     pub orchard_fvk_bytes: [u8; 96],
     /// ZIP-32 seed fingerprint of the loaded account.
     pub seed_fingerprint: [u8; 32],
@@ -1772,15 +1772,14 @@ where
                 .ok_or_else(|| VotingError::InvalidInput {
                     message: "voting account has no ZIP-32 derivation metadata".to_string(),
                 })?;
-        // The signing path stays with the account. Use the same receiving key
-        // here as in snapshot selection, including for padding and recovery.
+        // TX1 uses the original account receiver. The snapshot notes and
+        // padding use the switched receiver with the same ak and nk.
         #[cfg(feature = "zakura")]
-        let orchard_fvk = crate::selection::switched_key(db, account_uuid)?.ok_or_else(|| {
+        let switched = crate::selection::switched_key(db, account_uuid)?.ok_or_else(|| {
             VotingError::InvalidInput {
                 message: "voting account has no switched Ironwood key".into(),
             }
         })?;
-        #[cfg(feature = "lrz")]
         let orchard_fvk = account
             .ufvk()
             .and_then(|key| key.orchard())
@@ -1788,6 +1787,12 @@ where
                 message: "voting account has no Orchard viewing key".to_string(),
             })?;
 
+        #[cfg(feature = "zakura")]
+        if switched.to_bytes()[..64] != orchard_fvk.to_bytes()[..64] {
+            return Err(VotingError::InvalidInput {
+                message: "Switched receiver belongs to a different voting account".into(),
+            });
+        }
         Ok(DelegationAccountKeys {
             account_index: u32::from(derivation.account_index()),
             orchard_fvk_bytes: orchard_fvk.to_bytes(),
@@ -3284,7 +3289,11 @@ mod tests {
         .unwrap();
 
         assert_eq!(inputs.anchor_tree_state_bytes, vec![0xAA, 0xBB]);
-        assert_eq!(inputs.delegation_keys.fvk_bytes, orchard_fvk.to_bytes());
+        let account = db.get_account(account_uuid).unwrap().unwrap();
+        let original = account.ufvk().unwrap().orchard().unwrap().to_bytes();
+        #[cfg(feature = "zakura")]
+        assert_ne!(original, orchard_fvk.to_bytes());
+        assert_eq!(inputs.delegation_keys.fvk_bytes, original);
         assert_eq!(inputs.round_note_infos.len(), 2);
         assert_eq!(inputs.round_note_infos[0].position, 3);
         assert_eq!(inputs.round_note_infos[1].position, 7);

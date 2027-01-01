@@ -2194,9 +2194,9 @@ The fingerprint is the 32-byte BLAKE2b hash, with no key and no
 personalization, of the debug rendering of the delegation verifying key's
 pinned form: the definition the circuit crate uses to detect an unintended key
 change. It is public: it identifies a circuit build, not a wallet, a round, a
-note, or a proof. The key the vote chain currently verifies with has the
+note, or a proof. The local prototype verification key has the
 fingerprint
-`e1773ecd2eb8531cc54c1df5b935a978788ef4eea4949cb45a00edf550ecee81`, on both
+`f9ef43bf51b1ca0c8aad04faa2f2017f8e4f16cf06432af9740a910930bc64dd`, on both
 wallet backends.
 
 The fingerprint describes the key that made the saved proof, never the key of

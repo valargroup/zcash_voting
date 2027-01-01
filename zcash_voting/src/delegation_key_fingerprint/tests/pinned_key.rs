@@ -6,7 +6,7 @@ use crate::delegation_key_fingerprint::DelegationKeyFingerprint;
 /// own, so this value must change only together with a circuit change that
 /// the chain has also taken. The vote-sdk repository pins the same value.
 const VOTE_CHAIN_DELEGATION_KEY_FINGERPRINT: &str =
-    "e1773ecd2eb8531cc54c1df5b935a978788ef4eea4949cb45a00edf550ecee81";
+    "f9ef43bf51b1ca0c8aad04faa2f2017f8e4f16cf06432af9740a910930bc64dd";
 
 /// Runs delegation key generation, so it is a release-only proof test
 /// (`make proofs`), which covers both wallet backends.

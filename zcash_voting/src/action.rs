@@ -338,6 +338,7 @@ pub(crate) fn build_governance_pczt(
     params: &VotingRoundParams,
     network: VotingNetwork,
     fvk_bytes: &[u8],
+    receiving_key: &voting_crypto_deps::orchard::keys::FullViewingKey,
     hotkey_raw_address: &[u8],
     coin_type: u32,
     seed_fingerprint: &[u8; 32],
@@ -428,7 +429,13 @@ pub(crate) fn build_governance_pczt(
             ),
         });
     }
-    let proof_key = crate::backend::proof_viewing_key(&fvk)?;
+    // Padding uses the same address derivation as the notes in the snapshot.
+    if receiving_key.to_bytes()[..64] != fvk_96[..64] {
+        return Err(VotingError::InvalidInput {
+            message: "TX1 and voting notes must share ak and nk".into(),
+        });
+    }
+    let proof_key = receiving_key.clone();
     for (i_pad, (rho_bytes, rseed_bytes)) in padded_note_secrets.iter().enumerate() {
         use voting_crypto_deps::orchard::note::{RandomSeed, Rho};
         let i = n_real + i_pad;
@@ -949,12 +956,20 @@ mod tests {
         params
     }
 
+    fn mock_receiving_key() -> voting_crypto_deps::orchard::keys::FullViewingKey {
+        voting_crypto_deps::orchard::keys::FullViewingKey::from_bytes(
+            &mock_fvk_bytes().try_into().unwrap(),
+        )
+        .unwrap()
+    }
+
     fn build_mock_nu6_3_pczt(notes: &[NoteInfo]) -> GovernancePczt {
         build_governance_pczt(
             notes,
             &mock_nu6_3_params(),
             VotingNetwork::Regtest,
             &mock_fvk_bytes(),
+            &mock_receiving_key(),
             &mock_hotkey_address(),
             VotingNetwork::Regtest.network_type().coin_type(),
             &MOCK_SEED_FP,
@@ -1230,6 +1245,7 @@ mod tests {
             &mock_nu6_3_params(),
             VotingNetwork::Regtest,
             &mock_fvk_bytes(),
+            &mock_receiving_key(),
             &mock_hotkey_address(),
             VotingNetwork::Mainnet.network_type().coin_type(),
             &MOCK_SEED_FP,

@@ -154,11 +154,10 @@ fn note_matches_stored_identity(
         && note.nullifier(fvk).to_bytes().as_slice() == full_note.nullifier.as_slice()
 }
 
-/// Reconstruct an `orchard::Note` from raw wallet DB fields.
-fn reconstruct_note(
+pub(crate) fn receiving_key(
     full_note: &NoteInfo,
     network: &Network,
-) -> Result<(orchard::Note, FullViewingKey), VotingError> {
+) -> Result<FullViewingKey, VotingError> {
     let ufvk = UnifiedFullViewingKey::decode(network, &full_note.ufvk_str).map_err(|e| {
         VotingError::Internal {
             message: format!("failed to decode UFVK: {e}"),
@@ -171,6 +170,15 @@ fn reconstruct_note(
         }
     })?)?;
 
+    Ok(fvk)
+}
+
+/// Reconstruct an `orchard::Note` from raw wallet DB fields.
+fn reconstruct_note(
+    full_note: &NoteInfo,
+    network: &Network,
+) -> Result<(orchard::Note, FullViewingKey), VotingError> {
+    let fvk = receiving_key(full_note, network)?;
     let scope = match full_note.scope {
         0 => Scope::External,
         1 => Scope::Internal,
@@ -320,6 +328,7 @@ pub fn build_and_prove_delegation(
 ) -> Result<DelegationProofResult, VotingError> {
     observe_build_and_prove_delegation(
         full_notes,
+        None,
         hotkey_raw_address,
         crate::tx1::TX1_HOTKEY_OUTPUT,
         alpha_bytes,
@@ -337,6 +346,7 @@ pub fn build_and_prove_delegation(
 
 pub(crate) fn observe_build_and_prove_delegation(
     full_notes: &[NoteInfo],
+    tx1_key: Option<&[u8]>,
     hotkey_raw_address: &[u8],
     hotkey_output_value: DelegationOutputValue,
     alpha_bytes: &[u8],
@@ -468,7 +478,18 @@ pub(crate) fn observe_build_and_prove_delegation(
             });
         }
 
-        let fvk = shared_fvk.expect("guaranteed by n >= 1 check");
+        let receiver = shared_fvk.expect("guaranteed by n >= 1 check");
+        let fvk = match tx1_key {
+            None => receiver,
+            Some(bytes) => FullViewingKey::from_bytes(bytes.try_into().map_err(|_| {
+                VotingError::InvalidInput {
+                    message: "Invalid TX1 viewing key length".into(),
+                }
+            })?)
+            .ok_or_else(|| VotingError::InvalidInput {
+                message: "Invalid TX1 viewing key".into(),
+            })?,
+        };
         let nc_root = nc_root.expect("guaranteed by n >= 1 check");
         let nf_imt_root = nf_imt_root.expect("guaranteed by n >= 1 check");
 
