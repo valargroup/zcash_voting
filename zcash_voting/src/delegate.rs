@@ -1671,11 +1671,15 @@ impl PreparedDelegationBundle {
         operation_result
     }
 
-    /// For switched accounts the signer must recognize the switched recipient
-    /// as its own. A signer deriving only the original address rejects the spend.
-    ///
     /// Builds or reloads the exact Keystone signing request, including after
-    /// background proof generation or restart. Legacy setup without its original
+    /// background proof generation or restart.
+    ///
+    /// The request spends from the account's original receiver, so a signer
+    /// that derives only that address recognizes the spend. For a switched
+    /// account the switched receiving key of the counted notes enters only
+    /// through the signed note's rho.
+    ///
+    /// Legacy setup without its original
     /// PCZT returns [`VotingError::DelegationPcztUnavailable`]. Concurrent setup
     /// can return [`VotingError::Busy`]; retry after the setup lease is released.
     /// A stored setup for another hotkey returns
