@@ -175,7 +175,7 @@ pub(crate) fn receiving_key(
 
 /// The one receiving key that every note of a delegation bundle was received at.
 ///
-/// Padding and the proof derive their addresses from it. Signing preparation
+/// This key covers the real notes. TX1 supplies the padding key. Signing preparation
 /// calls this so a bundle whose notes disagree is refused before the
 /// transaction is signed, not when the proof is built afterwards.
 pub(crate) fn shared_receiving_key(
@@ -206,9 +206,11 @@ pub(crate) fn shared_receiving_key(
 /// Refuses bytes that are not a 96-byte Orchard full viewing key, and a key
 /// that does not share `ak` and `nk` with `notes_receiving_key`: the proof
 /// can only tie the signed note and the voting notes to one account.
+/// A switched bundle has only one receiver left for all its real notes.
 pub(crate) fn tx1_viewing_key(
     tx1_fvk_bytes: &[u8],
     notes_receiving_key: &FullViewingKey,
+    notes: &[NoteInfo],
 ) -> Result<FullViewingKey, VotingError> {
     let tx1_fvk = FullViewingKey::from_bytes(tx1_fvk_bytes.try_into().map_err(|_| {
         VotingError::InvalidInput {
@@ -224,6 +226,18 @@ pub(crate) fn tx1_viewing_key(
     if tx1_fvk.to_bytes()[..64] != notes_receiving_key.to_bytes()[..64] {
         return Err(VotingError::InvalidInput {
             message: "TX1 and voting notes must share ak and nk".into(),
+        });
+    }
+    if notes.iter().any(|note| note.scope > 1) {
+        return Err(VotingError::InvalidInput {
+            message: "invalid receiving scope for delegation".into(),
+        });
+    }
+    if tx1_fvk.to_bytes() != notes_receiving_key.to_bytes()
+        && notes.windows(2).any(|pair| pair[0].scope != pair[1].scope)
+    {
+        return Err(VotingError::InvalidInput {
+            message: "switched receipts and change require separate bundles".into(),
         });
     }
     Ok(tx1_fvk)
@@ -355,10 +369,10 @@ fn parse_merkle_path(witness: &WitnessData) -> Result<MerklePath, VotingError> {
 /// # Arguments
 ///
 /// - `full_notes`: wallet notes up to [`BUNDLE_NOTE_SLOTS`] (from
-///   `get_wallet_notes_at_snapshot`). They must share one receiving key, which
-///   also derives the padding.
+///   `get_wallet_notes_at_snapshot`). They must share one receiving key.
+///   Switched receipts and change require separate bundles.
 /// - `tx1_fvk_bytes`: 96-byte viewing key of the account receiver that the
-///   signed TX1 spends from. It is the account's original key, and may differ
+///   signed TX1 spends from. It also derives padding. This original key may differ
 ///   from the notes' receiving key only in its viewing randomness: both must
 ///   share `ak` and `nk`. Passing the notes' key for a wallet whose TX1 uses
 ///   another receiver yields a proof that cannot match the signed TX1.
@@ -454,7 +468,7 @@ pub(crate) fn observe_build_and_prove_delegation(
         // cache is warmed. TX1 keeps the account's original receiver, while
         // switched notes share the second receiver and padding stays with TX1.
         let notes_receiving_key = shared_receiving_key(full_notes, &network)?;
-        let fvk = tx1_viewing_key(tx1_fvk_bytes, &notes_receiving_key)?;
+        let fvk = tx1_viewing_key(tx1_fvk_bytes, &notes_receiving_key, full_notes)?;
 
         // Parse scalar/field inputs.
         let alpha = bytes_to_scalar(alpha_bytes, "alpha")?;

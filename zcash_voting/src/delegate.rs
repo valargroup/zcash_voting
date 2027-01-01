@@ -1776,8 +1776,8 @@ where
                 .ok_or_else(|| VotingError::InvalidInput {
                     message: "voting account has no ZIP-32 derivation metadata".to_string(),
                 })?;
-        // TX1 uses the original account receiver. The snapshot notes and
-        // padding use the switched receiver with the same ak and nk.
+        // TX1 and padding use the original account receiver. Real notes
+        // use the switched receiver with the same ak and nk.
         #[cfg(feature = "zakura")]
         let switched = crate::selection::switched_key(db, account_uuid)?.ok_or_else(|| {
             VotingError::InvalidInput {

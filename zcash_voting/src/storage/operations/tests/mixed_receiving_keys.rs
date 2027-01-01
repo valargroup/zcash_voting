@@ -36,34 +36,58 @@ fn padded_note_secrets_of(db: &VotingDb) -> Option<Vec<(Vec<u8>, Vec<u8>)>> {
     queries::load_padded_note_secrets_optional(&db.conn(), ROUND_ID, W, 0).unwrap()
 }
 
-/// Padding and the proof follow one receiving key, so signing preparation
-/// refuses a bundle that mixes two before it saves padding or setup for it
-/// or shows anything to a signer.
 #[test]
 fn setup_refuses_notes_received_at_different_keys() {
     let (first_note, account_fvk_bytes) = note_received_by([0x42; 32], 7);
     let (second_note, _) = note_received_by([0x43; 32], 8);
-    let notes = [first_note, second_note];
+    assert_rejected_without_padding(
+        &[first_note, second_note],
+        &account_fvk_bytes,
+        "note[1] has a different receiving key than note[0]",
+    );
+}
+
+fn assert_rejected_without_padding(notes: &[NoteInfo], tx1_key: &[u8], reason: &str) {
     let db = test_db();
     db.init_round(Network::Regtest, &test_params_nu6_3(), None)
         .unwrap();
-    db.ensure_bundles(ROUND_ID, &notes).unwrap();
-    let keys = keys_for_hotkey_byte(&account_fvk_bytes, 0x43);
-
+    db.ensure_bundles(ROUND_ID, notes).unwrap();
+    let keys = keys_for_hotkey_byte(tx1_key, 0x43);
     let error = db
-        .build_governance_pczt(ROUND_ID, 0, &notes, &keys, nu6_3_branch_id())
-        .unwrap_err();
-
+        .build_governance_pczt(ROUND_ID, 0, notes, &keys, nu6_3_branch_id())
+        .err()
+        .expect("invalid bundle should fail before signing");
+    assert!(error.to_string().contains(reason), "{error}");
+    assert!(van_comm_rand_of(&db, 0).is_none());
     assert!(
-        error
-            .to_string()
-            .contains("note[1] has a different receiving key than note[0]"),
-        "{error}"
+        padded_note_secrets_of(&db).is_none(),
+        "rejected setup saved padding"
     );
-    assert_eq!(
-        van_comm_rand_of(&db, 0),
-        None,
-        "no delegation setup may be saved"
+}
+
+#[test]
+fn mismatched_signing_account_leaves_no_padding() {
+    let (note, _) = note_received_by([0x42; 32], 7);
+    let (_, other) = note_received_by([0x43; 32], 8);
+    assert_rejected_without_padding(&[note], &other, "share ak and nk");
+}
+
+#[test]
+fn mixed_switched_scopes_leave_no_padding() {
+    let (first, mut original) = note_received_by([0x42; 32], 7);
+    let (mut change, _) = note_received_by([0x42; 32], 8);
+    change.scope = 1;
+    original[64..].fill(7);
+    assert_rejected_without_padding(
+        &[first, change],
+        &original,
+        "switched receipts and change require separate bundles",
     );
-    assert_eq!(padded_note_secrets_of(&db), None, "no padding may be saved");
+}
+
+#[test]
+fn unknown_scope_leaves_no_padding() {
+    let (mut note, original) = note_received_by([0x42; 32], 7);
+    note.scope = 2;
+    assert_rejected_without_padding(&[note], &original, "invalid receiving scope");
 }

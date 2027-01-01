@@ -535,8 +535,8 @@ pub(crate) fn switched_key<C: Borrow<rusqlite::Connection>, P: Parameters, CL, R
         })
 }
 
-/// Keep the receiving key in the existing note identity so that reconstruction,
-/// padding, signing and recovery agree on the same address derivation.
+/// Preserve the switched receiver for real note reconstruction and recovery.
+/// TX1 and its padding use the original account key.
 #[cfg(feature = "zakura")]
 fn switched_ufvk(
     key: orchard::keys::FullViewingKey,

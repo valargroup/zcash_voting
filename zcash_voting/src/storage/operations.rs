@@ -1275,6 +1275,8 @@ impl VotingDb {
             // Likewise a bundle whose notes were received at different keys:
             // the second receiver must cover all switched notes.
             let notes_receiving_key = crate::zkp1::shared_receiving_key(notes, &stored_network)?;
+            // Validate before ensure_padded_secrets writes to the sidecar.
+            crate::zkp1::tx1_viewing_key(&keys.fvk_bytes, &notes_receiving_key, notes)?;
             (params, stored_network, notes_receiving_key)
         };
         // Before any stored setup is reused, make sure it belongs to the hotkey
@@ -2023,7 +2025,7 @@ impl VotingDb {
         // These are the zero-value circuit-side padded nullifiers derived
         // from the Phase 1 padded-note rho/rseed pairs.
         let receiver = crate::zkp1::shared_receiving_key(notes, &stored_network)?;
-        let original = crate::zkp1::tx1_viewing_key(&keys.fvk_bytes, &receiver)?;
+        let original = crate::zkp1::tx1_viewing_key(&keys.fvk_bytes, &receiver, notes)?;
         let padded_nullifiers = padding_targets(&original, notes.len(), &padded_secrets)?;
         if padded_nullifiers
             != queries::load_dummy_nullifiers(&conn, round_id, wallet_id, bundle_index)?

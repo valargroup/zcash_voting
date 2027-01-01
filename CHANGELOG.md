@@ -39,6 +39,9 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Fixed
 
+- Reject a mismatched TX1 account or invalid receiving scopes before saving
+  padding for a delegation request.
+
 - Retry initial share delivery when a helper has yet to apply the block
   containing a confirmed vote. Restarting the wallet preserves saved deliveries.
 

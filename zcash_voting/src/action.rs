@@ -430,14 +430,7 @@ pub(crate) fn build_governance_pczt(
         });
     }
     // The first receiver is shared by TX1 and padding. Only real notes may switch.
-    let padding_key = crate::zkp1::tx1_viewing_key(&fvk_96, receiving_key)?;
-    if receiving_key.to_bytes() != fvk_96
-        && notes.windows(2).any(|pair| pair[0].scope != pair[1].scope)
-    {
-        return Err(VotingError::InvalidInput {
-            message: "switched receipts and change require separate bundles".into(),
-        });
-    }
+    let padding_key = crate::zkp1::tx1_viewing_key(&fvk_96, receiving_key, notes)?;
     for (i_pad, (rho_bytes, rseed_bytes)) in padded_note_secrets.iter().enumerate() {
         use voting_crypto_deps::orchard::note::{RandomSeed, Rho};
         let i = n_real + i_pad;
