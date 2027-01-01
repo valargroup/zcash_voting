@@ -201,6 +201,34 @@ pub(crate) fn shared_receiving_key(
     Ok(key)
 }
 
+/// The viewing key of the account receiver that the signed TX1 spends from.
+///
+/// Refuses bytes that are not a 96-byte Orchard full viewing key, and a key
+/// that does not share `ak` and `nk` with `notes_receiving_key`: the proof
+/// can only tie the signed note and the voting notes to one account.
+fn tx1_viewing_key(
+    tx1_fvk_bytes: &[u8],
+    notes_receiving_key: &FullViewingKey,
+) -> Result<FullViewingKey, VotingError> {
+    let tx1_fvk = FullViewingKey::from_bytes(tx1_fvk_bytes.try_into().map_err(|_| {
+        VotingError::InvalidInput {
+            message: format!(
+                "TX1 viewing key must be 96 bytes, got {}",
+                tx1_fvk_bytes.len()
+            ),
+        }
+    })?)
+    .ok_or_else(|| VotingError::InvalidInput {
+        message: "TX1 viewing key is not a valid Orchard full viewing key".into(),
+    })?;
+    if tx1_fvk.to_bytes()[..64] != notes_receiving_key.to_bytes()[..64] {
+        return Err(VotingError::InvalidInput {
+            message: "TX1 and voting notes must share ak and nk".into(),
+        });
+    }
+    Ok(tx1_fvk)
+}
+
 /// Reconstruct an `orchard::Note` from raw wallet DB fields.
 fn reconstruct_note(
     full_note: &NoteInfo,
@@ -422,6 +450,12 @@ pub(crate) fn observe_build_and_prove_delegation(
             });
         }
 
+        // Check both viewing keys before any note is rebuilt or any proving
+        // cache is warmed. TX1 keeps the account's original receiver, while
+        // every voting note and the padding share one receiving key.
+        let notes_receiving_key = shared_receiving_key(full_notes, &network)?;
+        let fvk = tx1_viewing_key(tx1_fvk_bytes, &notes_receiving_key)?;
+
         // Parse scalar/field inputs.
         let alpha = bytes_to_scalar(alpha_bytes, "alpha")?;
         let van_comm_rand = bytes_to_base(van_comm_rand_bytes, "van_comm_rand")?;
@@ -448,7 +482,6 @@ pub(crate) fn observe_build_and_prove_delegation(
         for (nf, proof) in extra_imt_proofs {
             imt_cache.insert(*nf, proof.clone());
         }
-        let mut shared_fvk: Option<FullViewingKey> = None;
         let mut nc_root: Option<pallas::Base> = None;
         let mut nf_imt_root: Option<pallas::Base> = None;
 
@@ -456,18 +489,6 @@ pub(crate) fn observe_build_and_prove_delegation(
             let (note, note_fvk) = reconstruct_note(&full_notes[i], &network)?;
             let merkle_path = parse_merkle_path(&merkle_witnesses[i])?;
             let imt_proof = imt_proofs[i].clone();
-
-            // All notes must share the same FVK (same account).
-            match &shared_fvk {
-                None => shared_fvk = Some(note_fvk.clone()),
-                Some(existing) => {
-                    if existing.to_bytes() != note_fvk.to_bytes() {
-                        return Err(VotingError::InvalidInput {
-                            message: format!("note[{i}] has a different FVK than note[0]"),
-                        });
-                    }
-                }
-            }
 
             // Verify consistent roots.
             let witness_root =
@@ -513,19 +534,6 @@ pub(crate) fn observe_build_and_prove_delegation(
             });
         }
 
-        // TX1 keeps the account's original receiver. The circuit builder
-        // checks that it shares ak and nk with the notes' receiving key.
-        let fvk = FullViewingKey::from_bytes(tx1_fvk_bytes.try_into().map_err(|_| {
-            VotingError::InvalidInput {
-                message: format!(
-                    "TX1 viewing key must be 96 bytes, got {}",
-                    tx1_fvk_bytes.len()
-                ),
-            }
-        })?)
-        .ok_or_else(|| VotingError::InvalidInput {
-            message: "TX1 viewing key is not a valid Orchard full viewing key".into(),
-        })?;
         let nc_root = nc_root.expect("guaranteed by n >= 1 check");
         let nf_imt_root = nf_imt_root.expect("guaranteed by n >= 1 check");
 
@@ -646,8 +654,12 @@ pub(crate) fn observe_build_and_prove_delegation(
 
 #[cfg(test)]
 mod tests {
+    #[path = "fixtures.rs"]
+    mod fixtures;
     #[path = "receiving_key.rs"]
     mod receiving_key;
+    #[path = "tx1_viewing_key.rs"]
+    mod tx1_viewing_key;
 
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};

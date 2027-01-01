@@ -35,10 +35,11 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   whose verifying key differs on both wallet backends (fingerprint
   `f9ef43bf51b1ca0c8aad04faa2f2017f8e4f16cf06432af9740a910930bc64dd`). The vote
   chain must verify with the same key before wallets ship this.
-- `zkp1::build_and_prove_delegation` takes the viewing key of the receiver the
-  signed transaction spends from as a required argument. Pass the account's
-  original Orchard viewing key. Signing preparation now refuses a bundle whose
-  notes were received at different keys.
+- **Breaking:** `zkp1::build_and_prove_delegation` takes the viewing key of the
+  receiver the signed transaction spends from as a required argument. Pass the
+  account's original Orchard viewing key. It is checked against the notes' key
+  before proving starts. Signing preparation now refuses a bundle whose notes
+  were received at different keys, before any padding or setup is saved.
 
 ### Fixed
 
