@@ -60,6 +60,7 @@ const BPS_DENOMINATOR: u128 = 10_000;
 pub(crate) enum BundlePlannerVersion {
     #[default]
     V1,
+    V2,
 }
 
 /// Controls how many real wallet notes are placed into each voting bundle.
@@ -148,6 +149,12 @@ impl Default for PrivacyTrimPolicy {
 }
 
 impl BundlePolicy {
+    /// Separate receipts from change while keeping all packing and privacy limits.
+    pub fn with_separate_receivers(mut self) -> Self {
+        self.planner_version = BundlePlannerVersion::V2;
+        self
+    }
+
     pub(crate) fn new_with_planner_version(
         max_real_notes_per_bundle: usize,
         planner_version: BundlePlannerVersion,
@@ -342,6 +349,12 @@ pub fn recoverable_bundle_policy_v1() -> BundlePolicy {
     }
 }
 
+/// Plan switched receipts and change separately for the two-receiver verifier.
+/// All size, value and privacy limits are the same as in v1.
+pub fn recoverable_bundle_policy_v2() -> BundlePolicy {
+    recoverable_bundle_policy_v1().with_separate_receivers()
+}
+
 /// What the privacy trim removed from a bundle plan.
 ///
 /// Reported separately from the sub-ballot drop because the two mean different
@@ -524,21 +537,9 @@ pub(crate) fn canonical_note_bundle_plan_for_notes(
     notes: &[NoteInfo],
     policy: BundlePolicy,
 ) -> Result<ChunkResult, VotingError> {
-    match policy.planner_version() {
-        BundlePlannerVersion::V1 => canonical_note_bundle_plan_v1_for_notes(notes, policy),
-    }
-}
-
-// This is the recovery contract for already-created v1 VANs. Add and dispatch
-// a new planner version instead of changing its validation, deduplication, or
-// packing behavior.
-fn canonical_note_bundle_plan_v1_for_notes(
-    notes: &[NoteInfo],
-    policy: BundlePolicy,
-) -> Result<ChunkResult, VotingError> {
     validate_notes_for_round(notes)?;
     let distinct_notes = distinct_notes_by_nullifier_v1(notes);
-    Ok(chunk_notes_v1_with_policy(&distinct_notes, policy))
+    Ok(chunk_notes_with_policy(&distinct_notes, policy))
 }
 
 /// Notes whose PIR proofs [`crate::precompute::precompute_pir_proofs`] will fetch.
@@ -598,12 +599,9 @@ pub fn chunk_notes(notes: &[NoteInfo]) -> ChunkResult {
 /// notes across bundles can recover slightly more weight. It is chosen so that
 /// the low-value tail is contiguous and droppable.
 pub fn chunk_notes_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> ChunkResult {
-    match policy.planner_version() {
-        BundlePlannerVersion::V1 => chunk_notes_v1_with_policy(notes, policy),
-    }
-}
-
-fn chunk_notes_v1_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> ChunkResult {
+    // Keep the v1 ordering for saved rounds. Group v2 notes before packing
+    // so all scopes share one global ranking and privacy budget afterwards.
+    let separate = policy.planner_version() == BundlePlannerVersion::V2;
     if notes.is_empty() {
         return ChunkResult {
             bundles: vec![],
@@ -622,6 +620,11 @@ fn chunk_notes_v1_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> Chunk
     let mut sorted = notes.to_vec();
     sorted.sort_by(|a, b| b.value.cmp(&a.value).then(a.position.cmp(&b.position)));
 
+    if separate {
+        // Stable sort preserves value and position order within each scope.
+        sorted.sort_by_key(|note| note.scope);
+    }
+
     // Step 2: Fill bundles sequentially to the configured real-note capacity,
     // starting a new bundle when another note would cross the value threshold.
     let mut bundle_notes: Vec<Vec<NoteInfo>> = Vec::new();
@@ -631,6 +634,14 @@ fn chunk_notes_v1_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> Chunk
 
     for note in sorted {
         let needs_new_bundle = match bundle_notes.last() {
+            Some(bundle)
+                if separate
+                    && bundle
+                        .first()
+                        .is_some_and(|first| first.scope != note.scope) =>
+            {
+                true
+            }
             Some(bundle) if bundle.len() >= max_real_notes => true,
             Some(bundle) if !bundle.is_empty() => bundle_addition_would_exceed_threshold_v1(
                 *bundle_totals.last().expect("bundle total exists"),
@@ -746,6 +757,72 @@ mod tests {
             scope: 0,
             ufvk_str: String::new(),
         }
+    }
+
+    #[test]
+    fn receiver_rounding_and_eligibility_are_deterministic() {
+        let d = BALLOT_DIVISOR;
+        let cases = [
+            (vec![d - 1], vec![], 0, 0),
+            (vec![], vec![d], 1, 1),
+            (vec![d + 1], vec![], 1, 1),
+            (vec![10_000_000], vec![10_000_000], 0, 0),
+            (vec![d / 2, d / 2], vec![d - 1], 1, 1),
+            (vec![d], vec![d], 2, 2),
+            (vec![110_000_000], vec![15_000_000], 9, 2),
+            (vec![500_000_000], vec![500_000_000], 80, 2),
+            (vec![d; 5], vec![d; 5], 10, 2),
+            (vec![d; 6], vec![d; 6], 12, 4),
+            (vec![d / 5; 6], vec![d / 5; 4], 1, 1),
+            (vec![d * 2 - 1; 6], vec![d * 2 - 1; 6], 20, 4),
+        ];
+        for (external, change, ballots, count) in cases {
+            let mut notes = Vec::new();
+            for (scope, values) in [(0, external), (1, change)] {
+                for value in values {
+                    let mut note = make_note(value, notes.len() as u64);
+                    note.scope = scope;
+                    notes.push(note);
+                }
+            }
+            let plan = |n: &[NoteInfo]| {
+                canonical_note_bundle_plan_for_notes(n, recoverable_bundle_policy_v2()).unwrap()
+            };
+            let result = plan(&notes);
+            assert_eq!(result.eligible_weight, ballots * d);
+            assert_eq!(result.bundles.len(), count);
+            assert!(result
+                .bundles
+                .iter()
+                .all(|b| b.len() <= 5 && b.iter().all(|n| n.scope == b[0].scope)));
+            notes.push(notes[0].clone());
+            notes.reverse();
+            assert_eq!(plan(&notes), result);
+        }
+    }
+
+    #[test]
+    fn receiver_groups_share_one_privacy_budget_and_value_limit() {
+        let d = BALLOT_DIVISOR;
+        let threshold = RECOVERABLE_V1_BUNDLE_ADDITION_THRESHOLD_ZATOSHI;
+        let policy = recoverable_bundle_policy_v2();
+        for extra in [0, 1] {
+            let notes = [make_note(threshold - d, 0), make_note(d + extra, 1)];
+            assert_eq!(
+                chunk_notes_with_policy(&notes, policy).bundles.len(),
+                1 + extra as usize
+            );
+        }
+        let mut notes: Vec<_> = (0..5).map(|p| make_note(100 * d, p)).collect();
+        notes.push(make_note(d, 5));
+        let mut change = make_note(100 * d, 6);
+        change.scope = 1;
+        notes.push(change);
+        let result = chunk_notes_with_policy(&notes, policy);
+        assert_eq!(result.privacy_trim.dropped_bundles, 1);
+        assert_eq!(result.privacy_trim.dropped_value, d);
+        assert_eq!(result.eligible_weight, 600 * d);
+        assert_eq!(result.dropped_count, 0);
     }
 
     #[test]

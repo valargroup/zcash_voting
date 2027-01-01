@@ -46,5 +46,5 @@ debug = false
 
 # Replace this pin with the matching circuit release before merging.
 [patch.crates-io]
-voting-circuits = { git = "https://github.com/valargroup/voting-circuits.git", rev = "cb1c03b18666002dbbde16d530bdef091e242108" }
-voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits.git", rev = "cb1c03b18666002dbbde16d530bdef091e242108" }
+voting-circuits = { git = "https://github.com/valargroup/voting-circuits.git", rev = "c6b5b7154378e4f4fc216369bd7737a1b1d27816" }
+voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits.git", rev = "c6b5b7154378e4f4fc216369bd7737a1b1d27816" }

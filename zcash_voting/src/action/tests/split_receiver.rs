@@ -70,7 +70,7 @@ fn signed_note_stays_at_the_original_receiver() {
 }
 
 #[test]
-fn padding_follows_the_voting_notes_receiver() {
+fn padding_follows_the_original_tx1_receiver() {
     use voting_crypto_deps::orchard::note::{RandomSeed, Rho};
 
     let switched = switched_receiving_key();
@@ -86,12 +86,12 @@ fn padding_follows_the_voting_notes_receiver() {
         let at_switched = synthetic_padding_note_parts(&switched, slot, rho, rseed).unwrap();
         let at_original = synthetic_padding_note_parts(&original, slot, rho, rseed).unwrap();
 
-        assert_eq!(request.padded_cmx[index], at_switched.cmx.to_vec());
+        assert_eq!(request.padded_cmx[index], at_original.cmx.to_vec());
         assert_eq!(
             request.dummy_nullifiers[index],
-            at_switched.nullifier.to_vec()
+            at_original.nullifier.to_vec()
         );
-        assert_ne!(request.padded_cmx[index], at_original.cmx.to_vec());
+        assert_ne!(request.padded_cmx[index], at_switched.cmx.to_vec());
     }
 }
 

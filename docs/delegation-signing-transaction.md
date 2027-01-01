@@ -180,11 +180,11 @@ eligible notes first, in persisted bundle order, then fills the remaining
 slots with the exact synthetic padding notes used by the proof.
 
 For every padding slot, the wallet samples a fresh valid `rho` and a fresh
-valid `rseed`, constructs a note under the notes' receiving key, and computes
-its extracted note commitment. Padding never uses the account FVK when the two
-keys differ: the proof checks every slot, real or padding, against the notes'
-receiving key. The wallet persists these padding secrets because
-the proof must reconstruct the same notes.
+valid `rseed`, constructs a note under the original account FVK, and computes
+its extracted note commitment. The first receiver covers the synthetic spend
+and padding. For switched accounts the second covers all real notes in this
+bundle, either external receipts or internal change. The wallet persists
+the padding secrets so the proof can reconstruct the same notes.
 
 Let `cmx[0]` through `cmx[4]` be the canonical 32-byte encodings of the
 extracted commitments in that exact slot order. Implementations MUST NOT sort

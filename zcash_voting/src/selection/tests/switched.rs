@@ -276,6 +276,14 @@ fn only_switched_receipts_and_change_count_in_a_mixed_wallet() {
             .collect::<Vec<_>>(),
         [(1, 0), (2, 1)]
     );
+    let split = crate::note_bundling::canonical_note_bundle_plan_for_notes(
+        &notes,
+        crate::recoverable_bundle_policy_v2(),
+    )
+    .unwrap();
+    assert_eq!(split.eligible_weight, 0);
+    assert!(split.bundles.is_empty());
+    // The old policy combined the two half ballots into one.
     let plan = crate::round::note_bundles(&notes).unwrap();
     assert_eq!(
         crate::round::quantized_bundle_set_weight(&plan).unwrap(),
@@ -340,67 +348,75 @@ fn signed_snapshot_delegations() {
         let db = VotingDb::open_in_memory().unwrap();
         db.set_wallet_id(&wallet.account);
         let hotkey = VotingHotkey::from_stored_secret(&[0x77; 64], NETWORK).unwrap();
-        let index = 0;
-        let prepared = delegate::prepare_delegation_bundle(
-            &db,
-            &wallet.db,
-            PrepareDelegationBundleParams {
-                lwd: DelegationLwdInputs::from_anchor_tree_state(
-                    NETWORK,
-                    round.clone(),
-                    "Switch",
-                    &wallet.tree,
-                )
-                .unwrap(),
-                session_json: None,
-                account_uuid: &wallet.account,
-                voting_hotkey: &hotkey,
-                bundle_index: index,
-                bundle_policy: crate::recoverable_bundle_policy_v1(),
-            },
-        )
-        .unwrap();
-        let setup = prepared.setup(&db, &NoopProgressReporter).unwrap();
-        let prove = || {
-            prepared
-                .ensure_proof(&db, &pir, &NoopProgressReporter)
-                .unwrap()
+        let expected_count = if receipts.iter().any(|(kind, _)| matches!(kind, Change)) {
+            2
+        } else {
+            1
         };
-        let generated = prove();
-        assert_eq!(generated.status, delegate::DelegationProofStatus::Generated);
-        assert_eq!(prove().status, delegate::DelegationProofStatus::Reused);
-        let request = prepared.signing_request(&db).unwrap();
-        let usk = crate::backend::zcash_keys::keys::UnifiedSpendingKey::from_seed(
-            &NETWORK,
-            &[7; 32],
-            AccountId::try_from(request.account_index).unwrap(),
-        )
-        .unwrap();
-        let ask = SpendAuthorizingKey::from(usk.orchard());
-        let alpha = pallas::Scalar::from_repr(request.alpha).unwrap();
-        let signature = ask
-            .randomize(&crate::backend::wallet_randomizer(&alpha))
-            .sign(OsRng, &request.sighash);
-        let signed = prepared
-            .signed_bundle(
+        let mut total = 0;
+        for index in 0..expected_count {
+            let prepared = delegate::prepare_delegation_bundle(
                 &db,
-                setup.pczt_bytes,
-                PreparedSigner::signature((&signature).into(), request.sighash),
+                &wallet.db,
+                PrepareDelegationBundleParams {
+                    lwd: DelegationLwdInputs::from_anchor_tree_state(
+                        NETWORK,
+                        round.clone(),
+                        "Switch",
+                        &wallet.tree,
+                    )
+                    .unwrap(),
+                    session_json: None,
+                    account_uuid: &wallet.account,
+                    voting_hotkey: &hotkey,
+                    bundle_index: index,
+                    bundle_policy: crate::recoverable_bundle_policy_v2(),
+                },
             )
             .unwrap();
-        assert_eq!(signed.bundle_count, 1);
-        assert_eq!(signed.submission.proof, generated.proof.bytes);
-        assert_eq!(signed.submission.sighash, setup.pczt_sighash);
-        assert_eq!(signed.submission.tx1_effects, setup.tx1_effects);
-        assert_eq!(
-            signed.submission.proof_key_fingerprint.unwrap().to_hex(),
-            "f9ef43bf51b1ca0c8aad04faa2f2017f8e4f16cf06432af9740a910930bc64dd"
-        );
+            let setup = prepared.setup(&db, &NoopProgressReporter).unwrap();
+            let prove = || {
+                prepared
+                    .ensure_proof(&db, &pir, &NoopProgressReporter)
+                    .unwrap()
+            };
+            let generated = prove();
+            assert_eq!(generated.status, delegate::DelegationProofStatus::Generated);
+            assert_eq!(prove().status, delegate::DelegationProofStatus::Reused);
+            let request = prepared.signing_request(&db).unwrap();
+            let usk = crate::backend::zcash_keys::keys::UnifiedSpendingKey::from_seed(
+                &NETWORK,
+                &[7; 32],
+                AccountId::try_from(request.account_index).unwrap(),
+            )
+            .unwrap();
+            let ask = SpendAuthorizingKey::from(usk.orchard());
+            let alpha = pallas::Scalar::from_repr(request.alpha).unwrap();
+            let signature = ask
+                .randomize(&crate::backend::wallet_randomizer(&alpha))
+                .sign(OsRng, &request.sighash);
+            let signed = prepared
+                .signed_bundle(
+                    &db,
+                    setup.pczt_bytes,
+                    PreparedSigner::signature((&signature).into(), request.sighash),
+                )
+                .unwrap();
+            assert_eq!(signed.bundle_count as usize, expected_count as usize);
+            assert_eq!(signed.submission.proof, generated.proof.bytes);
+            assert_eq!(signed.submission.sighash, setup.pczt_sighash);
+            assert_eq!(signed.submission.tx1_effects, setup.tx1_effects);
+            assert_eq!(
+                signed.submission.proof_key_fingerprint.unwrap().to_hex(),
+                "e1773ecd2eb8531cc54c1df5b935a978788ef4eea4949cb45a00edf550ecee81"
+            );
+            total += signed.delegated_weight_zatoshi;
+        }
         let expected = receipts
             .iter()
             .filter(|(kind, _)| !matches!(kind, Original))
             .map(|(_, value)| value)
             .sum::<u64>();
-        assert_eq!(signed.delegated_weight_zatoshi, expected);
+        assert_eq!(total, expected);
     }
 }

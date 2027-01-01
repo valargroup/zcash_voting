@@ -28,13 +28,9 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   history through the wallet tip. The LRZ backend is unchanged.
 - Use wallet-libraries 0.3.0-alpha.2 and Common 8.0.0-alpha.12 on the Zakura
   wallet path.
-- Delegation for a switched account keeps the signed transaction at the
-  account's original receiver, while eligible notes, change and padding use the
-  switched key. Signers that derive only the original address can authorize
-  it. This uses the delegation circuit from valargroup/voting-circuits#168,
-  whose verifying key differs on both wallet backends (fingerprint
-  `f9ef43bf51b1ca0c8aad04faa2f2017f8e4f16cf06432af9740a910930bc64dd`). The vote
-  chain must verify with the same key before wallets ship this.
+- Use recoverable bundle policy v2 for switched accounts. Group receipts
+  and change separately and keep padding with TX1 on the original receiver.
+  The delegation verifier and its key remain unchanged.
 - **Breaking:** `zkp1::build_and_prove_delegation` takes the viewing key of the
   receiver the signed transaction spends from as a required argument. Pass the
   account's original Orchard viewing key. It is checked against the notes' key

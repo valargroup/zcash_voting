@@ -3595,7 +3595,7 @@ dependencies = [
 [[package]]
 name = "voting-circuits"
 version = "0.16.1-rc.3"
-source = "git+https://github.com/valargroup/voting-circuits.git?rev=cb1c03b18666002dbbde16d530bdef091e242108#cb1c03b18666002dbbde16d530bdef091e242108"
+source = "git+https://github.com/valargroup/voting-circuits.git?rev=c6b5b7154378e4f4fc216369bd7737a1b1d27816#c6b5b7154378e4f4fc216369bd7737a1b1d27816"
 dependencies = [
  "blake2b_simd",
  "itertools",
@@ -3606,7 +3606,7 @@ dependencies = [
 [[package]]
 name = "voting-crypto-deps"
 version = "0.6.1-rc.3"
-source = "git+https://github.com/valargroup/voting-circuits.git?rev=cb1c03b18666002dbbde16d530bdef091e242108#cb1c03b18666002dbbde16d530bdef091e242108"
+source = "git+https://github.com/valargroup/voting-circuits.git?rev=c6b5b7154378e4f4fc216369bd7737a1b1d27816#c6b5b7154378e4f4fc216369bd7737a1b1d27816"
 dependencies = [
  "halo2_gadgets",
  "halo2_poseidon",

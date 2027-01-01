@@ -396,6 +396,14 @@ fn padded_nullifiers_for_circuit(
         }
     })?)?;
 
+    padding_targets(&fvk, n_real, padded_secrets)
+}
+
+fn padding_targets(
+    fvk: &voting_crypto_deps::orchard::keys::FullViewingKey,
+    n_real: usize,
+    padded_secrets: &[(Vec<u8>, Vec<u8>)],
+) -> Result<Vec<Vec<u8>>, VotingError> {
     let mut out = Vec::with_capacity(padded_secrets.len());
     for (i_pad, (rho_bytes, rseed_bytes)) in padded_secrets.iter().enumerate() {
         let i_slot = n_real + i_pad;
@@ -427,7 +435,7 @@ fn padded_nullifiers_for_circuit(
                 message: format!("padded[{i_pad}] rseed is not valid for the stored rho"),
             }
         })?;
-        let parts = synthetic_padding_note_parts(&fvk, i_slot, rho, rseed).map_err(|e| {
+        let parts = synthetic_padding_note_parts(fvk, i_slot, rho, rseed).map_err(|e| {
             VotingError::Internal {
                 message: format!("synthetic padding slot {i_slot}: {e}"),
             }
@@ -1265,7 +1273,7 @@ impl VotingDb {
                 params.snapshot_height,
             )?;
             // Likewise a bundle whose notes were received at different keys:
-            // its padding could only follow one of them, and no proof exists.
+            // the second receiver must cover all switched notes.
             let notes_receiving_key = crate::zkp1::shared_receiving_key(notes, &stored_network)?;
             (params, stored_network, notes_receiving_key)
         };
@@ -1547,8 +1555,20 @@ impl VotingDb {
             queries::require_bundle_notes(&conn, round_id, wallet_id, bundle_index, notes)?;
             let padded_secrets =
                 queries::load_padded_note_secrets(&conn, round_id, wallet_id, bundle_index)?;
+            // After setup the signed padding uses TX1's original receiver.
+            // A switched note's UFVK cannot reproduce these nullifiers.
             let padded_nullifiers =
-                padded_nullifiers_for_circuit(notes, &padded_secrets, stored_network)?;
+                match queries::prepared_padding(&conn, round_id, wallet_id, bundle_index)? {
+                    Some(saved) => saved,
+                    None if queries::get_round_bundle_policy(&conn, round_id, wallet_id)?
+                        .is_some_and(|p| {
+                            p.planner_version() == crate::note_bundling::BundlePlannerVersion::V2
+                        }) =>
+                    {
+                        Vec::new()
+                    }
+                    None => padded_nullifiers_for_circuit(notes, &padded_secrets, stored_network)?,
+                };
             (params, padded_nullifiers)
         };
         let expected_nf_imt_root = nullifier_imt_root_to_base(&params.nullifier_imt_root)?;
@@ -2002,8 +2022,16 @@ impl VotingDb {
             queries::load_padded_note_secrets(&conn, round_id, wallet_id, bundle_index)?;
         // These are the zero-value circuit-side padded nullifiers derived
         // from the Phase 1 padded-note rho/rseed pairs.
-        let padded_nullifiers =
-            padded_nullifiers_for_circuit(notes, &padded_secrets, stored_network)?;
+        let receiver = crate::zkp1::shared_receiving_key(notes, &stored_network)?;
+        let original = crate::zkp1::tx1_viewing_key(&keys.fvk_bytes, &receiver)?;
+        let padded_nullifiers = padding_targets(&original, notes.len(), &padded_secrets)?;
+        if padded_nullifiers
+            != queries::load_dummy_nullifiers(&conn, round_id, wallet_id, bundle_index)?
+        {
+            return Err(VotingError::InvalidInput {
+                message: "stored padding does not match TX1".into(),
+            });
+        }
 
         // Align witnesses (keyed by commitment) to notes order
         let witness_count = witnesses.len();

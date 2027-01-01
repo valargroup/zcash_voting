@@ -206,7 +206,7 @@ pub(crate) fn shared_receiving_key(
 /// Refuses bytes that are not a 96-byte Orchard full viewing key, and a key
 /// that does not share `ak` and `nk` with `notes_receiving_key`: the proof
 /// can only tie the signed note and the voting notes to one account.
-fn tx1_viewing_key(
+pub(crate) fn tx1_viewing_key(
     tx1_fvk_bytes: &[u8],
     notes_receiving_key: &FullViewingKey,
 ) -> Result<FullViewingKey, VotingError> {
@@ -452,7 +452,7 @@ pub(crate) fn observe_build_and_prove_delegation(
 
         // Check both viewing keys before any note is rebuilt or any proving
         // cache is warmed. TX1 keeps the account's original receiver, while
-        // every voting note and the padding share one receiving key.
+        // switched notes share the second receiver and padding stays with TX1.
         let notes_receiving_key = shared_receiving_key(full_notes, &network)?;
         let fvk = tx1_viewing_key(tx1_fvk_bytes, &notes_receiving_key)?;
 

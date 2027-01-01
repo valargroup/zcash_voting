@@ -429,13 +429,15 @@ pub(crate) fn build_governance_pczt(
             ),
         });
     }
-    // Padding uses the same address derivation as the notes in the snapshot.
-    if receiving_key.to_bytes()[..64] != fvk_96[..64] {
+    // The first receiver is shared by TX1 and padding. Only real notes may switch.
+    let padding_key = crate::zkp1::tx1_viewing_key(&fvk_96, receiving_key)?;
+    if receiving_key.to_bytes() != fvk_96
+        && notes.windows(2).any(|pair| pair[0].scope != pair[1].scope)
+    {
         return Err(VotingError::InvalidInput {
-            message: "TX1 and voting notes must share ak and nk".into(),
+            message: "switched receipts and change require separate bundles".into(),
         });
     }
-    let proof_key = receiving_key.clone();
     for (i_pad, (rho_bytes, rseed_bytes)) in padded_note_secrets.iter().enumerate() {
         use voting_crypto_deps::orchard::note::{RandomSeed, Rho};
         let i = n_real + i_pad;
@@ -466,7 +468,7 @@ pub(crate) fn build_governance_pczt(
                     "padded_note_secrets[{i_pad}].rseed is not valid for the stored rho"
                 ),
             })?;
-        let parts = synthetic_padding_note_parts(&proof_key, i, rho, rseed).map_err(|e| {
+        let parts = synthetic_padding_note_parts(&padding_key, i, rho, rseed).map_err(|e| {
             VotingError::Internal {
                 message: format!("synthetic padding slot {i}: {e}"),
             }

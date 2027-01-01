@@ -52,11 +52,16 @@ replace the saved plan. Keep the original voting database for recovery.
 
 ### Hardware signing
 
-The transaction the signer authorizes spends a note at the account's original
-receiver. The eligible notes, change and padding use the switched receiving
-key. The delegation proof ties both receivers to the account's signing and
-nullifier keys, so a device that derives only the original account address can
-recognize the spend as its own.
+The hardware wallet recognizes the synthetic spend at the original address.
+Padding also uses the original key. The second receiver in the existing proof
+covers either switched receipts or switched change. Both receivers share the
+account's signing and nullifier keys.
+
+Use `recoverable_bundle_policy_v2()` for switched notes. It separates receipts
+and change before rounding each bundle down to a multiple of 0.125 ZEC. For
+example, 1.10 ZEC received and 0.15 ZEC in change count as 1.125 ZEC.
+Two groups below 0.125 ZEC each contribute nothing, even if their combined
+value reaches the threshold. Use the same policy for eligibility and signing.
 
 By default the payment to the voting hotkey is built without an outgoing
 viewing key. Ledger needs one to recover and display that output: enable
@@ -65,10 +70,8 @@ output's recovery data is encrypted with the original account's external
 outgoing viewing key.
 See [the signing transaction](docs/delegation-signing-transaction.md).
 
-The proof comes from the delegation circuit in
-[voting-circuits#168](https://github.com/valargroup/voting-circuits/pull/168).
-Its verifying key differs from the released one, so the vote chain must verify
-with the same key before wallets offer this.
+Separating the two kinds of notes lets the wallet use the released delegation
+verifying key. The circuit does not determine when an account switched.
 
 Confirm the flow on the target device before offering delegation. A successful
 software signature or QR round trip alone does not establish device
