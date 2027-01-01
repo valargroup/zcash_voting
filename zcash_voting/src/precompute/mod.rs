@@ -1207,7 +1207,6 @@ mod pir_tests {
         use pasta_curves::group::ff::PrimeField;
         use pasta_curves::pallas;
         use voting_circuits::delegation::ImtProvider;
-        use voting_crypto_deps::rand::rngs::OsRng;
         use voting_crypto_deps::zip32::{AccountId, Scope};
         use zcash_keys::keys::UnifiedSpendingKey;
 
@@ -1218,17 +1217,12 @@ mod pir_tests {
         let fvk = ufvk.orchard().unwrap().clone();
         let address = fvk.address_at(0u32, Scope::External);
 
-        let mut rng = OsRng;
         let mut notes = Vec::new();
         for position in 0..crate::governance::BUNDLE_NOTE_SLOTS {
-            let (_, _, parent_note) =
-                voting_crypto_deps::dummy_note(&mut rng, None, NoteVersion::V2);
-            let note = voting_crypto_deps::new_note(
+            let note = crate::action::test_wallet_note(
                 address,
                 NoteValue::from_raw(13_000_000),
-                voting_crypto_deps::rho_from_nullifier(parent_note.nullifier(&fvk)),
                 NoteVersion::V3,
-                &mut rng,
             );
             notes.push(
                 NoteInfo::from_orchard_note(

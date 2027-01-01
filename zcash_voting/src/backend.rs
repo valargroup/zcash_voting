@@ -22,10 +22,48 @@ pub(crate) fn orchard_unified_address(
     zcash_keys::address::UnifiedAddress::from_receivers(Some(receiver), None, None, None, None)
 }
 
+// The wallet and the published prover use distinct Common releases. Cross
+// that boundary only through the canonical encodings shared by both.
+pub(crate) fn proof_viewing_key(
+    key: &orchard::keys::FullViewingKey,
+) -> Result<voting_crypto_deps::orchard::keys::FullViewingKey, crate::types::VotingError> {
+    voting_crypto_deps::orchard::keys::FullViewingKey::from_bytes(&key.to_bytes()).ok_or_else(
+        || crate::types::VotingError::InvalidInput {
+            message: "invalid viewing key for delegation".into(),
+        },
+    )
+}
+
+pub(crate) fn proof_spending_key(
+    key: &orchard::keys::SpendingKey,
+) -> Result<voting_crypto_deps::orchard::keys::SpendingKey, crate::types::VotingError> {
+    voting_crypto_deps::orchard::keys::SpendingKey::from_bytes(*key.to_bytes())
+        .into_option()
+        .ok_or_else(|| crate::types::VotingError::InvalidInput {
+            message: "invalid voting hotkey for proving".into(),
+        })
+}
+
+#[cfg(feature = "zakura")]
+type WalletRandomizer = orchard::primitives::redpallas::SpendAuthRandomizer;
+#[cfg(feature = "lrz")]
+type WalletRandomizer = voting_crypto_deps::SpendAuthRandomizer;
+
+/// Converts a canonical voting scalar to the wallet backend’s signing randomizer.
+pub fn wallet_randomizer(alpha: &pasta_curves::pallas::Scalar) -> WalletRandomizer {
+    #[cfg(feature = "zakura")]
+    {
+        use pasta_curves::group::ff::PrimeField;
+        WalletRandomizer::from_bytes(alpha.to_repr()).expect("canonical Pallas scalar")
+    }
+    #[cfg(feature = "lrz")]
+    {
+        *alpha
+    }
+}
+
 /// Returns the canonical 32-byte scalar encoding of a PCZT spend-authorization randomizer.
-pub(crate) fn spend_auth_randomizer_bytes(
-    randomizer: &voting_crypto_deps::SpendAuthRandomizer,
-) -> [u8; 32] {
+pub(crate) fn spend_auth_randomizer_bytes(randomizer: &WalletRandomizer) -> [u8; 32] {
     #[cfg(feature = "zakura")]
     {
         randomizer.to_bytes()

@@ -92,7 +92,6 @@ pub(super) fn ironwood_setup_fixture_with_note_count(
     note_count: usize,
 ) -> (VotingDb, Vec<NoteInfo>, Vec<u8>) {
     use orchard::{note::NoteVersion, value::NoteValue};
-    use voting_crypto_deps::rand::rngs::OsRng;
     use voting_crypto_deps::zip32::{AccountId, Scope};
     use zcash_keys::keys::UnifiedSpendingKey;
 
@@ -103,17 +102,12 @@ pub(super) fn ironwood_setup_fixture_with_note_count(
     let fvk = ufvk.orchard().unwrap().clone();
     let address = fvk.address_at(0u32, Scope::External);
 
-    let mut rng = OsRng;
     let notes = (0..note_count)
         .map(|note_index| {
-            let (_, _, parent_note) =
-                voting_crypto_deps::dummy_note(&mut rng, None, NoteVersion::V3);
-            let note = voting_crypto_deps::new_note(
+            let note = crate::action::test_wallet_note(
                 address,
                 NoteValue::from_raw(13_000_000 - note_index as u64),
-                voting_crypto_deps::rho_from_nullifier(parent_note.nullifier(&fvk)),
                 NoteVersion::V3,
-                &mut rng,
             );
             NoteInfo::from_orchard_note(
                 &note,

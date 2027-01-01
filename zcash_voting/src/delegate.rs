@@ -1671,6 +1671,9 @@ impl PreparedDelegationBundle {
         operation_result
     }
 
+    /// For switched accounts the signer must recognize the switched recipient
+    /// as its own. A signer deriving only the original address rejects the spend.
+    ///
     /// Builds or reloads the exact Keystone signing request, including after
     /// background proof generation or restart. Legacy setup without its original
     /// PCZT returns [`VotingError::DelegationPcztUnavailable`]. Concurrent setup
@@ -1721,7 +1724,9 @@ impl PreparedDelegationBundle {
 /// Loads account keys needed by delegation PCZT construction from a wallet DB.
 ///
 /// `account_uuid` must be a UUID string for an account in `db`. The account
-/// must have ZIP-32 derivation metadata, a UFVK, and an Orchard component.
+/// must have ZIP-32 derivation metadata for signing. Zakura requires a registered
+/// switched Ironwood viewing key, even if the account has an original Orchard
+/// key. LRZ uses the Orchard component of the account's unified full viewing key.
 ///
 /// # Errors
 ///
@@ -1767,12 +1772,21 @@ where
                 .ok_or_else(|| VotingError::InvalidInput {
                     message: "voting account has no ZIP-32 derivation metadata".to_string(),
                 })?;
-        let ufvk = account.ufvk().ok_or_else(|| VotingError::InvalidInput {
-            message: "voting account has no UFVK".to_string(),
+        // The signing path stays with the account. Use the same receiving key
+        // here as in snapshot selection, including for padding and recovery.
+        #[cfg(feature = "zakura")]
+        let orchard_fvk = crate::selection::switched_key(db, account_uuid)?.ok_or_else(|| {
+            VotingError::InvalidInput {
+                message: "voting account has no switched Ironwood key".into(),
+            }
         })?;
-        let orchard_fvk = ufvk.orchard().ok_or_else(|| VotingError::InvalidInput {
-            message: "voting account has no Orchard viewing key".to_string(),
-        })?;
+        #[cfg(feature = "lrz")]
+        let orchard_fvk = account
+            .ufvk()
+            .and_then(|key| key.orchard())
+            .ok_or_else(|| VotingError::InvalidInput {
+                message: "voting account has no Orchard viewing key".to_string(),
+            })?;
 
         Ok(DelegationAccountKeys {
             account_index: u32::from(derivation.account_index()),
@@ -2528,22 +2542,15 @@ mod tests {
     use super::*;
     pub(crate) use crate::backend::pasta_curves;
 
+    use crate::selection::{
+        account_internal_id, insert_orchard_note, insert_voting_note as insert_ironwood_note,
+        setup_voting_account as setup_test_account_for_network,
+    };
     use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
-    use orchard::{
-        note::{NoteVersion, RandomSeed, Rho},
-        value::NoteValue,
-        ValuePool,
-    };
     use rusqlite::{params, Connection};
-    use secrecy::{ExposeSecret, SecretVec};
-    use voting_crypto_deps::zip32::Scope;
-    use zcash_client_backend::data_api::{chain::ChainState, AccountBirthday, WalletWrite};
-    use zcash_client_sqlite::{util::SystemClock, wallet::init::init_wallet_db};
-    use zcash_primitives::block::BlockHash;
+    use zcash_client_sqlite::util::SystemClock;
     use zcash_protocol::consensus::BranchId;
-    use zcash_protocol::consensus::{
-        Network as ZcashNetwork, NetworkConstants, NetworkUpgrade, Parameters,
-    };
+    use zcash_protocol::consensus::{Network as ZcashNetwork, NetworkConstants, Parameters};
 
     const TESTNET_NU6_SNAPSHOT_HEIGHT: u64 = 3_536_500;
     const TESTNET_NU6_BRANCH_ID: u32 = 0x4DEC_4DF0;
@@ -2821,51 +2828,6 @@ mod tests {
         setup_test_account_for_network(conn, Network::Testnet)
     }
 
-    fn setup_test_account_for_network(
-        conn: &mut Connection,
-        network: Network,
-    ) -> (
-        zcash_client_sqlite::AccountUuid,
-        orchard::keys::FullViewingKey,
-    ) {
-        let seed = SecretVec::new(vec![7u8; 32]);
-        let mut db = WalletDb::from_connection(
-            conn,
-            network,
-            SystemClock,
-            voting_crypto_deps::rand::rngs::OsRng,
-        );
-        init_wallet_db(&mut db, Some(SecretVec::new(seed.expose_secret().to_vec()))).unwrap();
-
-        let sapling_height = network
-            .activation_height(NetworkUpgrade::Sapling)
-            .expect("test network has Sapling activation");
-        let birthday = AccountBirthday::from_parts(
-            ChainState::empty(sapling_height - 1, BlockHash([0; 32])),
-            None,
-        );
-        let (account_uuid, usk) = db.create_account("voter", &seed, &birthday, None).unwrap();
-        let orchard_fvk = usk
-            .to_unified_full_viewing_key()
-            .orchard()
-            .expect("test account has Orchard viewing key")
-            .clone();
-
-        (account_uuid, orchard_fvk)
-    }
-
-    fn account_internal_id(
-        conn: &Connection,
-        account_uuid: &zcash_client_sqlite::AccountUuid,
-    ) -> i64 {
-        conn.query_row(
-            "SELECT id FROM accounts WHERE uuid = ?1",
-            params![account_uuid.expose_uuid().as_bytes()],
-            |row| row.get(0),
-        )
-        .unwrap()
-    }
-
     fn prepared_bundle_fixture(bundle_note_infos: Vec<NoteInfo>) -> PreparedDelegationBundle {
         PreparedDelegationBundle {
             round_id: "round-1".to_string(),
@@ -2951,7 +2913,7 @@ mod tests {
 
         let wallet_db = WalletDb::from_connection(
             &conn,
-            Network::Regtest,
+            crate::selection::FixtureParams(Network::Regtest),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -3030,143 +2992,6 @@ mod tests {
             scope: 0,
             ufvk_str: "uview1test".to_string(),
         }
-    }
-
-    fn insert_transaction(conn: &Connection, txid_tag: u8, mined_height: u32) -> i64 {
-        let txid = [txid_tag; 32];
-        conn.execute(
-            "INSERT INTO transactions (txid, mined_height, min_observed_height)
-             VALUES (?1, ?2, ?3)",
-            params![txid, mined_height, mined_height],
-        )
-        .unwrap();
-        conn.last_insert_rowid()
-    }
-
-    fn insert_orchard_note(
-        conn: &Connection,
-        account_ref: i64,
-        orchard_fvk: &orchard::keys::FullViewingKey,
-        note_tag: u8,
-        mined_height: u32,
-        value_zatoshi: u64,
-        commitment_tree_position: u64,
-    ) {
-        insert_note(
-            conn,
-            account_ref,
-            orchard_fvk,
-            note_tag,
-            mined_height,
-            value_zatoshi,
-            commitment_tree_position,
-            ValuePool::Orchard,
-        );
-    }
-
-    fn insert_ironwood_note(
-        conn: &Connection,
-        account_ref: i64,
-        orchard_fvk: &orchard::keys::FullViewingKey,
-        note_tag: u8,
-        mined_height: u32,
-        value_zatoshi: u64,
-        commitment_tree_position: u64,
-    ) {
-        insert_note(
-            conn,
-            account_ref,
-            orchard_fvk,
-            note_tag,
-            mined_height,
-            value_zatoshi,
-            commitment_tree_position,
-            ValuePool::Ironwood,
-        );
-    }
-
-    fn insert_note(
-        conn: &Connection,
-        account_ref: i64,
-        orchard_fvk: &orchard::keys::FullViewingKey,
-        note_tag: u8,
-        mined_height: u32,
-        value_zatoshi: u64,
-        commitment_tree_position: u64,
-        pool: ValuePool,
-    ) {
-        let (table_prefix, note_version) = match pool {
-            ValuePool::Orchard => ("orchard", NoteVersion::V2),
-            ValuePool::Ironwood => ("ironwood", NoteVersion::V3),
-        };
-        let transaction_id = insert_transaction(conn, note_tag, mined_height);
-        let note = test_note_with_version(orchard_fvk, note_tag, value_zatoshi, note_version);
-        let nullifier = note.nullifier(orchard_fvk);
-
-        conn.execute(
-            &format!(
-                "INSERT INTO {table_prefix}_received_notes (
-                transaction_id, action_index, account_id, diversifier, value, rho, rseed,
-                nf, is_change, commitment_tree_position, recipient_key_scope, note_version
-             )
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, 0, ?10)"
-            ),
-            params![
-                transaction_id,
-                i64::from(note_tag),
-                account_ref,
-                note.recipient().diversifier().as_array(),
-                value_zatoshi,
-                note.rho().to_bytes(),
-                note.rseed().as_bytes(),
-                nullifier.to_bytes(),
-                commitment_tree_position,
-                note_version_code(note_version),
-            ],
-        )
-        .unwrap();
-    }
-
-    fn test_note_with_version(
-        orchard_fvk: &orchard::keys::FullViewingKey,
-        note_tag: u8,
-        value_zatoshi: u64,
-        note_version: NoteVersion,
-    ) -> orchard::Note {
-        let recipient = orchard_fvk.address_at(u64::from(note_tag), Scope::External);
-        let rho = rho_from_nonce(u64::from(note_tag) + 1);
-
-        for seed_nonce in 1..10_000 {
-            let mut seed = [0u8; 32];
-            seed[..8].copy_from_slice(&(seed_nonce + u64::from(note_tag) * 10_000).to_le_bytes());
-            if let Some(rseed) = Option::<RandomSeed>::from(RandomSeed::from_bytes(seed, &rho)) {
-                if let Some(note) = Option::<orchard::Note>::from(orchard::Note::from_parts(
-                    recipient,
-                    NoteValue::from_raw(value_zatoshi),
-                    rho,
-                    rseed,
-                    note_version,
-                )) {
-                    return note;
-                }
-            }
-        }
-
-        panic!("failed to generate valid Orchard note fixture");
-    }
-
-    fn note_version_code(version: NoteVersion) -> u8 {
-        match version {
-            NoteVersion::V2 => 2,
-            NoteVersion::V3 => 3,
-        }
-    }
-
-    fn rho_from_nonce(nonce: u64) -> Rho {
-        let mut bytes = [0u8; 32];
-        bytes[..8].copy_from_slice(&nonce.to_le_bytes());
-        Option::<Rho>::from(Rho::from_bytes(&bytes))
-            .expect("small integers are valid pallas base field elements")
     }
 
     #[test]
@@ -3442,7 +3267,7 @@ mod tests {
 
         let db = WalletDb::from_connection(
             &conn,
-            Network::Regtest,
+            crate::selection::FixtureParams(Network::Regtest),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -3459,6 +3284,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(inputs.anchor_tree_state_bytes, vec![0xAA, 0xBB]);
+        assert_eq!(inputs.delegation_keys.fvk_bytes, orchard_fvk.to_bytes());
         assert_eq!(inputs.round_note_infos.len(), 2);
         assert_eq!(inputs.round_note_infos[0].position, 3);
         assert_eq!(inputs.round_note_infos[1].position, 7);
@@ -3480,7 +3306,7 @@ mod tests {
         let (account_uuid, _) = setup_test_account_for_network(&mut conn, Network::Regtest);
         let db = WalletDb::from_connection(
             &conn,
-            Network::Regtest,
+            crate::selection::FixtureParams(Network::Regtest),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );

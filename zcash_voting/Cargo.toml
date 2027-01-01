@@ -32,6 +32,8 @@ zakura = [
     "dep:zakura-client-sqlite-pin",
     "dep:zakura-pczt-pin",
     "dep:zcash_protocol",
+    "dep:zcash_address",
+    "dep:wallet-note-encryption",
 ]
 test-fixtures = []
 
@@ -82,13 +84,14 @@ voting-circuits = { workspace = true }
 nonempty = "0.11"
 
 zcash_protocol = { workspace = true, optional = true }
+zcash_address = { package = "zakura-address", version = "=8.0.0-alpha.12", default-features = false, optional = true }
+wallet-note-encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.12", default-features = false, optional = true }
 lrz_zcash_protocol = { workspace = true, optional = true }
-zakura-wallet-lib = { version = "=0.2.0-rc.14", default-features = false }
-# Pin the wallet crates the facade was tested with. Its prerelease requirements
-# also accept later rcs, which can move to another Common family.
-zakura-client-backend-pin = { package = "zakura-client-backend", version = "=0.2.0-rc.14", default-features = false, optional = true }
-zakura-client-sqlite-pin = { package = "zakura-client-sqlite", version = "=0.2.0-rc.14", default-features = false, optional = true }
-zakura-pczt-pin = { package = "zakura-pczt", version = "=0.2.0-rc.9", default-features = false, optional = true }
+zakura-wallet-lib = { version = "=0.3.0-alpha.2", default-features = false }
+# Keep the facade and its wallet crates on the same tested prerelease.
+zakura-client-backend-pin = { package = "zakura-client-backend", version = "=0.3.0-alpha.2", default-features = false, optional = true }
+zakura-client-sqlite-pin = { package = "zakura-client-sqlite", version = "=0.3.0-alpha.2", default-features = false, optional = true }
+zakura-pczt-pin = { package = "zakura-pczt", version = "=0.3.0-alpha.2", default-features = false, optional = true }
 uuid = "1.23.1"
 
 [dev-dependencies]

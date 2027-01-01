@@ -366,7 +366,7 @@ impl Parameters for Network {
                 // Regtest mirrors the Zebra/Zakura fixtures that activate NU7 at height 11.
                 NetworkUpgrade::Nu7 => Some(BlockHeight::from_u32(REGTEST_NU7_ACTIVATION_HEIGHT)),
                 #[cfg(feature = "zakura")]
-                NetworkUpgrade::Nu8 => None,
+                NetworkUpgrade::Nu8 | NetworkUpgrade::Nu9 => None,
             },
         }
     }
@@ -1442,7 +1442,6 @@ mod tests {
     use crate::governance::BALLOT_DIVISOR;
     use orchard::note::{ExtractedNoteCommitment, NoteVersion};
     use orchard::value::NoteValue;
-    use voting_crypto_deps::rand::rngs::OsRng;
     use voting_crypto_deps::zip32::{AccountId, Scope};
     use zcash_keys::keys::UnifiedSpendingKey;
     use zcash_protocol::consensus::TEST_NETWORK;
@@ -1574,8 +1573,11 @@ mod tests {
         let fvk = ufvk.orchard().unwrap().clone();
         let address = fvk.address_at(0u32, Scope::External);
 
-        let mut rng = OsRng;
-        let note = test_note(&fvk, address, NoteVersion::V3, &mut rng);
+        let note = crate::action::test_wallet_note(
+            address,
+            NoteValue::from_raw(12_500_000),
+            NoteVersion::V3,
+        );
 
         let note_info =
             NoteInfo::from_orchard_note(&note, 42, Scope::External, &ufvk, &TEST_NETWORK).unwrap();
@@ -1610,8 +1612,11 @@ mod tests {
         let fvk = ufvk.orchard().unwrap().clone();
         let address = fvk.address_at(0u32, Scope::External);
 
-        let mut rng = OsRng;
-        let note = test_note(&fvk, address, NoteVersion::V2, &mut rng);
+        let note = crate::action::test_wallet_note(
+            address,
+            NoteValue::from_raw(12_500_000),
+            NoteVersion::V2,
+        );
 
         let err = NoteInfo::from_orchard_note(&note, 42, Scope::External, &ufvk, &TEST_NETWORK)
             .expect_err("Orchard/V2 notes are not eligible for voting");
@@ -1620,22 +1625,6 @@ mod tests {
             err.to_string().contains("requires Ironwood/V3 notes"),
             "{err}"
         );
-    }
-
-    fn test_note(
-        fvk: &orchard::keys::FullViewingKey,
-        address: orchard::Address,
-        version: NoteVersion,
-        rng: &mut OsRng,
-    ) -> orchard::Note {
-        let (_, _, parent_note) = voting_crypto_deps::dummy_note(&mut *rng, None, NoteVersion::V2);
-        voting_crypto_deps::new_note(
-            address,
-            NoteValue::from_raw(12_500_000),
-            voting_crypto_deps::rho_from_nullifier(parent_note.nullifier(fvk)),
-            version,
-            rng,
-        )
     }
 
     #[test]

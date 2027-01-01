@@ -6,6 +6,29 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+### Added
+
+- `zcash_voting::backend::wallet_randomizer` converts a delegation signing
+  randomizer to the wallet backend's type. Software signers that randomize the
+  account signing key themselves must use it, because the Zakura wallet and the
+  prover now use different Common releases.
+
+### Changed
+
+- **Breaking:** On the Zakura wallet path, note selection for an account with
+  a switched key returns an error when the wallet's consensus parameters have
+  no NU9 activation height. The built-in `Network` values have none in this
+  release, so a host must pass the parameters its wallet scanner uses, as on a
+  private fork. `SqliteWalletDbOpener` is now generic over those parameters
+  and `selection::select_notes_with_lwd` accepts any `Parameters` type. Code
+  that passes `Network` still compiles.
+- Zakura wallets delegate only unspent Ironwood notes received at the account's
+  registered switched key by the snapshot height. Original notes and one-time
+  receivers contribute no voting weight. NU9 snapshots require complete hybrid
+  history through the wallet tip. The LRZ backend is unchanged.
+- Use wallet-libraries 0.3.0-alpha.2 and Common 8.0.0-alpha.12 on the Zakura
+  wallet path. The delegation circuit and verification key are unchanged.
+
 ### Fixed
 
 - Retry initial share delivery when a helper has yet to apply the block

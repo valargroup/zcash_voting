@@ -237,6 +237,18 @@ fn make_note(
     Ok((note.expect("is_some checked above"), rseed_bytes))
 }
 
+#[cfg(test)]
+pub(crate) fn test_wallet_note(
+    addr: Address,
+    value: NoteValue,
+    version: NoteVersion,
+) -> orchard::Note {
+    let mut rng = rand::rngs::OsRng;
+    make_note(addr, value, random_rho(&mut rng), &mut rng, version)
+        .unwrap()
+        .0
+}
+
 /// Construct a 1-zatoshi governance note for the selected shielded protocol.
 ///
 /// The signed note uses value 1 so Keystone renders a non-zero governance action.
@@ -416,7 +428,9 @@ pub(crate) fn build_governance_pczt(
             ),
         });
     }
+    let proof_key = crate::backend::proof_viewing_key(&fvk)?;
     for (i_pad, (rho_bytes, rseed_bytes)) in padded_note_secrets.iter().enumerate() {
+        use voting_crypto_deps::orchard::note::{RandomSeed, Rho};
         let i = n_real + i_pad;
         let rho_arr: [u8; 32] =
             rho_bytes
@@ -445,7 +459,7 @@ pub(crate) fn build_governance_pczt(
                     "padded_note_secrets[{i_pad}].rseed is not valid for the stored rho"
                 ),
             })?;
-        let parts = synthetic_padding_note_parts(&fvk, i, rho, rseed).map_err(|e| {
+        let parts = synthetic_padding_note_parts(&proof_key, i, rho, rseed).map_err(|e| {
             VotingError::Internal {
                 message: format!("synthetic padding slot {i}: {e}"),
             }
@@ -896,7 +910,10 @@ mod tests {
         value::ValueCommitment,
         Action,
     };
+    #[cfg(feature = "lrz")]
     use voting_crypto_deps::zcash_note_encryption::try_output_recovery_with_ovk;
+    #[cfg(feature = "zakura")]
+    use wallet_note_encryption::try_output_recovery_with_ovk;
     use zcash_protocol::consensus::BranchId;
 
     fn mock_note() -> NoteInfo {
@@ -1229,6 +1246,10 @@ mod tests {
 
     #[test]
     fn test_build_governance_pczt_padded_slots_match_synthetic_circuit_slots() {
+        use voting_crypto_deps::orchard::{
+            keys::FullViewingKey,
+            note::{RandomSeed, Rho},
+        };
         let note = mock_note();
         let params = mock_nu6_3_params();
         let fvk_bytes = mock_fvk_bytes();

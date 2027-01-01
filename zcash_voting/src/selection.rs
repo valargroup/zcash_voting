@@ -1,4 +1,7 @@
 //! Wallet note selection helpers for voting snapshots.
+//!
+//! Zakura wallets delegate only Ironwood notes received at the account's
+//! registered switched key. Original and one-time receivers are excluded.
 
 #[allow(unused_imports)]
 pub(crate) use crate::backend::{
@@ -127,6 +130,8 @@ where
 }
 
 /// Selects voting-eligible notes and fetches the real snapshot anchor.
+/// Pass the same network parameters used to scan the wallet, including the
+/// NU9 activation height for switched notes.
 ///
 /// Fetches the anchor before opening the wallet database so async API futures
 /// do not hold a non-`Send` database handle across an `.await`.
@@ -139,7 +144,7 @@ pub async fn select_notes_with_lwd(
     voting_db: &VotingDb,
     db_path: &str,
     lightwalletd_url: &str,
-    network: Network,
+    network: impl Parameters,
     snapshot_height: u64,
 ) -> Result<SelectedNotes, VotingError> {
     observe_select_notes_with_lwd(
@@ -157,7 +162,7 @@ pub(crate) async fn observe_select_notes_with_lwd(
     voting_db: &VotingDb,
     db_path: &str,
     lightwalletd_url: &str,
-    network: Network,
+    network: impl Parameters,
     snapshot_height: u64,
     observations: &crate::ObservationScope,
 ) -> Result<SelectedNotes, VotingError> {
@@ -173,6 +178,11 @@ pub(crate) async fn observe_select_notes_with_lwd(
         let conn = rusqlite::Connection::open(db_path).map_err(|e| VotingError::Internal {
             message: format!("failed to open wallet database: {e}"),
         })?;
+        let voting_network = match network.network_type() {
+            zcash_protocol::consensus::NetworkType::Main => Network::Mainnet,
+            zcash_protocol::consensus::NetworkType::Test => Network::Testnet,
+            zcash_protocol::consensus::NetworkType::Regtest => Network::Regtest,
+        };
         let wallet_db = WalletDb::from_connection(
             conn,
             network,
@@ -181,7 +191,7 @@ pub(crate) async fn observe_select_notes_with_lwd(
         );
         observe_select_notes_with_wallet_db(
             &wallet_db,
-            network,
+            voting_network,
             &wallet_id,
             snapshot_height,
             anchor_tree_state,
@@ -513,6 +523,36 @@ where
     })
 }
 
+#[cfg(feature = "zakura")]
+pub(crate) fn switched_key<C: Borrow<rusqlite::Connection>, P: Parameters, CL, R>(
+    db: &WalletDb<C, P, CL, R>,
+    account: AccountUuid,
+) -> Result<Option<orchard::keys::FullViewingKey>, VotingError> {
+    db.get_switched_ironwood_keys()
+        .map(|mut keys| keys.remove(&account))
+        .map_err(|e| VotingError::Internal {
+            message: format!("failed to read switched Ironwood key: {e}"),
+        })
+}
+
+/// Keep the receiving key in the existing note identity so that reconstruction,
+/// padding, signing and recovery agree on the same address derivation.
+#[cfg(feature = "zakura")]
+fn switched_ufvk(
+    key: orchard::keys::FullViewingKey,
+) -> Result<crate::backend::zcash_keys::keys::UnifiedFullViewingKey, VotingError> {
+    use zcash_address::unified::{Encoding as _, Fvk, Revision, Ufvk, Uitem};
+    let invalid = || VotingError::InvalidInput {
+        message: "invalid switched Ironwood viewing key".into(),
+    };
+    let encoded = Ufvk::try_from_items(
+        Revision::R0,
+        vec![Uitem::Data(Fvk::Orchard(key.to_bytes()))],
+    )
+    .map_err(|_| invalid())?;
+    crate::backend::zcash_keys::keys::UnifiedFullViewingKey::parse(&encoded).map_err(|_| invalid())
+}
+
 fn select_snapshot_note_entries<C, P, CL, R>(
     db: &WalletDb<C, P, CL, R>,
     account_uuid: &str,
@@ -537,35 +577,74 @@ where
         .ok_or_else(|| VotingError::InvalidInput {
             message: "voting account not found".to_string(),
         })?;
+    let voting_protocol = VotingShieldedProtocol::for_height(db.params(), snapshot_height)?;
+    let voting_note_version = voting_protocol.note_version();
+
+    // Only the Zakura backend has key switches. Never fall back to the
+    // original account key when the wallet has no switched balance.
+    #[cfg(feature = "zakura")]
+    let switched =
+        switched_key(db, account_id)?.ok_or(VotingError::NoSpendableNotes { snapshot_height })?;
+    #[cfg(feature = "zakura")]
+    let nu9 = db
+        .params()
+        .activation_height(zcash_protocol::consensus::NetworkUpgrade::Nu9)
+        .ok_or_else(|| VotingError::InvalidInput {
+            message: "switched voting requires the wallet's NU9 activation height".into(),
+        })?;
+    #[cfg(feature = "zakura")]
+    if snapshot_block_height >= nu9 {
+        use zcash_client_backend::data_api::HybridHistory;
+        // Compact-only scans can advance the ordinary scan height without
+        // discovering switched payments. The wallet currently certifies coverage
+        // through its known tip, so a gap after the snapshot also delays selection.
+        let covered = db
+            .hybrid_coverage(account_id)
+            .map_err(|e| VotingError::Internal {
+                message: format!("failed to check hybrid history: {e}"),
+            })?;
+        if !covered || wallet_fully_scanned_height(db)? < snapshot_height {
+            return Err(VotingError::InvalidInput {
+                message: format!("finish syncing hybrid history before voting at snapshot height {snapshot_height}"),
+            });
+        }
+    }
+    #[cfg(feature = "zakura")]
+    let ufvk = &switched_ufvk(switched)?;
+    #[cfg(feature = "zakura")]
+    let selected = db.get_unspent_switched_ironwood_notes_at_historical_height(
+        account.id(),
+        snapshot_block_height,
+    );
+
+    #[cfg(feature = "lrz")]
     let ufvk = account.ufvk().ok_or_else(|| VotingError::InvalidInput {
         message: "voting account has no UFVK".to_string(),
     })?;
-    if ufvk.orchard().is_none() {
-        return Err(VotingError::InvalidInput {
-            message: "voting account has no Orchard viewing key".to_string(),
-        });
-    }
-
-    let voting_protocol = VotingShieldedProtocol::for_height(db.params(), snapshot_height)?;
-    let voting_note_version = voting_protocol.note_version();
-    let selected = db
-        .get_unspent_ironwood_notes_at_historical_height(account.id(), snapshot_block_height)
-        .map_err(|e| VotingError::Internal {
-            message: format!(
-                "failed to select unspent shielded voting notes at snapshot height: {e}"
-            ),
-        })?;
+    #[cfg(feature = "lrz")]
+    let selected =
+        db.get_unspent_ironwood_notes_at_historical_height(account.id(), snapshot_block_height);
+    let selected = selected.map_err(|e| VotingError::Internal {
+        message: format!("failed to select unspent shielded voting notes at snapshot height: {e}"),
+    })?;
     let mut notes = Vec::new();
     for note in selected
         .into_iter()
         .filter(|note| note.note().version() == voting_note_version)
     {
-        // A note received at a one-time key, such as a Vizor swap payout or
-        // refund, has a receiving key the delegation proof can't rebuild
-        // from the account key. Leave it out rather than fail the bundle.
         #[cfg(feature = "zakura")]
-        if note.one_time_key_id().is_some() {
-            continue;
+        {
+            if note.one_time_key_id().is_some() {
+                continue;
+            }
+            let recipient = note.note().recipient();
+            if !ufvk.orchard().is_some_and(|key| {
+                key.address(recipient.diversifier(), note.spending_key_scope()) == recipient
+            }) {
+                return Err(VotingError::InvalidInput {
+                    message: "Ironwood recipient does not match the switched key and scope".into(),
+                });
+            }
         }
         let value = note.note().value().inner();
         let position = u64::from(note.note_commitment_tree_position());
@@ -707,7 +786,15 @@ fn parse_account_uuid(account_uuid: &str) -> Result<AccountUuid, VotingError> {
 mod one_time_key_tests;
 
 #[cfg(test)]
+pub(crate) use tests::{
+    account_internal_id, insert_orchard_note, insert_voting_note, setup_voting_account,
+    FixtureParams,
+};
+
+#[cfg(test)]
 mod tests {
+    #[cfg(feature = "zakura")]
+    pub(super) mod switched;
     use super::*;
 
     use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
@@ -724,17 +811,35 @@ mod tests {
     use zcash_primitives::block::BlockHash;
     use zcash_protocol::consensus::{NetworkUpgrade, Parameters};
 
+    // Synthetic snapshots that only exercise note selection predate hybrid scanning.
+    #[derive(Clone, Copy)]
+    pub(crate) struct FixtureParams(pub(crate) Network);
+
+    impl Parameters for FixtureParams {
+        fn network_type(&self) -> zcash_protocol::consensus::NetworkType {
+            self.0.network_type()
+        }
+
+        fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
+            #[cfg(feature = "zakura")]
+            if nu == NetworkUpgrade::Nu9 {
+                return Some(u32::MAX.into());
+            }
+            self.0.activation_height(nu)
+        }
+    }
+
     #[test]
     fn select_snapshot_notes_returns_snapshot_eligible_ironwood_notes() {
         let network = crate::Network::Regtest;
         let snapshot_height = u64::from(crate::types::REGTEST_NU6_3_ACTIVATION_HEIGHT);
         let divisor = crate::governance::BALLOT_DIVISOR;
         let mut conn = Connection::open_in_memory().unwrap();
-        let (account_uuid, orchard_fvk) = setup_test_account(&mut conn, network);
+        let (account_uuid, orchard_fvk) = setup_voting_account(&mut conn, network);
         let account_ref = account_internal_id(&conn, &account_uuid);
 
         let selected_before_snapshot =
-            insert_ironwood_note(&conn, account_ref, &orchard_fvk, 1, 8, divisor, 3);
+            insert_voting_note(&conn, account_ref, &orchard_fvk, 1, 8, divisor, 3);
         let spent_after_snapshot_tx = insert_transaction(&conn, 11, 15);
         conn.execute(
             "INSERT INTO ironwood_received_note_spends (ironwood_received_note_id, transaction_id)
@@ -743,12 +848,12 @@ mod tests {
         )
         .unwrap();
 
-        insert_ironwood_note(&conn, account_ref, &orchard_fvk, 2, 9, divisor * 2 + 1, 7);
-        insert_ironwood_note(&conn, account_ref, &orchard_fvk, 3, 9, divisor - 1, 8);
-        insert_ironwood_note(&conn, account_ref, &orchard_fvk, 4, 16, divisor, 9);
+        insert_voting_note(&conn, account_ref, &orchard_fvk, 2, 9, divisor * 2 + 1, 7);
+        insert_voting_note(&conn, account_ref, &orchard_fvk, 3, 9, divisor - 1, 8);
+        insert_voting_note(&conn, account_ref, &orchard_fvk, 4, 16, divisor, 9);
 
         let spent_before_snapshot =
-            insert_ironwood_note(&conn, account_ref, &orchard_fvk, 5, 8, divisor * 3, 10);
+            insert_voting_note(&conn, account_ref, &orchard_fvk, 5, 8, divisor * 3, 10);
         let spent_before_snapshot_tx = insert_transaction(&conn, 12, 9);
         conn.execute(
             "INSERT INTO ironwood_received_note_spends (ironwood_received_note_id, transaction_id)
@@ -760,7 +865,7 @@ mod tests {
         mark_scanned_through(&conn, 0, snapshot_height);
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -796,16 +901,16 @@ mod tests {
         let snapshot_height = 10;
         let divisor = crate::governance::BALLOT_DIVISOR;
         let mut conn = Connection::open_in_memory().unwrap();
-        let (account_uuid, orchard_fvk) = setup_test_account(&mut conn, network);
+        let (account_uuid, orchard_fvk) = setup_voting_account(&mut conn, network);
         let account_ref = account_internal_id(&conn, &account_uuid);
 
         insert_orchard_note(&conn, account_ref, &orchard_fvk, 1, 8, divisor, 3);
-        insert_ironwood_note(&conn, account_ref, &orchard_fvk, 2, 10, divisor * 2, 4);
+        insert_voting_note(&conn, account_ref, &orchard_fvk, 2, 10, divisor * 2, 4);
 
         mark_scanned_through(&conn, 0, snapshot_height);
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -831,12 +936,12 @@ mod tests {
         let snapshot_height = u64::from(crate::types::REGTEST_NU6_3_ACTIVATION_HEIGHT);
         let divisor = crate::governance::BALLOT_DIVISOR;
         let mut conn = Connection::open_in_memory().unwrap();
-        let (account_uuid, orchard_fvk) = setup_test_account(&mut conn, network);
+        let (account_uuid, orchard_fvk) = setup_voting_account(&mut conn, network);
         let account_ref = account_internal_id(&conn, &account_uuid);
         let note_value = (divisor / crate::governance::BUNDLE_NOTE_SLOTS as u64) + 1;
 
         for note_tag in 1..=crate::governance::BUNDLE_NOTE_SLOTS {
-            insert_ironwood_note(
+            insert_voting_note(
                 &conn,
                 account_ref,
                 &orchard_fvk,
@@ -850,7 +955,7 @@ mod tests {
         mark_scanned_through(&conn, 0, snapshot_height);
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -880,7 +985,7 @@ mod tests {
 
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -932,14 +1037,14 @@ mod tests {
         let network = crate::Network::Regtest;
         let snapshot_height = 9;
         let mut conn = Connection::open_in_memory().unwrap();
-        let (account_uuid, orchard_fvk) = setup_test_account(&mut conn, network);
+        let (account_uuid, orchard_fvk) = setup_voting_account(&mut conn, network);
         let account_ref = account_internal_id(&conn, &account_uuid);
         insert_orchard_note(&conn, account_ref, &orchard_fvk, 1, 8, 1, 3);
 
         mark_scanned_through(&conn, 0, snapshot_height - 1);
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -991,16 +1096,16 @@ mod tests {
         let snapshot_height = u64::from(crate::types::REGTEST_NU6_3_ACTIVATION_HEIGHT);
         let divisor = crate::governance::BALLOT_DIVISOR;
         let mut conn = Connection::open_in_memory().unwrap();
-        let (account_uuid, orchard_fvk) = setup_test_account(&mut conn, network);
+        let (account_uuid, orchard_fvk) = setup_voting_account(&mut conn, network);
         let account_ref = account_internal_id(&conn, &account_uuid);
 
-        insert_ironwood_note(&conn, account_ref, &orchard_fvk, 1, 8, divisor, 9);
-        insert_ironwood_note(&conn, account_ref, &orchard_fvk, 2, 8, divisor * 2, 4);
-        insert_ironwood_note(&conn, account_ref, &orchard_fvk, 3, 16, divisor * 3, 1);
+        insert_voting_note(&conn, account_ref, &orchard_fvk, 1, 8, divisor, 9);
+        insert_voting_note(&conn, account_ref, &orchard_fvk, 2, 8, divisor * 2, 4);
+        insert_voting_note(&conn, account_ref, &orchard_fvk, 3, 16, divisor * 3, 1);
 
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -1031,7 +1136,7 @@ mod tests {
         mark_scanned_through(&conn, 0, snapshot_height);
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -1075,13 +1180,13 @@ mod tests {
         let snapshot_height = u64::from(crate::types::REGTEST_NU6_3_ACTIVATION_HEIGHT);
         let divisor = crate::governance::BALLOT_DIVISOR;
         let mut conn = Connection::open_in_memory().unwrap();
-        let (account_uuid, orchard_fvk) = setup_test_account(&mut conn, network);
+        let (account_uuid, orchard_fvk) = setup_voting_account(&mut conn, network);
         let account_ref = account_internal_id(&conn, &account_uuid);
-        insert_ironwood_note(&conn, account_ref, &orchard_fvk, 1, 8, divisor, 7);
+        insert_voting_note(&conn, account_ref, &orchard_fvk, 1, 8, divisor, 7);
 
         let db = WalletDb::from_connection(
             &conn,
-            network,
+            FixtureParams(network),
             SystemClock,
             voting_crypto_deps::rand::rngs::OsRng,
         );
@@ -1177,7 +1282,7 @@ mod tests {
         }
     }
 
-    pub(super) fn account_internal_id(
+    pub(crate) fn account_internal_id(
         conn: &Connection,
         account_uuid: &zcash_client_sqlite::AccountUuid,
     ) -> i64 {
@@ -1223,7 +1328,7 @@ mod tests {
         }
     }
 
-    fn insert_orchard_note(
+    pub(crate) fn insert_orchard_note(
         conn: &Connection,
         account_ref: i64,
         orchard_fvk: &orchard::keys::FullViewingKey,
@@ -1244,7 +1349,7 @@ mod tests {
         )
     }
 
-    pub(super) fn insert_ironwood_note(
+    pub(crate) fn insert_voting_note(
         conn: &Connection,
         account_ref: i64,
         orchard_fvk: &orchard::keys::FullViewingKey,
@@ -1253,7 +1358,7 @@ mod tests {
         value_zatoshi: u64,
         commitment_tree_position: u64,
     ) -> i64 {
-        insert_note(
+        let id = insert_note(
             conn,
             account_ref,
             orchard_fvk,
@@ -1262,10 +1367,22 @@ mod tests {
             value_zatoshi,
             commitment_tree_position,
             ValuePool::Ironwood,
+        );
+        #[cfg(feature = "zakura")]
+        conn.execute(
+            "UPDATE ironwood_received_notes SET switched_recipient = ?1 WHERE id = ?2",
+            params![
+                orchard_fvk
+                    .address_at(u64::from(note_tag), Scope::External)
+                    .to_raw_address_bytes(),
+                id
+            ],
         )
+        .unwrap();
+        id
     }
 
-    fn insert_note(
+    pub(super) fn insert_note(
         conn: &Connection,
         account_ref: i64,
         orchard_fvk: &orchard::keys::FullViewingKey,
@@ -1306,6 +1423,18 @@ mod tests {
         )
         .unwrap();
         conn.last_insert_rowid()
+    }
+
+    pub(crate) fn setup_voting_account(
+        conn: &mut Connection,
+        network: Network,
+    ) -> (AccountUuid, orchard::keys::FullViewingKey) {
+        let (account, original) = setup_test_account(conn, network);
+        #[cfg(feature = "zakura")]
+        let voting_key = switched::register_key(conn, network, account, &original);
+        #[cfg(feature = "lrz")]
+        let voting_key = original;
+        (account, voting_key)
     }
 
     pub(super) fn setup_test_account(

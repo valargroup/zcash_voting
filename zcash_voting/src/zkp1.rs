@@ -1,6 +1,7 @@
 #[allow(unused_imports)]
-pub(crate) use crate::backend::{halo2_proofs, orchard, pasta_curves, zcash_keys};
+pub(crate) use crate::backend::{halo2_proofs, pasta_curves, zcash_keys};
 use std::collections::HashMap;
+use voting_crypto_deps::orchard;
 
 use halo2_proofs::{
     plonk,
@@ -164,12 +165,11 @@ fn reconstruct_note(
         }
     })?;
 
-    let fvk = ufvk
-        .orchard()
-        .ok_or_else(|| VotingError::Internal {
+    let fvk = crate::backend::proof_viewing_key(ufvk.orchard().ok_or_else(|| {
+        VotingError::Internal {
             message: "UFVK has no Orchard component".into(),
-        })?
-        .clone();
+        }
+    })?)?;
 
     let scope = match full_note.scope {
         0 => Scope::External,
@@ -705,7 +705,7 @@ mod tests {
         let usk = UnifiedSpendingKey::from_seed(network, &seed, account).unwrap();
         let ufvk = usk.to_unified_full_viewing_key();
         let ufvk_str = crate::backend::encode_full_viewing_key(&ufvk, network).unwrap();
-        let fvk = ufvk.orchard().unwrap().clone();
+        let fvk = crate::backend::proof_viewing_key(ufvk.orchard().unwrap()).unwrap();
         (ufvk_str, fvk)
     }
 
@@ -769,7 +769,7 @@ mod tests {
         version: NoteVersion,
     ) -> orchard::Note {
         let ufvk = UnifiedFullViewingKey::decode(network, &full_note.ufvk_str).unwrap();
-        let fvk = ufvk.orchard().unwrap().clone();
+        let fvk = crate::backend::proof_viewing_key(ufvk.orchard().unwrap()).unwrap();
         let diversifier_arr: [u8; 11] = full_note.diversifier.as_slice().try_into().unwrap();
         let address = fvk.address(Diversifier::from_bytes(diversifier_arr), Scope::External);
         let rho_arr: [u8; 32] = full_note.rho.as_slice().try_into().unwrap();
@@ -879,7 +879,7 @@ mod tests {
         let usk = UnifiedSpendingKey::from_seed(&MAIN_NETWORK, &seed, account).unwrap();
         let ufvk = usk.to_unified_full_viewing_key();
         let ufvk_str = crate::backend::encode_full_viewing_key(&ufvk, &MAIN_NETWORK).unwrap();
-        let fvk = ufvk.orchard().unwrap().clone();
+        let fvk = crate::backend::proof_viewing_key(ufvk.orchard().unwrap()).unwrap();
 
         // 2. Hotkey (output note recipient)
         let hotkey_seed = [0x43u8; 32];

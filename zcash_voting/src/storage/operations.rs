@@ -4,15 +4,12 @@ mod delegation_pczt;
 pub(crate) use crate::backend::{orchard, pasta_curves, zcash_keys};
 use std::collections::{HashMap, HashSet};
 
-use orchard::{
-    keys::FullViewingKey,
-    note::{RandomSeed, Rho},
-    primitives::redpallas::{Signature, SpendAuth, VerificationKey},
-};
+use orchard::primitives::redpallas::{Signature, SpendAuth, VerificationKey};
 use pasta_curves::group::ff::PrimeField;
 use pasta_curves::pallas;
 use rusqlite::{OptionalExtension, TransactionBehavior};
 use voting_circuits::delegation::synthetic_padding_note_parts;
+use voting_crypto_deps::orchard::note::{RandomSeed, Rho};
 use zcash_keys::keys::UnifiedFullViewingKey;
 
 use crate::delegate::{DelegationKeys, DelegationSigningRequest};
@@ -393,12 +390,11 @@ fn padded_nullifiers_for_circuit(
         UnifiedFullViewingKey::decode(&network, first_ufvk).map_err(|e| VotingError::Internal {
             message: format!("failed to decode UFVK while deriving padded nullifiers: {e}"),
         })?;
-    let fvk: FullViewingKey = ufvk
-        .orchard()
-        .ok_or_else(|| VotingError::Internal {
+    let fvk = crate::backend::proof_viewing_key(ufvk.orchard().ok_or_else(|| {
+        VotingError::Internal {
             message: "UFVK has no Orchard component".into(),
-        })?
-        .clone();
+        }
+    })?)?;
 
     let mut out = Vec::with_capacity(padded_secrets.len());
     for (i_pad, (rho_bytes, rseed_bytes)) in padded_secrets.iter().enumerate() {
@@ -3597,7 +3593,7 @@ mod tests {
         let usk = UnifiedSpendingKey::from_seed(&TEST_NETWORK, seed, account).unwrap();
         let sk: SpendingKey = usk.orchard().to_owned();
         let ask = SpendAuthorizingKey::from(&sk);
-        let rsk = ask.randomize(&voting_crypto_deps::spend_auth_randomizer(alpha));
+        let rsk = ask.randomize(&crate::backend::wallet_randomizer(alpha));
         let rk: [u8; 32] = (&VerificationKey::<SpendAuth>::from(&rsk)).into();
         let mut rng = voting_crypto_deps::rand::rngs::OsRng;
         let sig = rsk.sign(&mut rng, sighash);
@@ -3620,7 +3616,7 @@ mod tests {
         let ask = SpendAuthorizingKey::from(&sk);
         let alpha = Option::<pallas::Scalar>::from(pallas::Scalar::from_repr(request.alpha))
             .expect("test stores a valid alpha scalar");
-        let rsk = ask.randomize(&voting_crypto_deps::spend_auth_randomizer(&alpha));
+        let rsk = ask.randomize(&crate::backend::wallet_randomizer(&alpha));
         let mut rng = voting_crypto_deps::rand::rngs::OsRng;
         let sig = rsk.sign(&mut rng, &request.sighash);
 
@@ -4225,7 +4221,6 @@ mod tests {
     #[test]
     fn test_padded_pir_nullifiers_match_persisted_dummy_nullifiers() {
         use orchard::{note::NoteVersion, value::NoteValue};
-        use voting_crypto_deps::rand::rngs::OsRng;
         use voting_crypto_deps::zip32::{AccountId, Scope};
         use zcash_keys::keys::UnifiedSpendingKey;
 
@@ -4236,14 +4231,10 @@ mod tests {
         let fvk = ufvk.orchard().unwrap().clone();
         let address = fvk.address_at(0u32, Scope::External);
 
-        let mut rng = OsRng;
-        let (_, _, parent_note) = voting_crypto_deps::dummy_note(&mut rng, None, NoteVersion::V3);
-        let note = voting_crypto_deps::new_note(
+        let note = crate::action::test_wallet_note(
             address,
             NoteValue::from_raw(13_000_000),
-            voting_crypto_deps::rho_from_nullifier(parent_note.nullifier(&fvk)),
             NoteVersion::V3,
-            &mut rng,
         );
         let note_info =
             NoteInfo::from_orchard_note(&note, 7, Scope::External, &ufvk, &Network::Regtest)
@@ -4306,7 +4297,6 @@ mod tests {
     fn test_padded_secret_warmup_reuses_cached_pir_proofs_without_pczt() {
         use orchard::{note::NoteVersion, value::NoteValue};
         use voting_circuits::delegation::ImtProvider;
-        use voting_crypto_deps::rand::rngs::OsRng;
         use voting_crypto_deps::zip32::{AccountId, Scope};
         use zcash_keys::keys::UnifiedSpendingKey;
         use zcash_protocol::consensus::TEST_NETWORK;
@@ -4318,18 +4308,13 @@ mod tests {
         let fvk = ufvk.orchard().unwrap().clone();
         let address = fvk.address_at(0u32, Scope::External);
 
-        let mut rng = OsRng;
         let mut notes = Vec::new();
         for position in 0..BUNDLE_NOTE_SLOTS {
-            let (_, _, parent_note) =
-                voting_crypto_deps::dummy_note(&mut rng, None, NoteVersion::V2);
             // Voting notes are Ironwood/V3; `from_orchard_note` rejects V2.
-            let note = voting_crypto_deps::new_note(
+            let note = crate::action::test_wallet_note(
                 address,
                 NoteValue::from_raw(13_000_000),
-                voting_crypto_deps::rho_from_nullifier(parent_note.nullifier(&fvk)),
                 NoteVersion::V3,
-                &mut rng,
             );
             notes.push(
                 NoteInfo::from_orchard_note(
@@ -7198,7 +7183,6 @@ mod tests {
     #[test]
     fn test_delegation_signing_request_signature_path_submits() {
         use orchard::{note::NoteVersion, value::NoteValue};
-        use voting_crypto_deps::rand::rngs::OsRng;
         use voting_crypto_deps::zip32::{fingerprint::SeedFingerprint, AccountId, Scope};
         use zcash_keys::keys::UnifiedSpendingKey;
 
@@ -7221,14 +7205,10 @@ mod tests {
         let ufvk = usk.to_unified_full_viewing_key();
         let fvk = ufvk.orchard().unwrap().clone();
         let address = fvk.address_at(0u32, Scope::External);
-        let mut rng = OsRng;
-        let (_, _, parent_note) = voting_crypto_deps::dummy_note(&mut rng, None, NoteVersion::V3);
-        let note = voting_crypto_deps::new_note(
+        let note = crate::action::test_wallet_note(
             address,
             NoteValue::from_raw(13_000_000),
-            voting_crypto_deps::rho_from_nullifier(parent_note.nullifier(&fvk)),
             NoteVersion::V3,
-            &mut rng,
         );
         let note_info =
             NoteInfo::from_orchard_note(&note, 7, Scope::External, &ufvk, &Network::Regtest)

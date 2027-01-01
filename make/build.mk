@@ -93,45 +93,44 @@ clippy: ## Lint the default Zakura stack
 # Staging crash-recovery conformance. Deliberately not in APP_PACKAGES: this
 # package drives a real staging round over the network and kills its own child
 # processes, so it must never join `check`, `test`, or CI's hermetic jobs. It
-# shares the Zakura target dir so it reuses the main build's artifacts.
+# uses the LRZ target directory while staging uses ordinary Ironwood notes.
 RECOVERY_CONFORMANCE_PACKAGE = -p recovery-conformance
 RECOVERY_CONFORMANCE_ARGS ?=
 
 .PHONY: recovery-conformance-worker
 recovery-conformance-worker: ## Build the exact worker used by live recovery matrices
-	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+	@CARGO_TARGET_DIR="$(LRZ_TARGET_DIR)" \
 		cargo build $(RECOVERY_CONFORMANCE_PACKAGE) --bin recovery-conformance-worker --locked
 
 recovery-conformance-check: ## Type-check the staging crash-recovery suite
-	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+	@CARGO_TARGET_DIR="$(LRZ_TARGET_DIR)" \
 		cargo clippy $(RECOVERY_CONFORMANCE_PACKAGE) --all-targets --locked
 
 recovery-conformance: recovery-conformance-worker ## Run every staging recovery matrix: crash, hang, fleet (network, very slow)
-	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+	@CARGO_TARGET_DIR="$(LRZ_TARGET_DIR)" \
 		cargo nextest run -P $(NEXTEST_PROFILE) $(RECOVERY_CONFORMANCE_PACKAGE) --locked $(RECOVERY_CONFORMANCE_ARGS)
 
 # One axis at a time. The full run provisions roughly thirty-five rounds on
 # `svote-1` and takes hours, so a change that can only affect one axis should
 # pay for one axis. The hermetic tests run under every one of these.
 recovery-conformance-crash: recovery-conformance-worker ## Run only the staging crash matrix (network, slow)
-	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+	@CARGO_TARGET_DIR="$(LRZ_TARGET_DIR)" \
 		cargo nextest run -P $(NEXTEST_PROFILE) $(RECOVERY_CONFORMANCE_PACKAGE) --locked $(RECOVERY_CONFORMANCE_ARGS) \
 		-E 'not (binary(stall_conformance) or binary(helper_fleet_conformance))'
 
 recovery-conformance-stalls: recovery-conformance-worker ## Run only the staging hang matrix (network, slow)
-	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+	@CARGO_TARGET_DIR="$(LRZ_TARGET_DIR)" \
 		cargo nextest run -P $(NEXTEST_PROFILE) $(RECOVERY_CONFORMANCE_PACKAGE) --locked $(RECOVERY_CONFORMANCE_ARGS) \
 		-E 'not (binary(staging_conformance) or binary(helper_fleet_conformance))'
 
 recovery-conformance-fleet: recovery-conformance-worker ## Run only the staging helper-fleet matrix (network, slow)
-	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+	@CARGO_TARGET_DIR="$(LRZ_TARGET_DIR)" \
 		cargo nextest run -P $(NEXTEST_PROFILE) $(RECOVERY_CONFORMANCE_PACKAGE) --locked $(RECOVERY_CONFORMANCE_ARGS) \
 		-E 'not (binary(staging_conformance) or binary(stall_conformance))'
 
 # Multi-proposal staging benchmark. Excluded from APP_PACKAGES for the same
 # reason `recovery-conformance` is: it provisions real rounds on the staging
-# vote chain and drives them over the network. It shares the Zakura target dir
-# so it reuses the main build's artifacts.
+# vote chain and drives them over the network.
 STAGE_BENCH_PACKAGE = -p stage-bench
 
 # Arguments for `make stage-bench`, e.g.
@@ -139,28 +138,28 @@ STAGE_BENCH_PACKAGE = -p stage-bench
 STAGE_BENCH_ARGS ?= run
 
 stage-bench-check: ## Type-check and lint the staging benchmark
-	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+	@CARGO_TARGET_DIR="$(LRZ_TARGET_DIR)" \
 		cargo clippy $(STAGE_BENCH_PACKAGE) --all-targets --locked
 
 stage-bench-worker: ## Build the release worker the benchmark CLI spawns
-	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+	@CARGO_TARGET_DIR="$(LRZ_TARGET_DIR)" \
 		cargo build --release $(STAGE_BENCH_PACKAGE) --bin stage-bench-worker --locked
 
 # Release, always. A debug ZKP2 proof takes minutes where a release proof takes
 # seconds, so a debug run's phase table measures the compiler rather than the
 # SDK. The CLI records the profile in every run manifest for the same reason.
 stage-bench: stage-bench-worker ## Run the staging benchmark (network, slow); see STAGE_BENCH_ARGS
-	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+	@CARGO_TARGET_DIR="$(LRZ_TARGET_DIR)" \
 		cargo run --release $(STAGE_BENCH_PACKAGE) --bin stage-bench --locked -- $(STAGE_BENCH_ARGS)
 
 stage-bench-unit: ## Run hermetic benchmark tests (no staging)
-	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+	@CARGO_TARGET_DIR="$(LRZ_TARGET_DIR)" \
 		cargo nextest run -P $(NEXTEST_PROFILE) $(STAGE_BENCH_PACKAGE) --locked \
 		--test ballot --test metrics --test run_directory --test share_schedule --test helper_fleet
 
 .PHONY: recovery-conformance-unit
 recovery-conformance-unit: ## Run hermetic crash-recovery harness tests (no staging)
-	@CARGO_TARGET_DIR="$(ZAKURA_TARGET_DIR)" \
+	@CARGO_TARGET_DIR="$(LRZ_TARGET_DIR)" \
 		cargo nextest run -P $(NEXTEST_PROFILE) $(RECOVERY_CONFORMANCE_PACKAGE) --locked $(RECOVERY_CONFORMANCE_ARGS) \
 		--test stage_taxonomy --test stage_config --test target_chain \
 		--test crash_log --test round_shape --test orchestration \

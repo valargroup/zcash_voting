@@ -24,7 +24,7 @@ fn preparation_keeps_selection_and_failed_witness_work_in_one_report() {
     }
     let wallet = WalletDb::from_connection(
         &connection,
-        Network::Regtest,
+        crate::selection::FixtureParams(Network::Regtest),
         SystemClock,
         voting_crypto_deps::rand::rngs::OsRng,
     );
