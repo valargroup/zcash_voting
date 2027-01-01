@@ -53,11 +53,16 @@ replace the saved plan. Keep the original voting database for recovery.
 ### Hardware signing
 
 The transaction the signer authorizes spends a note at the account's original
-receiver and encrypts the payment to the voting hotkey with the original
-outgoing viewing key. The eligible notes, change and padding use the switched
-receiving key. The delegation proof ties both receivers to the account's
-signing and nullifier keys, so a device that derives only the original account
-address can review and sign the request.
+receiver. The eligible notes, change and padding use the switched receiving
+key. The delegation proof ties both receivers to the account's signing and
+nullifier keys, so a device that derives only the original account address can
+recognize the spend as its own.
+
+By default the payment to the voting hotkey is built without an outgoing
+viewing key. Ledger needs one to recover and display that output: enable
+`with_ledger_output_review()` before the first delegation setup, and the
+output is encrypted with the original account's external outgoing viewing key.
+See [the signing transaction](docs/delegation-signing-transaction.md).
 
 The proof comes from the delegation circuit in
 [voting-circuits#168](https://github.com/valargroup/voting-circuits/pull/168).
