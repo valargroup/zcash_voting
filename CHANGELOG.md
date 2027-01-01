@@ -6,6 +6,11 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+## v6.0.0-rc.0 (2027-01-01)
+
+See [Upgrading from 5.5](zcash_voting/README.md#upgrading-from-55) before
+switching delegation keys.
+
 ### Added
 
 - `zcash_voting::backend::wallet_randomizer` converts a delegation signing
@@ -28,8 +33,8 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   history through the wallet tip. The LRZ backend is unchanged.
 - Use wallet-libraries 0.3.0-alpha.2 and Common 8.0.0-alpha.12 on the Zakura
   wallet path.
-- Delegation for a switched account keeps the signed transaction at the
-  account's original receiver, while eligible notes, change and padding use the
+- **Breaking:** For switched accounts, the signed delegation transaction uses
+  the original receiver, while eligible notes, change and padding use the
   switched key. Signers that derive only the original address can authorize
   it. This uses the delegation circuit from `voting-circuits 0.17.0-rc.0`,
   whose verifying key differs on both wallet backends (fingerprint
@@ -41,11 +46,6 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   before proving starts. Signing preparation now refuses a bundle whose notes
   were received at different keys before it saves padding or setup.
 
-### Fixed
-
-- Retry initial share delivery when a helper has yet to apply the block
-  containing a confirmed vote. Restarting the wallet preserves saved deliveries.
-
 ## v5.5.2-rc.11 (2026-12-27)
 
 ### Changed
@@ -55,6 +55,11 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   when any of its votes needs recovery.
 - Skip writing a saved bundle policy when its contents are unchanged. This
   keeps the next planning pass from reloading every bundle unnecessarily.
+
+### Fixed
+
+- Retry initial share delivery when a helper has yet to apply the block
+  containing a confirmed vote. Restarting the wallet preserves saved deliveries.
 
 ## v5.5.2-rc.10 (2026-12-26)
 

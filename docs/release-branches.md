@@ -15,10 +15,15 @@ The currently supported maintenance lines are:
 - `release/v5.1.x`, selected by `A:backport/v5.1.x`;
 - `release/v5.2.x`, selected by `A:backport/v5.2.x`;
 - `release/v5.3.x`, selected by `A:backport/v5.3.x`;
-- `release/v5.4.x`, selected by `A:backport/v5.4.x`; and
-- `release/v5.5.x`, selected by `A:backport/v5.5.x`.
+- `release/v5.4.x`, selected by `A:backport/v5.4.x`;
+- `release/v5.5.x`, selected by `A:backport/v5.5.x`; and
+- `release/v6.0.x`, selected by `A:backport/v6.0.x`.
 
-Keep [Common 7 and the wallet upgrade](migrating-to-5.5.md) on 5.5.x and later.
+The 5.5.x line keeps [Common 7 and wallet 0.2](migrating-to-5.5.md).
+The 6.0.x line uses the delegation key from `voting-circuits 0.17.0-rc.0`
+on both backends. The Zakura wallet moves to Common 8 and wallet 0.3.
+Do not backport these changes to 5.5.x. See
+[Upgrading from 5.5](../zcash_voting/README.md#upgrading-from-55).
 
 The 5.1.x line retains its existing dependency family for compatibility.
 The 5.2.x line introduces the coordinated Zakura Common and LRZ wallet
