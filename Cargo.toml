@@ -44,7 +44,7 @@ split-debuginfo = "unpacked"
 [profile.dev.package."*"]
 debug = false
 
-# Local prototype. All consumers must use the same proof system.
+# Replace this pin with the matching circuit release before merging.
 [patch.crates-io]
-voting-circuits = { path = "../circuit" }
-voting-crypto-deps = { path = "../circuit/voting-crypto-deps" }
+voting-circuits = { git = "https://github.com/valargroup/voting-circuits.git", rev = "433d2839fee8b436b715e236f1720b0241455a42" }
+voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits.git", rev = "433d2839fee8b436b715e236f1720b0241455a42" }
