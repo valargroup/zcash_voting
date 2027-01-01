@@ -5040,7 +5040,7 @@ dependencies = [
 
 [[package]]
 name = "zcash_voting"
-version = "5.5.2-rc.11"
+version = "6.0.0-rc.0"
 dependencies = [
  "anyhow",
  "base64",

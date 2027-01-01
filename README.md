@@ -46,9 +46,10 @@ coverage through the wallet's known tip. A compact-only scan can miss payments
 even when its ordinary scan height has reached the snapshot. The wallet reports
 coverage through the tip, so a gap after the snapshot also delays selection.
 
-Finish an in-progress round using the wallet version that created its bundle
-plan. If the selected notes change after an upgrade, the library refuses to
-replace the saved plan. Keep the original voting database for recovery.
+Where possible, finish an in-progress round before the chain switches
+delegation keys. If the selected notes change after an upgrade, the library
+refuses to replace the saved plan. Keep the original voting database for
+recovery. See [Upgrading from 5.5](zcash_voting/README.md#upgrading-from-55).
 
 ### Hardware signing
 

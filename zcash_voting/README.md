@@ -2,6 +2,26 @@
 
 Client-side library for integrating [Zcash shielded voting](https://github.com/valargroup/vote-sdk) into a wallet. Wraps the Halo 2 ZKPs, voting hotkey construction from stored app-owned secret material, share construction, and governance-PCZT assembly that a wallet needs to participate in an on-chain voting round.
 
+## Upgrading from 5.5
+
+Both wallet backends now use the delegation key from `voting-circuits 0.17.0-rc.0`.
+Coordinate the switch with the vote chain. Finish pending delegations before
+activation where possible. Keep the voting database and hotkey, and check which
+submissions the chain already confirmed. After activation, regenerate outstanding
+delegation proofs made with the old key. Updating the library alone does not
+replace saved proofs.
+
+- If you call `zkp1::build_and_prove_delegation` directly, pass the account's
+  original Orchard full viewing key bytes as the second argument. Keep notes
+  from different receiving keys in separate bundles.
+- Software signers that randomize the account signing key should convert the
+  scalar with `zcash_voting::backend::wallet_randomizer(&alpha)`.
+- On Zakura, update to wallet-libraries `0.3.0-alpha.2` and Common
+  `8.0.0-alpha.12`. Pass the scanner's consensus parameters to
+  `SqliteWalletDbOpener::new(path, params)` or `selection::select_notes_with_lwd`.
+  Switched accounts need a NU9 activation height and only their unspent
+  switched Ironwood notes count toward voting weight.
+
 ## Usage
 
 **Upgrading from 5.4?** See [Migrating from 5.4 to 5.5](../docs/migrating-to-5.5.md).
