@@ -640,18 +640,25 @@ pub fn chunk_notes_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> Chun
         total_value,
     );
     let rank = |plan: &ChunkResult| (plan.eligible_weight, std::cmp::Reverse(plan.bundles.len()));
-    let mut consider = |ordered: &[NoteInfo]| {
+    let consider = |preferred: &mut ChunkResult, ordered: &[NoteInfo]| {
         let candidate = finish_plan(receiver_pairs::pack(ordered, policy), policy, total_value);
-        if rank(&candidate) > rank(&preferred) {
-            preferred = candidate;
+        if rank(&candidate) > rank(preferred) {
+            *preferred = candidate;
         }
     };
-    consider(&sorted);
+    consider(&mut preferred, &sorted);
     if sorted.len() > 2 * BUNDLE_NOTE_SLOTS {
         // Bring fractional notes together even when whole-ballot notes
         // separated them across value-ordered windows.
         sorted.sort_by_key(|note| std::cmp::Reverse(note.value % BALLOT_DIVISOR));
-        consider(&sorted);
+        consider(&mut preferred, &sorted);
+        // Sorting alone can still separate 51% notes from 49% notes.
+        // Skip this third search if we already count every whole ballot.
+        if u128::from(preferred.eligible_weight / BALLOT_DIVISOR)
+            < total_value / u128::from(BALLOT_DIVISOR)
+        {
+            consider(&mut preferred, &receiver_pairs::pair_remainders(sorted));
+        }
     }
     preferred
 }

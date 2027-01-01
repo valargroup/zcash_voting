@@ -105,6 +105,27 @@ fn pack_window(notes: &[NoteInfo], policy: BundlePolicy, bundles: &mut Vec<Vec<N
     }
 }
 
+/// Given notes in descending remainder order, put complementary fractions
+/// next to each other. If the smallest cannot reach a ballot even with the
+/// largest, reserve it for a larger group. The window search still enforces
+/// the value limit and can choose different partners.
+pub(super) fn pair_remainders(sorted: Vec<NoteInfo>) -> Vec<NoteInfo> {
+    let mut ordered = Vec::with_capacity(sorted.len());
+    let mut unmatched = Vec::new();
+    let mut notes = sorted.into_iter().peekable();
+    while let Some(small) = notes.next_back() {
+        let needed = BALLOT_DIVISOR - small.value % BALLOT_DIVISOR;
+        if let Some(large) = notes.next_if(|n| n.value % BALLOT_DIVISOR >= needed) {
+            ordered.push(large);
+            ordered.push(small);
+        } else {
+            unmatched.push(small);
+        }
+    }
+    ordered.extend(unmatched.into_iter().rev());
+    ordered
+}
+
 pub(super) fn pack(notes: &[NoteInfo], policy: BundlePolicy) -> Vec<Vec<NoteInfo>> {
     let mut bundles = Vec::new();
     for window in notes.chunks(WINDOW) {

@@ -87,3 +87,20 @@ fn privacy_budget_is_shared_by_both_keys() {
     assert_eq!(plan.privacy_trim.dropped_value, BALLOT_DIVISOR);
     assert_eq!(plan.eligible_weight, 201 * BALLOT_DIVISOR);
 }
+
+#[test]
+fn complementary_remainders_can_span_two_full_windows() {
+    // Grouping by either value or remainder puts all the 51% notes in
+    // one window and all the 49% notes in the next, losing one ballot.
+    let mut notes = Vec::new();
+    for i in 0..10 {
+        notes.push(voting_note(i, 51 * BALLOT_DIVISOR / 100, 0));
+        notes.push(voting_note(i + 10, 49 * BALLOT_DIVISOR / 100, 2));
+    }
+    let policy = recoverable_bundle_policy_v2();
+    let plan = chunk_notes_with_policy(&notes, policy);
+    assert_eq!(plan.eligible_weight, 10 * BALLOT_DIVISOR);
+    assert_eq!(plan.dropped_count, 0);
+    notes.reverse();
+    assert_eq!(chunk_notes_with_policy(&notes, policy), plan);
+}

@@ -47,8 +47,10 @@ The planner compares complete plans by voting weight after rounding and
 privacy trimming, preferring fewer proofs on ties. It keeps the separate-key
 plan as a fallback. It searches all compatible groupings within ten-note
 windows before trimming. For larger wallets it tries windows ordered by
-value and by fractional ballot remainder. These bounded searches keep
-planning practical but do not guarantee a global optimum.
+value and by fractional ballot remainder. If whole ballots are still
+missing, it also puts complementary fractions together before searching
+each window. These bounded searches keep planning practical but do not
+guarantee a global optimum.
 
 Pass the wallet scanner’s consensus parameters to `SqliteWalletDbOpener` or
 `select_notes_with_lwd`. Switched-note selection returns an error if the
