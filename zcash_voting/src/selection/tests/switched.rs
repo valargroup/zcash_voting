@@ -267,7 +267,7 @@ fn original_balance_needs_no_registered_switch_for_selection_or_signing() {
     let wallet = wallet(&[(Original, 2 * BALLOT), (OriginalChange, BALLOT)]);
     let notes = select_snapshot_note_infos(&wallet.db, &wallet.account, HEIGHT.into()).unwrap();
     let keys = delegate::load_account_keys(&wallet.db, &wallet.account).unwrap();
-    let receiver = crate::zkp1::shared_receiving_key(&notes, &NETWORK).unwrap();
+    let receiver = crate::zkp1::receiving_key(&notes[0], &NETWORK).unwrap();
     assert_eq!(keys.orchard_fvk_bytes, receiver.to_bytes());
     assert_eq!(notes.iter().map(|n| n.scope).collect::<Vec<_>>(), [0, 1]);
 }
@@ -322,13 +322,18 @@ fn partial_switch_counts_the_input_or_its_replacement_at_the_snapshot() {
     assert_eq!(before.bundles.len(), 1);
     let after = plan_at(HEIGHT);
     assert_eq!(after.eligible_weight, 3 * BALLOT);
-    assert_eq!(after.bundles.len(), 2);
-    assert_eq!(after.bundles[0][0].position, 2);
-    assert_eq!(after.bundles[1][0].position, 1);
+    assert_eq!(after.bundles.len(), 1);
+    assert_eq!(
+        after.bundles[0]
+            .iter()
+            .map(|n| n.position)
+            .collect::<Vec<_>>(),
+        [1, 2]
+    );
 }
 
 #[test]
-fn mixed_wallet_groups_receipts_and_change_by_key_before_rounding() {
+fn mixed_wallet_recovers_the_ballot_lost_by_rounding_per_key() {
     let wallet = wallet(&[
         (Original, 3 * BALLOT + BALLOT / 2),
         (Switched, 2 * BALLOT + BALLOT / 2),
@@ -348,9 +353,9 @@ fn mixed_wallet_groups_receipts_and_change_by_key_before_rounding() {
             .iter()
             .map(|bundle| bundle.iter().map(|n| n.position).collect::<Vec<_>>())
             .collect::<Vec<_>>(),
-        [vec![0, 3, 4], vec![1, 2]]
+        [vec![0, 1, 4], vec![2, 3]]
     );
-    assert_eq!(split.eligible_weight, 8 * BALLOT);
+    assert_eq!(split.eligible_weight, 9 * BALLOT);
     let preview =
         select_snapshot_notes(&wallet.db, &wallet.account, HEIGHT.into(), wallet.tree).unwrap();
     assert_eq!(preview.voting_note_infos(), notes);
@@ -364,7 +369,7 @@ fn mixed_wallet_groups_receipts_and_change_by_key_before_rounding() {
 }
 
 #[test]
-fn sub_ballot_receipts_cannot_pool_across_generations() {
+fn sub_ballot_receipts_pool_across_generations() {
     let wallet = wallet(&[(Original, 10_000_000), (Switched, 10_000_000)]);
     let notes = select_snapshot_note_infos(&wallet.db, &wallet.account, HEIGHT.into()).unwrap();
     let split = crate::note_bundling::canonical_note_bundle_plan_for_notes(
@@ -372,9 +377,9 @@ fn sub_ballot_receipts_cannot_pool_across_generations() {
         crate::recoverable_bundle_policy_v2(),
     )
     .unwrap();
-    assert_eq!(split.eligible_weight, 0);
-    assert_eq!(split.dropped_count, 2);
-    assert!(split.bundles.is_empty());
+    assert_eq!(split.eligible_weight, BALLOT);
+    assert_eq!(split.dropped_count, 0);
+    assert_eq!(split.bundles.len(), 1);
 }
 
 #[test]
@@ -412,10 +417,61 @@ fn upgrading_does_not_replace_a_saved_switched_only_plan() {
     let err = db.ensure_bundles(&round.vote_round_id, &new).unwrap_err();
     assert!(
         err.to_string()
-            .contains("existing bundle count 1 does not match planned bundle count 2"),
+            .contains("notes do not match persisted setup"),
         "{err}"
     );
     assert_eq!(db.ensure_bundles(&round.vote_round_id, old).unwrap(), saved);
+}
+
+#[test]
+fn fresh_database_recovers_a_mixed_change_commitment() {
+    let wallet = wallet(&[(Change, BALLOT / 2), (OriginalChange, BALLOT / 2)]);
+    let round = crate::VotingRoundParams {
+        vote_round_id: "01".repeat(32),
+        snapshot_height: HEIGHT.into(),
+        ea_pk: voting_circuits::spend_auth_g_affine().to_bytes().to_vec(),
+        nc_root: wallet.root.clone(),
+        nullifier_imt_root: SpacedLeafImtProvider::new().root().to_repr().to_vec(),
+    };
+    let rebuild = || {
+        let db = VotingDb::open_in_memory().unwrap();
+        db.set_wallet_id(&wallet.account);
+        let hotkey = VotingHotkey::from_stored_secret(&[0x77; 64], NETWORK).unwrap();
+        let prepared = delegate::prepare_delegation_bundle(
+            &db,
+            &wallet.db,
+            PrepareDelegationBundleParams {
+                lwd: DelegationLwdInputs::from_anchor_tree_state(
+                    NETWORK,
+                    round.clone(),
+                    "Switch",
+                    &wallet.tree,
+                )
+                .unwrap(),
+                session_json: None,
+                account_uuid: &wallet.account,
+                voting_hotkey: &hotkey,
+                bundle_index: 0,
+                bundle_policy: crate::recoverable_bundle_policy_v2(),
+            },
+        )
+        .unwrap();
+        let notes = &prepared.bundle_note_infos;
+        assert_eq!(notes.len(), 2);
+        assert_ne!(notes[0].ufvk_str, notes[1].ufvk_str);
+        assert_eq!(prepared.layout.eligible_weight, BALLOT);
+        let pczt = db
+            .build_governance_pczt(
+                &round.vote_round_id,
+                0,
+                notes,
+                &prepared.delegation_keys,
+                u32::from(zcash_protocol::consensus::BranchId::Nu6_3),
+            )
+            .unwrap();
+        pczt.van
+    };
+    assert_eq!(rebuild(), rebuild());
 }
 
 /// Verify the final submission against the fixture's round and snapshot,
@@ -454,6 +510,9 @@ fn signed_snapshot_delegations() {
             vec![(Original, BALLOT / 2), (OriginalChange, BALLOT / 2)],
         ),
         (1, vec![(Switched, BALLOT / 2), (Change, BALLOT / 2)]),
+        (1, vec![(OriginalChange, BALLOT / 2), (Change, BALLOT / 2)]),
+        (1, vec![(Change, BALLOT / 2), (OriginalChange, BALLOT / 2)]),
+        (1, vec![(Original, BALLOT / 2), (Switched, BALLOT / 2)]),
         (
             2,
             vec![
@@ -499,11 +558,21 @@ fn signed_snapshot_delegations() {
             )
             .unwrap();
             let notes = &prepared.bundle_note_infos;
-            assert_eq!(
-                notes.iter().map(|note| note.scope).collect::<Vec<_>>(),
-                [0, 1]
-            );
-            assert_eq!(notes[0].ufvk_str, notes[1].ufvk_str);
+            assert_eq!(notes.len(), 2);
+            assert!(notes[0].position < notes[1].position);
+            if receipts.len() == 2 {
+                let switched = |receiver| matches!(receiver, Switched | Change);
+                assert_eq!(
+                    notes[0].ufvk_str != notes[1].ufvk_str,
+                    switched(receipts[0].0) != switched(receipts[1].0)
+                );
+            }
+            // PIR can run before the signer is available. It must request the
+            // very same padding nullifiers the signed proof will later use.
+            db.ensure_padded_secrets(&round.vote_round_id, index, notes)
+                .unwrap();
+            db.precompute_delegation_pir(&round.vote_round_id, index, notes, &pir, NETWORK)
+                .unwrap();
             let setup = prepared.setup(&db, &NoopProgressReporter).unwrap();
             let prove = || {
                 prepared

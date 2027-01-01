@@ -17,8 +17,9 @@ use orchard::{
 use pasta_curves::group::ff::PrimeField;
 use pasta_curves::{pallas, vesta};
 use voting_circuits::delegation::{
-    build_delegation_bundle_with_output_value, delegation_cached_keys, DelegationOutputValue,
-    ImtError, ImtProofData, ImtProvider, PrecomputedRandomness, RealNoteInput,
+    build_delegation_bundle_with_output_value, delegation_cached_keys, DelegationBuildError,
+    DelegationOutputValue, DelegationReceivers, ImtError, ImtProofData, ImtProvider,
+    PrecomputedRandomness, RealNoteInput,
 };
 use voting_crypto_deps::incrementalmerkletree::Hashable;
 use zcash_keys::keys::UnifiedFullViewingKey;
@@ -173,78 +174,75 @@ pub(crate) fn receiving_key(
     Ok(fvk)
 }
 
-/// The one receiving key that every note of a delegation bundle was received at.
-///
-/// Padding and the proof derive their addresses from it. Signing preparation
-/// calls this so a bundle whose notes disagree is refused before the
-/// transaction is signed, not when the proof is built afterwards.
-pub(crate) fn shared_receiving_key(
+/// Decode in persisted slot order. The first receiver determines mixed-key
+/// padding, so signing, PIR and proving must preserve this order.
+pub(crate) fn note_receivers(
     notes: &[NoteInfo],
     network: &Network,
-) -> Result<FullViewingKey, VotingError> {
-    let (first, rest) = notes
-        .split_first()
-        .ok_or_else(|| VotingError::InvalidInput {
-            message: "a delegation bundle needs at least one voting note".into(),
-        })?;
-    let key = receiving_key(first, network)?;
-    for (offset, note) in rest.iter().enumerate() {
-        if receiving_key(note, network)?.to_bytes() != key.to_bytes() {
-            return Err(VotingError::InvalidInput {
-                message: format!(
-                    "note[{}] has a different receiving key than note[0]",
-                    offset + 1
-                ),
-            });
-        }
-    }
-    Ok(key)
+) -> Result<Vec<(FullViewingKey, Scope)>, VotingError> {
+    notes
+        .iter()
+        .map(|note| {
+            let scope = match note.scope {
+                0 => Scope::External,
+                1 => Scope::Internal,
+                other => {
+                    return Err(VotingError::InvalidInput {
+                        message: format!("unexpected scope code: {other}"),
+                    })
+                }
+            };
+            Ok((receiving_key(note, network)?, scope))
+        })
+        .collect()
 }
 
-/// The viewing key of the account receiver that the signed TX1 spends from.
-///
-/// Refuses bytes that are not a 96-byte Orchard full viewing key, and a key
-/// that does not share `ak` and `nk` with `notes_receiving_key`: the proof
-/// can only tie the signed note and the voting notes to one account.
-fn tx1_viewing_key(
-    tx1_fvk_bytes: &[u8],
-    notes_receiving_key: &FullViewingKey,
-) -> Result<FullViewingKey, VotingError> {
-    let tx1_fvk = FullViewingKey::from_bytes(tx1_fvk_bytes.try_into().map_err(|_| {
+/// Validate the bundle before saving signing randomness or warming proof keys.
+/// PIR may run before TX1 exists. In that case check all notes against the first
+/// note's account and recheck against the actual signer during setup.
+pub(crate) fn plan_receivers<'a>(
+    notes: &'a [(FullViewingKey, Scope)],
+    signer: Option<&FullViewingKey>,
+) -> Result<DelegationReceivers<'a>, VotingError> {
+    let (first, _) = notes.first().ok_or_else(|| VotingError::InvalidInput {
+        message: "a delegation bundle needs at least one voting note".into(),
+    })?;
+    let receivers: Vec<_> = notes.iter().map(|(key, scope)| (key, *scope)).collect();
+    DelegationReceivers::new(signer.unwrap_or(first), &receivers).map_err(|error| {
         VotingError::InvalidInput {
-            message: format!(
-                "TX1 viewing key must be 96 bytes, got {}",
-                tx1_fvk_bytes.len()
-            ),
+            message: match error {
+                DelegationBuildError::InconsistentAccount => {
+                    "TX1 and voting notes must share ak and nk".into()
+                }
+                _ => error.to_string(),
+            },
         }
-    })?)
+    })
+}
+
+/// Decode the original account receiver for the signed TX1.
+pub(crate) fn tx1_viewing_key(tx1_fvk_bytes: &[u8]) -> Result<FullViewingKey, VotingError> {
+    FullViewingKey::from_bytes(
+        tx1_fvk_bytes
+            .try_into()
+            .map_err(|_| VotingError::InvalidInput {
+                message: format!(
+                    "TX1 viewing key must be 96 bytes, got {}",
+                    tx1_fvk_bytes.len()
+                ),
+            })?,
+    )
     .ok_or_else(|| VotingError::InvalidInput {
         message: "TX1 viewing key is not a valid Orchard full viewing key".into(),
-    })?;
-    if tx1_fvk.to_bytes()[..64] != notes_receiving_key.to_bytes()[..64] {
-        return Err(VotingError::InvalidInput {
-            message: "TX1 and voting notes must share ak and nk".into(),
-        });
-    }
-    Ok(tx1_fvk)
+    })
 }
 
 /// Reconstruct an `orchard::Note` from raw wallet DB fields.
 fn reconstruct_note(
     full_note: &NoteInfo,
-    network: &Network,
-) -> Result<(orchard::Note, FullViewingKey), VotingError> {
-    let fvk = receiving_key(full_note, network)?;
-    let scope = match full_note.scope {
-        0 => Scope::External,
-        1 => Scope::Internal,
-        _ => {
-            return Err(VotingError::Internal {
-                message: format!("unexpected scope code: {}", full_note.scope),
-            })
-        }
-    };
-
+    fvk: &FullViewingKey,
+    scope: Scope,
+) -> Result<orchard::Note, VotingError> {
     let diversifier_arr: [u8; 11] =
         full_note
             .diversifier
@@ -291,7 +289,7 @@ fn reconstruct_note(
             continue;
         };
 
-        if note_matches_stored_identity(&candidate, &fvk, full_note) {
+        if note_matches_stored_identity(&candidate, fvk, full_note) {
             if matched_note.is_some() {
                 return Err(VotingError::Internal {
                     message: "note fields match multiple Orchard note versions".to_string(),
@@ -304,7 +302,7 @@ fn reconstruct_note(
         message: "reconstructed note does not match stored commitment/nullifier".to_string(),
     })?;
 
-    Ok((note, fvk.clone()))
+    Ok(note)
 }
 
 /// Parse a `WitnessData` into an orchard `MerklePath`.
@@ -355,11 +353,11 @@ fn parse_merkle_path(witness: &WitnessData) -> Result<MerklePath, VotingError> {
 /// # Arguments
 ///
 /// - `full_notes`: wallet notes up to [`BUNDLE_NOTE_SLOTS`] (from
-///   `get_wallet_notes_at_snapshot`). They must share one receiving key, which
-///   also derives the padding.
+///   `get_wallet_notes_at_snapshot`). They may use up to two distinct pairs of
+///   viewing key and scope under the signing account.
 /// - `tx1_fvk_bytes`: 96-byte viewing key of the account receiver that the
 ///   signed TX1 spends from. It is the account's original key, and may differ
-///   from the notes' receiving key only in its viewing randomness: both must
+///   from each note's receiving key only in its viewing randomness. All must
 ///   share `ak` and `nk`. Passing the notes' key for a wallet whose TX1 uses
 ///   another receiver yields a proof that cannot match the signed TX1.
 /// - `hotkey_raw_address`: 43-byte raw Orchard address of the voting hotkey.
@@ -450,11 +448,9 @@ pub(crate) fn observe_build_and_prove_delegation(
             });
         }
 
-        // Check both viewing keys before any note is rebuilt or any proving
-        // cache is warmed. TX1 keeps the account's original receiver, while
-        // every voting note and the padding share one receiving key.
-        let notes_receiving_key = shared_receiving_key(full_notes, &network)?;
-        let fvk = tx1_viewing_key(tx1_fvk_bytes, &notes_receiving_key)?;
+        let fvk = tx1_viewing_key(tx1_fvk_bytes)?;
+        let receivers = note_receivers(full_notes, &network)?;
+        plan_receivers(&receivers, Some(&fvk))?;
 
         // Parse scalar/field inputs.
         let alpha = bytes_to_scalar(alpha_bytes, "alpha")?;
@@ -485,8 +481,8 @@ pub(crate) fn observe_build_and_prove_delegation(
         let mut nc_root: Option<pallas::Base> = None;
         let mut nf_imt_root: Option<pallas::Base> = None;
 
-        for i in 0..n {
-            let (note, note_fvk) = reconstruct_note(&full_notes[i], &network)?;
+        for (i, (note_fvk, scope)) in receivers.into_iter().enumerate() {
+            let note = reconstruct_note(&full_notes[i], &note_fvk, scope)?;
             let merkle_path = parse_merkle_path(&merkle_witnesses[i])?;
             let imt_proof = imt_proofs[i].clone();
 
@@ -516,15 +512,6 @@ pub(crate) fn observe_build_and_prove_delegation(
             let nf = note.nullifier(&note_fvk);
             imt_cache.insert(nf.to_bytes(), imt_proof.clone());
 
-            let scope = match full_notes[i].scope {
-                0 => Scope::External,
-                1 => Scope::Internal,
-                _ => {
-                    return Err(VotingError::Internal {
-                        message: format!("unexpected scope code: {}", full_notes[i].scope),
-                    })
-                }
-            };
             real_inputs.push(RealNoteInput {
                 note,
                 fvk: note_fvk,
@@ -869,7 +856,8 @@ mod tests {
         let note = test_note_with_version(&fvk, address, 1, NoteVersion::V3, &mut rng);
         let full_note = note_info_for_test_note(&note, &fvk, ufvk_str, 1);
 
-        let (rebuilt, rebuilt_fvk) = reconstruct_note(&full_note, &network).unwrap();
+        let rebuilt_fvk = receiving_key(&full_note, &network).unwrap();
+        let rebuilt = reconstruct_note(&full_note, &rebuilt_fvk, Scope::External).unwrap();
 
         assert_eq!(rebuilt.version(), NoteVersion::V3);
         assert_eq!(
@@ -895,7 +883,8 @@ mod tests {
             ExtractedNoteCommitment::from(note.commitment())
         );
 
-        let (rebuilt, rebuilt_fvk) = reconstruct_note(&full_note, &network).unwrap();
+        let rebuilt_fvk = receiving_key(&full_note, &network).unwrap();
+        let rebuilt = reconstruct_note(&full_note, &rebuilt_fvk, Scope::External).unwrap();
 
         assert_eq!(rebuilt.version(), NoteVersion::V3);
         assert_eq!(
@@ -916,7 +905,7 @@ mod tests {
         let mut full_note = note_info_for_test_note(&note, &fvk, ufvk_str, 1);
         full_note.commitment[0] ^= 1;
 
-        let err = reconstruct_note(&full_note, &network).unwrap_err();
+        let err = reconstruct_note(&full_note, &fvk, Scope::External).unwrap_err();
 
         assert!(
             err.to_string()

@@ -429,7 +429,7 @@ pub struct PrepareDelegationBundleParams<'a> {
     pub account_uuid: &'a str,
     pub voting_hotkey: &'a VotingHotkey,
     pub bundle_index: u32,
-    /// Use [`crate::recoverable_bundle_policy_v2`] to reconstruct separate
+    /// Use [`crate::recoverable_bundle_policy_v2`] to reconstruct mixed
     /// original and switched bundles after losing the voting database.
     pub bundle_policy: BundlePolicy,
 }

@@ -12,8 +12,13 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   original and registered switched keys. One-time receivers remain excluded.
   Switched accounts require complete hybrid history through the wallet tip
   for NU9 snapshots. The LRZ backend is unchanged.
-- Use recoverable bundle policy v2 to group receipts and change by receiving
-  key. Each bundle rounds down independently. Saved v1 plans keep their rules.
+- Recoverable bundle policy v2 combines original and switched notes before
+  rounding. Each proof supports two viewing-key and scope pairs. The wallet
+  keeps the most voting weight among candidate plans after privacy trimming.
+  Saved v1 plans keep their rules.
+- The signing transaction still uses the original receiver. Signing preparation
+  rejects foreign accounts and bundles that require a third receiver. The
+  delegation verifying key stays the same as in 6.0.0-rc.0.
 
 ## v6.0.0-rc.0 (2027-01-01)
 

@@ -12,15 +12,16 @@ delegation proofs made with the old key. Updating the library alone does not
 replace saved proofs.
 
 - If you call `zkp1::build_and_prove_delegation` directly, pass the account's
-  original Orchard full viewing key bytes as the second argument. Keep notes
-  from different receiving keys in separate bundles.
+  original Orchard full viewing key bytes as the second argument. Each proof
+  accepts at most two receivers from that account. Count each combination of
+  viewing key and scope (receipt or change) as a separate receiver.
 - Software signers that randomize the account signing key should convert the
   scalar with `zcash_voting::backend::wallet_randomizer(&alpha)`.
 - On Zakura, update to wallet-libraries `0.3.0-alpha.2` and Common
   `8.0.0-alpha.12`. Pass the scanner's consensus parameters to
   `SqliteWalletDbOpener::new(path, params)` or `selection::select_notes_with_lwd`.
-  Switched accounts need a NU9 activation height and only their unspent
-  switched Ironwood notes count toward voting weight.
+  Switched accounts need a NU9 activation height. Unspent Ironwood notes at
+  the original and registered switched keys both count at the snapshot.
 
 ## Usage
 
@@ -44,9 +45,10 @@ Import `zcash_voting::prelude::*` and use the SDK-owned lifecycle:
    Snapshot selection supports Ironwood V3 notes from NU6.3 activation onward,
    independently of later consensus branch IDs. Changes to note, tree, or
    circuit formats still require explicit support. Bundle policy is persisted
-   per round; its default includes privacy trimming. Use
-   `recoverable_bundle_policy_v1()` when reproducible bundle reconstruction is
-   required, and preserve the existing sidecar and voting hotkey secret.
+   per round and includes privacy trimming by default. Use
+   `recoverable_bundle_policy_v2()` for preview, setup and recovery of new
+   mixed-wallet rounds. Keep `recoverable_bundle_policy_v1()` for rounds
+   prepared with v1. Preserve the existing sidecar and voting hotkey secret.
 2. Bind a `RoundExecutor` to the round, network, authenticated proposal roster,
    and voting hotkey. Record each choice or explicit skip with
    `set_ballot_intents`, including the expected network and option counts.
@@ -379,7 +381,7 @@ hotkey is not deterministic across fresh installs unless the stored hotkey
 secret is restored. For local delegation, the crate derives each bundle's VAN
 blinding from that restored secret and the exact network, round parameters,
 bundle index, note positions, commitments, and values. Rebuilding from the same
-secret and `recoverable_bundle_policy_v1()` therefore reconstructs the same VAN
+secret and the same recoverable bundle policy reconstructs the same VAN
 without a separate recovery table. The policy owns the complete versioned
 bundle shape, including the 25,000 ZEC addition threshold; callers do not need
 to layer that recovery input on separately. Public-target custody delegation

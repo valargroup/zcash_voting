@@ -43,3 +43,8 @@ split-debuginfo = "unpacked"
 
 [profile.dev.package."*"]
 debug = false
+
+# Replace this pin with the matching circuit release before merging.
+[patch.crates-io]
+voting-circuits = { git = "https://github.com/valargroup/voting-circuits.git", rev = "6532b77a07fef14a9b3d8a84b1063568c4e1e23c" }
+voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits.git", rev = "6532b77a07fef14a9b3d8a84b1063568c4e1e23c" }

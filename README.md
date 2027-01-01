@@ -37,10 +37,18 @@ For example, 5 ZEC at the original key and 2 ZEC at the switched key give
 its existing rules.
 
 Use `recoverable_bundle_policy_v2()` for previews, signing and recovery in
-new rounds. It separates original and switched notes, with one privacy
-budget across both groups. Receipts and change at the same key can share
-a bundle. Two notes worth 0.0625 ZEC each reach the 0.125 ZEC minimum
-together at one key. At different keys they round down separately to zero.
+new rounds. Each proof covers up to five notes and two receivers. A receiver
+is a viewing key paired with a scope (receipt or change). For example,
+0.0625 ZEC of original change and 0.0625 ZEC of switched change now reach
+the 0.125 ZEC minimum together. Adding an original receipt would need a
+second proof.
+
+The planner compares complete plans by voting weight after rounding and
+privacy trimming, preferring fewer proofs on ties. It keeps the separate-key
+plan as a fallback. It searches all compatible groupings within ten-note
+windows before trimming. For larger wallets it tries windows ordered by
+value and by fractional ballot remainder. These bounded searches keep
+planning practical but do not guarantee a global optimum.
 
 Pass the wallet scanner’s consensus parameters to `SqliteWalletDbOpener` or
 `select_notes_with_lwd`. Switched-note selection returns an error if the
@@ -60,9 +68,9 @@ recovery. See [Upgrading from 5.5](zcash_voting/README.md#upgrading-from-55).
 ### Hardware signing
 
 The transaction the signer authorizes spends a note at the account's original
-receiver. Each bundle uses its own receiving key for real notes and padding.
-The delegation proof ties both receivers to the account's signing and
-nullifier keys, so a device that derives only the original account address can
+receiver. Mixed-key bundles derive padding from the first note's receiver.
+Single-key bundles keep external padding. The proof ties all receivers to
+the account's signing and nullifier keys, so a device that derives only the original account address can
 recognize the spend as its own.
 
 By default the payment to the voting hotkey is built without an outgoing

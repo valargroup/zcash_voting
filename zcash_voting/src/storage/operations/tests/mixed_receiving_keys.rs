@@ -36,11 +36,9 @@ fn padded_note_secrets_of(db: &VotingDb) -> Option<Vec<(Vec<u8>, Vec<u8>)>> {
     queries::load_padded_note_secrets_optional(&db.conn(), ROUND_ID, W, 0).unwrap()
 }
 
-/// Padding and the proof follow one receiving key, so signing preparation
-/// refuses a bundle that mixes two before it saves padding or setup for it
-/// or shows anything to a signer.
+/// Reject a foreign account before saving padding or showing a signing request.
 #[test]
-fn setup_refuses_notes_received_at_different_keys() {
+fn setup_refuses_notes_received_by_different_accounts() {
     let (first_note, account_fvk_bytes) = note_received_by([0x42; 32], 7);
     let (second_note, _) = note_received_by([0x43; 32], 8);
     let notes = [first_note, second_note];
@@ -57,7 +55,7 @@ fn setup_refuses_notes_received_at_different_keys() {
     assert!(
         error
             .to_string()
-            .contains("note[1] has a different receiving key than note[0]"),
+            .contains("TX1 and voting notes must share ak and nk"),
         "{error}"
     );
     assert_eq!(

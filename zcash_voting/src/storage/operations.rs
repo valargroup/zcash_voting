@@ -8,9 +8,7 @@ use orchard::primitives::redpallas::{Signature, SpendAuth, VerificationKey};
 use pasta_curves::group::ff::PrimeField;
 use pasta_curves::pallas;
 use rusqlite::{OptionalExtension, TransactionBehavior};
-use voting_circuits::delegation::synthetic_padding_note_parts;
 use voting_crypto_deps::orchard::note::{RandomSeed, Rho};
-use zcash_keys::keys::UnifiedFullViewingKey;
 
 use crate::delegate::{DelegationKeys, DelegationSigningRequest};
 use crate::delegation_proof_coordination::DelegationProofIdentity;
@@ -379,22 +377,8 @@ fn padded_nullifiers_for_circuit(
         return Ok(Vec::new());
     }
     let n_real = notes.len();
-    let first_ufvk = &notes
-        .first()
-        .ok_or_else(|| VotingError::InvalidInput {
-            message: "notes must be non-empty to derive padded nullifiers".to_string(),
-        })?
-        .ufvk_str;
-
-    let ufvk =
-        UnifiedFullViewingKey::decode(&network, first_ufvk).map_err(|e| VotingError::Internal {
-            message: format!("failed to decode UFVK while deriving padded nullifiers: {e}"),
-        })?;
-    let fvk = crate::backend::proof_viewing_key(ufvk.orchard().ok_or_else(|| {
-        VotingError::Internal {
-            message: "UFVK has no Orchard component".into(),
-        }
-    })?)?;
+    let receivers = crate::zkp1::note_receivers(notes, &network)?;
+    let plan = crate::zkp1::plan_receivers(&receivers, None)?;
 
     let mut out = Vec::with_capacity(padded_secrets.len());
     for (i_pad, (rho_bytes, rseed_bytes)) in padded_secrets.iter().enumerate() {
@@ -427,11 +411,11 @@ fn padded_nullifiers_for_circuit(
                 message: format!("padded[{i_pad}] rseed is not valid for the stored rho"),
             }
         })?;
-        let parts = synthetic_padding_note_parts(&fvk, i_slot, rho, rseed).map_err(|e| {
-            VotingError::Internal {
+        let parts = plan
+            .synthetic_padding_note_parts(i_slot, rho, rseed)
+            .map_err(|e| VotingError::Internal {
                 message: format!("synthetic padding slot {i_slot}: {e}"),
-            }
-        })?;
+            })?;
         out.push(parts.nullifier.to_vec());
     }
     Ok(out)
@@ -1253,7 +1237,7 @@ impl VotingDb {
         // round gate excludes deletion without serializing unrelated bundles.
         let _setup_lease =
             self.acquire_delegation_setup_lease(round_id, &wallet_id, bundle_index)?;
-        let (params, stored_network, notes_receiving_key) = {
+        let (params, stored_network) = {
             let conn = self.conn();
             let (params, stored_network) =
                 queries::load_round_params_with_network(&conn, round_id, &wallet_id)?;
@@ -1264,11 +1248,12 @@ impl VotingDb {
                 &stored_network,
                 params.snapshot_height,
             )?;
-            // Likewise a bundle whose notes were received at different keys:
-            // its padding could only follow one of them, and no proof exists.
-            let notes_receiving_key = crate::zkp1::shared_receiving_key(notes, &stored_network)?;
-            (params, stored_network, notes_receiving_key)
+            (params, stored_network)
         };
+        // Refuse a foreign account or a third receiver before persisting padding.
+        let signer = crate::zkp1::tx1_viewing_key(&keys.fvk_bytes)?;
+        let receivers = crate::zkp1::note_receivers(notes, &stored_network)?;
+        let plan = crate::zkp1::plan_receivers(&receivers, Some(&signer))?;
         // Before any stored setup is reused, make sure it belongs to the hotkey
         // this call carries. Nothing is discarded yet: the replacement takes
         // real time to build, and a discard committed ahead of it would leave
@@ -1296,7 +1281,7 @@ impl VotingDb {
             &params,
             stored_network,
             &keys.fvk_bytes,
-            &notes_receiving_key,
+            &plan,
             &keys.hotkey_raw_address,
             keys.coin_type,
             &keys.seed_fingerprint,
