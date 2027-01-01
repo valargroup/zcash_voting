@@ -39,7 +39,7 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   receiver the signed transaction spends from as a required argument. Pass the
   account's original Orchard viewing key. It is checked against the notes' key
   before proving starts. Signing preparation now refuses a bundle whose notes
-  were received at different keys, before any padding or setup is saved.
+  were received at different keys before it saves padding or setup.
 
 ### Fixed
 

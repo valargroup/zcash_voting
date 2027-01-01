@@ -36,8 +36,9 @@ fn padded_note_secrets_of(db: &VotingDb) -> Option<Vec<(Vec<u8>, Vec<u8>)>> {
     queries::load_padded_note_secrets_optional(&db.conn(), ROUND_ID, W, 0).unwrap()
 }
 
-/// Padding and the proof follow one receiving key, so a bundle that mixes
-/// two is refused before anything is saved for it or shown to a signer.
+/// Padding and the proof follow one receiving key, so signing preparation
+/// refuses a bundle that mixes two before it saves padding or setup for it
+/// or shows anything to a signer.
 #[test]
 fn setup_refuses_notes_received_at_different_keys() {
     let (first_note, account_fvk_bytes) = note_received_by([0x42; 32], 7);
