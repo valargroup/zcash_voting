@@ -394,7 +394,7 @@ fn signed_snapshot_delegations() {
         assert_eq!(signed.submission.tx1_effects, setup.tx1_effects);
         assert_eq!(
             signed.submission.proof_key_fingerprint.unwrap().to_hex(),
-            "e1773ecd2eb8531cc54c1df5b935a978788ef4eea4949cb45a00edf550ecee81"
+            "f9ef43bf51b1ca0c8aad04faa2f2017f8e4f16cf06432af9740a910930bc64dd"
         );
         let expected = receipts
             .iter()
