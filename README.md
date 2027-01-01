@@ -43,14 +43,11 @@ is a viewing key paired with a scope (receipt or change). For example,
 the 0.125 ZEC minimum together. Adding an original receipt would need a
 second proof.
 
-The planner compares complete plans by voting weight after rounding and
-privacy trimming, preferring fewer proofs on ties. It keeps the separate-key
-plan as a fallback. It searches all compatible groupings within ten-note
-windows before trimming. For larger wallets it tries windows ordered by
-value and by fractional ballot remainder. If whole ballots are still
-missing, it also puts complementary fractions together before searching
-each window. These bounded searches keep planning practical but do not
-guarantee a global optimum.
+The wallet groups notes from largest to smallest, breaking ties by note
+position. It starts a new bundle when the next note would exceed the note
+or value limit or introduce a third receiver. Rounding and privacy trimming
+follow the same rules as v1. The wallet does not rearrange bundles to
+recover fractional ballots.
 
 Pass the wallet scanner’s consensus parameters to `SqliteWalletDbOpener` or
 `select_notes_with_lwd`. Switched-note selection returns an error if the

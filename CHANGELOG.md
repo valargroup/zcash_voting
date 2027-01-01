@@ -14,7 +14,7 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   for NU9 snapshots. The LRZ backend is unchanged.
 - Recoverable bundle policy v2 combines original and switched notes before
   rounding. Each proof supports two viewing-key and scope pairs. The wallet
-  keeps the most voting weight among candidate plans after privacy trimming.
+  keeps the largest-first order and starts a new bundle for a third receiver.
   Saved v1 plans keep their rules.
 - The signing transaction still uses the original receiver. Signing preparation
   rejects foreign accounts and bundles that require a third receiver. The

@@ -353,7 +353,7 @@ fn mixed_wallet_recovers_the_ballot_lost_by_rounding_per_key() {
             .iter()
             .map(|bundle| bundle.iter().map(|n| n.position).collect::<Vec<_>>())
             .collect::<Vec<_>>(),
-        [vec![0, 1, 4], vec![2, 3]]
+        [vec![0, 1], vec![2, 3], vec![4]]
     );
     assert_eq!(split.eligible_weight, 9 * BALLOT);
     let preview =

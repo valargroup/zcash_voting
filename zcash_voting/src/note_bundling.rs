@@ -4,8 +4,6 @@
 pub(crate) use crate::backend::{orchard, zcash_client_backend};
 use std::collections::HashSet;
 
-mod receiver_pairs;
-
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -579,8 +577,19 @@ pub fn chunk_notes(notes: &[NoteInfo]) -> ChunkResult {
     chunk_notes_with_policy(notes, BundlePolicy::default())
 }
 
-/// Split notes into value-aware bundles. V2 compares receiver-compatible
-/// plans after rounding and privacy trimming. V1 uses sequential packing.
+fn introduces_third_receiver(bundle: &[NoteInfo], note: &NoteInfo) -> bool {
+    fn receiver(note: &NoteInfo) -> (&str, u32) {
+        (&note.ufvk_str, note.scope)
+    }
+    let Some(first) = bundle.first() else {
+        return false;
+    };
+    !bundle.iter().any(|n| receiver(n) == receiver(note))
+        && bundle.iter().any(|n| receiver(n) != receiver(first))
+}
+
+/// Split notes into sequential, largest-first bundles. V2 also starts a
+/// new bundle when the next note would introduce a third receiver.
 ///
 /// Algorithm:
 /// 1. Sort notes by value DESC, then position ASC as tiebreaker
@@ -621,53 +630,6 @@ pub fn chunk_notes_with_policy(notes: &[NoteInfo], policy: BundlePolicy) -> Chun
     let mut sorted = notes.to_vec();
     sorted.sort_by(|a, b| b.value.cmp(&a.value).then(a.position.cmp(&b.position)));
 
-    if policy.planner_version() == BundlePlannerVersion::V1 {
-        return finish_plan(
-            sequential_bundles(sorted, policy, false),
-            policy,
-            total_value,
-        );
-    }
-
-    // Compare complete plans after applying one global privacy budget. Retain
-    // the separate-key plan as a floor, including when a mixed plan would
-    // lose a ballot to trimming. Each UFVK encodes one wallet generation.
-    let mut by_key = sorted.clone();
-    by_key.sort_by(|a, b| a.ufvk_str.cmp(&b.ufvk_str));
-    let mut preferred = finish_plan(
-        sequential_bundles(by_key, policy, true),
-        policy,
-        total_value,
-    );
-    let rank = |plan: &ChunkResult| (plan.eligible_weight, std::cmp::Reverse(plan.bundles.len()));
-    let consider = |preferred: &mut ChunkResult, ordered: &[NoteInfo]| {
-        let candidate = finish_plan(receiver_pairs::pack(ordered, policy), policy, total_value);
-        if rank(&candidate) > rank(preferred) {
-            *preferred = candidate;
-        }
-    };
-    consider(&mut preferred, &sorted);
-    if sorted.len() > 2 * BUNDLE_NOTE_SLOTS {
-        // Bring fractional notes together even when whole-ballot notes
-        // separated them across value-ordered windows.
-        sorted.sort_by_key(|note| std::cmp::Reverse(note.value % BALLOT_DIVISOR));
-        consider(&mut preferred, &sorted);
-        // Sorting alone can still separate 51% notes from 49% notes.
-        // Skip this third search if we already count every whole ballot.
-        if u128::from(preferred.eligible_weight / BALLOT_DIVISOR)
-            < total_value / u128::from(BALLOT_DIVISOR)
-        {
-            consider(&mut preferred, &receiver_pairs::pair_remainders(sorted));
-        }
-    }
-    preferred
-}
-
-fn sequential_bundles(
-    sorted: Vec<NoteInfo>,
-    policy: BundlePolicy,
-    separate: bool,
-) -> Vec<Vec<NoteInfo>> {
     // Step 2: Fill bundles sequentially to the configured real-note capacity,
     // starting a new bundle when another note would cross the value threshold.
     let mut bundle_notes: Vec<Vec<NoteInfo>> = Vec::new();
@@ -678,10 +640,8 @@ fn sequential_bundles(
     for note in sorted {
         let needs_new_bundle = match bundle_notes.last() {
             Some(bundle)
-                if separate
-                    && bundle
-                        .first()
-                        .is_some_and(|first| first.ufvk_str != note.ufvk_str) =>
+                if policy.planner_version() == BundlePlannerVersion::V2
+                    && introduces_third_receiver(bundle, &note) =>
             {
                 true
             }
@@ -703,14 +663,6 @@ fn sequential_bundles(
         bundle_notes[last].push(note);
     }
 
-    bundle_notes
-}
-
-fn finish_plan(
-    bundle_notes: Vec<Vec<NoteInfo>>,
-    policy: BundlePolicy,
-    total_value: u128,
-) -> ChunkResult {
     // Step 4: Drop bundles with total < BALLOT_DIVISOR.
     let total_notes: usize = bundle_notes.iter().map(|b| b.len()).sum();
     let mut surviving: Vec<(u64, Vec<NoteInfo>)> = Vec::new();
