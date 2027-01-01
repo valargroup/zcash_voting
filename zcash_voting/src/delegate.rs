@@ -1623,7 +1623,7 @@ impl PreparedDelegationBundle {
         operation_result
     }
 
-    // Capture the wallet once and read the round, proof and digest in one
+    // Capture the wallet once and read the round, proof and effects in one
     // SQLite snapshot, even if the active account changes during the operation.
     fn with_device_snapshot<T>(
         &self,
@@ -1645,6 +1645,19 @@ impl PreparedDelegationBundle {
                 message: "Device voting requires account zero on the round network".into(),
             });
         }
+        let identity = DelegationProofIdentity::new(
+            db.sidecar_id(),
+            wallet.clone(),
+            &self.round_id,
+            self.bundle_index,
+        );
+        crate::storage::operations::validate_hotkey_address_for_bundle(
+            &tx,
+            &params,
+            network,
+            &identity,
+            &self.delegation_keys.hotkey_raw_address,
+        )?;
         let result = read(&tx, &wallet)?;
         tx.commit()?;
         Ok(result)
@@ -1683,32 +1696,53 @@ impl PreparedDelegationBundle {
                 wallet,
                 self.bundle_index,
             )?;
+            // The device checks the input independently. Reject stale bundles
+            // here too, before exposing any commitments to a QR or USB client.
+            let slots = self
+                .bundle_note_infos
+                .iter()
+                .map(|note| note.commitment.as_slice())
+                .chain(padding.iter().map(Vec::as_slice))
+                .collect::<Vec<_>>();
+            let [a, b, c, d, e] = slots.as_slice() else {
+                return Err(VotingError::InvalidInput {
+                    message: "Expected five voting note slots".into(),
+                });
+            };
+            let round = array32(
+                "round",
+                hex::decode(&self.round_id).map_err(|_| VotingError::InvalidInput {
+                    message: "Invalid voting round".into(),
+                })?,
+            )?;
+            let rho =
+                crate::governance::compute_rho_binding(a, b, c, d, e, &data.gov_comm, &round)?;
+            if rho
+                != crate::storage::queries::load_rho_signed(
+                    conn,
+                    &self.round_id,
+                    wallet,
+                    self.bundle_index,
+                )?
+                || data.tx1_effects[33..65] != data.nf_signed
+                || data.tx1_effects[65..97] != data.rk
+                || data.tx1_effects[97..129] != data.cmx_new
+            {
+                return Err(VotingError::InvalidInput {
+                    message: "Voting inputs do not match the proved delegation".into(),
+                });
+            }
             let mut out = Vec::with_capacity(1117);
             out.extend(b"ZVT1");
             out.extend(self.network.network_type().coin_type().to_le_bytes());
             out.extend(array32("alpha", data.alpha)?);
             out.extend(array32("rseed", seed)?);
-            for cm in self
-                .bundle_note_infos
-                .iter()
-                .map(|note| &note.commitment)
-                .chain(padding.iter())
-            {
+            for cm in slots {
                 out.extend(array32_slice("cmx", cm)?);
             }
             out.extend(array32("vote authority", data.gov_comm)?);
-            out.extend(array32(
-                "round",
-                hex::decode(&self.round_id).map_err(|_| VotingError::InvalidInput {
-                    message: "Invalid voting round".into(),
-                })?,
-            )?);
+            out.extend(round);
             out.extend(data.tx1_effects);
-            if out.len() != 1117 {
-                return Err(VotingError::InvalidInput {
-                    message: "Expected five voting note slots".into(),
-                });
-            }
             Ok(out)
         })
     }

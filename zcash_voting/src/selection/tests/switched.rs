@@ -342,6 +342,15 @@ fn signed_snapshot_delegations() {
         assert_eq!(generated.status, delegate::DelegationProofStatus::Generated);
         assert_eq!(prove().status, delegate::DelegationProofStatus::Reused);
         let request = prepared.signing_request(&db).unwrap();
+        let mut stale = prepared.clone();
+        stale.bundle_note_infos[0].commitment[0] ^= 1;
+        assert!(stale.device_vote_request(&db).is_err());
+        let mut wrong_target = prepared.clone();
+        wrong_target.delegation_keys.hotkey_raw_address =
+            *VotingHotkey::from_stored_secret(&[0x75; 64], NETWORK)
+                .unwrap()
+                .raw_orchard_address();
+        assert!(wrong_target.device_vote_request(&db).is_err());
         let device = prepared.device_vote_request(&db).unwrap();
         assert_eq!(device.len(), 1117);
         assert_eq!(&device[..4], b"ZVT1");
