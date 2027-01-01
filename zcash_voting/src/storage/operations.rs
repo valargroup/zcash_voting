@@ -1253,7 +1253,7 @@ impl VotingDb {
         // round gate excludes deletion without serializing unrelated bundles.
         let _setup_lease =
             self.acquire_delegation_setup_lease(round_id, &wallet_id, bundle_index)?;
-        let (params, stored_network) = {
+        let (params, stored_network, notes_receiving_key) = {
             let conn = self.conn();
             let (params, stored_network) =
                 queries::load_round_params_with_network(&conn, round_id, &wallet_id)?;
@@ -1264,7 +1264,10 @@ impl VotingDb {
                 &stored_network,
                 params.snapshot_height,
             )?;
-            (params, stored_network)
+            // Likewise a bundle whose notes were received at different keys:
+            // its padding could only follow one of them, and no proof exists.
+            let notes_receiving_key = crate::zkp1::shared_receiving_key(notes, &stored_network)?;
+            (params, stored_network, notes_receiving_key)
         };
         // Before any stored setup is reused, make sure it belongs to the hotkey
         // this call carries. Nothing is discarded yet: the replacement takes
@@ -1293,7 +1296,7 @@ impl VotingDb {
             &params,
             stored_network,
             &keys.fvk_bytes,
-            &crate::zkp1::shared_receiving_key(notes, &stored_network)?,
+            &notes_receiving_key,
             &keys.hotkey_raw_address,
             keys.coin_type,
             &keys.seed_fingerprint,
@@ -3451,6 +3454,7 @@ mod tests {
     mod fixtures;
     mod keystone_signatures;
     mod keystone_snapshot;
+    mod mixed_receiving_keys;
     mod proof_persistence;
     mod proof_phase;
     mod setup_target_rebuild;
