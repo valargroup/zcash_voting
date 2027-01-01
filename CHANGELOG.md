@@ -15,6 +15,13 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ### Changed
 
+- **Breaking:** On the Zakura wallet path, note selection for an account with
+  a switched key returns an error when the wallet's consensus parameters have
+  no NU9 activation height. The built-in `Network` values have none in this
+  release, so a host must pass the parameters its wallet scanner uses, as on a
+  private fork. `SqliteWalletDbOpener` is now generic over those parameters
+  and `selection::select_notes_with_lwd` accepts any `Parameters` type. Code
+  that passes `Network` still compiles.
 - Zakura wallets delegate only unspent Ironwood notes received at the account's
   registered switched key by the snapshot height. Original notes and one-time
   receivers contribute no voting weight. NU9 snapshots require complete hybrid
@@ -23,9 +30,6 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
   wallet path. The delegation circuit and verification key are unchanged.
 
 ### Fixed
-
-- Reject switched-note selection when the wallet lacks a NU9 activation height.
-  SQLite callers can pass the same network parameters used for scanning.
 
 - Retry initial share delivery when a helper has yet to apply the block
   containing a confirmed vote. Restarting the wallet preserves saved deliveries.
