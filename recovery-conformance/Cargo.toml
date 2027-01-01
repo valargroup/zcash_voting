@@ -11,7 +11,8 @@ publish = false
 # must never be pulled into `make check` or `make test`.
 
 [features]
-default = ["zakura"]
+# The staging voter uses ordinary Ironwood notes until it migrates to NU9.
+default = ["lrz"]
 lrz = ["zcash_voting/lrz", "voting-crypto-deps/lrz", "dep:lrz_zcash_protocol"]
 zakura = ["zcash_voting/zakura", "voting-crypto-deps/default", "dep:zcash_protocol"]
 
