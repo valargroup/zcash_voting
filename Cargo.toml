@@ -17,7 +17,8 @@ default-members = [
 resolver = "2"
 
 [workspace.dependencies]
-voting-circuits = { version = "=0.17.0-rc.0", default-features = false }
+# Pin the dependency itself so downstream wallets also use the receiver-pair builder.
+voting-circuits = { git = "https://github.com/valargroup/voting-circuits.git", rev = "6532b77a07fef14a9b3d8a84b1063568c4e1e23c", default-features = false }
 voting-crypto-deps = { version = "=0.6.1-rc.3", default-features = false }
 # Zakura publishes protocol as `zakura-protocol` with lib name `zcash_protocol`.
 # Packages select one of these through the `zakura` / `lrz` features.
@@ -44,7 +45,6 @@ split-debuginfo = "unpacked"
 [profile.dev.package."*"]
 debug = false
 
-# Replace this pin with the matching circuit release before merging.
+# Keep the workspace and its PIR dependencies on the same crypto crate as the circuit.
 [patch.crates-io]
-voting-circuits = { git = "https://github.com/valargroup/voting-circuits.git", rev = "6532b77a07fef14a9b3d8a84b1063568c4e1e23c" }
 voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits.git", rev = "6532b77a07fef14a9b3d8a84b1063568c4e1e23c" }
