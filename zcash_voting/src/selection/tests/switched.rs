@@ -511,6 +511,11 @@ fn signed_snapshot_delegations() {
         (1, vec![(OriginalChange, BALLOT / 2), (Change, BALLOT / 2)]),
         (1, vec![(Change, BALLOT / 2), (OriginalChange, BALLOT / 2)]),
         (1, vec![(Original, BALLOT / 2), (Switched, BALLOT / 2)]),
+        (1, vec![(Original, BALLOT / 2), (Change, BALLOT / 2)]),
+        (
+            1,
+            vec![(OriginalChange, BALLOT / 2), (Switched, BALLOT / 2)],
+        ),
         (
             2,
             vec![
