@@ -29,19 +29,33 @@ transport.
 
 ## Zakura voting eligibility
 
-The Zakura wallet counts Ironwood receipts and change received at the account's
-registered switched key by the snapshot and still unspent at that height.
-Original and one-time receipts contribute no weight, even in a mixed wallet.
-Registering a switched key does not move existing funds. For example, a wallet
-with 5 ZEC at the original key and 2 ZEC at the switched key has 2 ZEC eligible
-before bundle rounding. This is a wallet selection policy. The chain verifier
-and the LRZ wallet keep their existing rules.
+The Zakura wallet counts Ironwood receipts and change at the original key and
+any registered switched key. Notes must be unspent at the snapshot height.
+One-time receivers are excluded. A holder can delegate without switching.
+For example, 5 ZEC at the original key and 2 ZEC at the switched key give
+7 ZEC before bundle rounding and privacy trimming. The LRZ wallet keeps
+its existing rules.
+
+All policies, including the default, limit each proof to five notes and two
+receivers. Use `recoverable_bundle_policy_v1()` consistently for preview,
+setup and recovery when rebuilding from a fresh voting database. A receiver
+is a viewing key paired with a scope (receipt or change). For example,
+0.0625 ZEC of original change and 0.0625 ZEC of switched change now reach
+the 0.125 ZEC minimum together. Adding an original receipt would need a
+second proof.
+
+The wallet groups notes from largest to smallest, breaking ties by note
+position. It starts a new bundle when the next note would exceed the note
+or value limit or introduce a third receiver. Each bundle rounds down to
+whole ballots before privacy trimming. The wallet does not rearrange
+bundles to recover fractional ballots.
 
 Pass the wallet scanner’s consensus parameters to `SqliteWalletDbOpener` or
 `select_notes_with_lwd`. Switched-note selection returns an error if the
 parameters lack a NU9 activation height, including on private forks.
 
-For snapshots at or after NU9 activation, selection waits for hybrid payload
+For accounts with a switched key and snapshots at or after NU9 activation,
+selection waits for hybrid payload
 coverage through the wallet's known tip. A compact-only scan can miss payments
 even when its ordinary scan height has reached the snapshot. The wallet reports
 coverage through the tip, so a gap after the snapshot also delays selection.
@@ -54,9 +68,9 @@ recovery. See [Upgrading from 5.5](zcash_voting/README.md#upgrading-from-55).
 ### Hardware signing
 
 The transaction the signer authorizes spends a note at the account's original
-receiver. The eligible notes, change and padding use the switched receiving
-key. The delegation proof ties both receivers to the account's signing and
-nullifier keys, so a device that derives only the original account address can
+receiver. Mixed-key bundles derive padding from the first note's receiver.
+Single-key bundles keep external padding. The proof ties all receivers to
+the account's signing and nullifier keys, so a device that derives only the original account address can
 recognize the spend as its own.
 
 By default the payment to the voting hotkey is built without an outgoing

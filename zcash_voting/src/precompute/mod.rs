@@ -747,7 +747,7 @@ mod pir_tests {
     const ROUND_ID: &str = "0101010101010101010101010101010101010101010101010101010101010101";
 
     #[test]
-    fn warm_delegation_pir_runs_precompute_transport_path() {
+    fn warm_delegation_pir_rejects_invalid_viewing_key_before_transport() {
         struct StaticPirTransport;
 
         impl pir_client::Transport for StaticPirTransport {
@@ -891,8 +891,7 @@ mod pir_tests {
             .any(|record| record.stage.ends_with("delegation_pir") && record.parent_id == Some(0)));
         let message = err.to_string();
         assert!(
-            message.contains("failed to decode UFVK while deriving padded nullifiers")
-                || message.contains("unexpected POST"),
+            message.contains("failed to decode UFVK:"),
             "unexpected warm_delegation_pir error: {message}",
         );
     }
@@ -1181,8 +1180,7 @@ mod pir_tests {
         .unwrap_err();
         let message = err.to_string();
         assert!(
-            message.contains("failed to decode UFVK while deriving padded nullifiers")
-                || message.contains("unexpected POST"),
+            message.contains("failed to decode UFVK:"),
             "unexpected error: {message}",
         );
         assert_eq!(db.get_bundle_count(ROUND_ID).unwrap(), 1);

@@ -16,7 +16,9 @@ use orchard::note::{NoteVersion, RandomSeed, Rho};
 use orchard::pczt::Zip32Derivation;
 use orchard::value::NoteValue;
 use orchard::Address;
-use voting_circuits::delegation::{synthetic_padding_note_parts, DelegationOutputValue};
+#[cfg(test)]
+use voting_circuits::delegation::synthetic_padding_note_parts;
+use voting_circuits::delegation::{DelegationOutputValue, DelegationReceivers};
 use voting_crypto_deps::zip32::Scope;
 use zcash_primitives::transaction::builder::PcztParts;
 use zcash_primitives::transaction::TxVersion;
@@ -326,6 +328,7 @@ fn consensus_network_for_voting_network(network: VotingNetwork) -> ConsensusNetw
 /// - `params`: voting round parameters (round ID, snapshot height, etc.)
 /// - `network`: network that owns the persisted voting round snapshot.
 /// - `fvk_bytes`: 96-byte orchard FullViewingKey (ak[32] || nk[32] || rivk[32])
+/// - `receivers`: the ordered note receivers validated against `fvk_bytes` before setup.
 /// - `hotkey_raw_address`: 43-byte hotkey raw orchard address
 /// - `coin_type`: BIP-44 coin type (133 for mainnet, 1 for testnet/regtest)
 /// - `seed_fingerprint`: 32-byte ZIP-32 seed fingerprint (Keystone needs this to
@@ -338,7 +341,7 @@ pub(crate) fn build_governance_pczt(
     params: &VotingRoundParams,
     network: VotingNetwork,
     fvk_bytes: &[u8],
-    receiving_key: &voting_crypto_deps::orchard::keys::FullViewingKey,
+    receivers: &DelegationReceivers<'_>,
     hotkey_raw_address: &[u8],
     coin_type: u32,
     seed_fingerprint: &[u8; 32],
@@ -429,13 +432,6 @@ pub(crate) fn build_governance_pczt(
             ),
         });
     }
-    // Padding uses the same address derivation as the notes in the snapshot.
-    if receiving_key.to_bytes()[..64] != fvk_96[..64] {
-        return Err(VotingError::InvalidInput {
-            message: "TX1 and voting notes must share ak and nk".into(),
-        });
-    }
-    let proof_key = receiving_key.clone();
     for (i_pad, (rho_bytes, rseed_bytes)) in padded_note_secrets.iter().enumerate() {
         use voting_crypto_deps::orchard::note::{RandomSeed, Rho};
         let i = n_real + i_pad;
@@ -466,11 +462,11 @@ pub(crate) fn build_governance_pczt(
                     "padded_note_secrets[{i_pad}].rseed is not valid for the stored rho"
                 ),
             })?;
-        let parts = synthetic_padding_note_parts(&proof_key, i, rho, rseed).map_err(|e| {
-            VotingError::Internal {
+        let parts = receivers
+            .synthetic_padding_note_parts(i, rho, rseed)
+            .map_err(|e| VotingError::Internal {
                 message: format!("synthetic padding slot {i}: {e}"),
-            }
-        })?;
+            })?;
         let gov_null = governance::derive_gov_nullifier(nk_bytes, &dom, &parts.nullifier)?;
         padded_cmx.push(parts.cmx.to_vec());
         gov_nullifiers.push(gov_null);
@@ -965,13 +961,23 @@ mod tests {
         .unwrap()
     }
 
+    fn mock_receivers(
+        key: &voting_crypto_deps::orchard::keys::FullViewingKey,
+    ) -> Result<DelegationReceivers<'_>, VotingError> {
+        DelegationReceivers::new(&mock_receiving_key(), &[(key, Scope::External)]).map_err(|e| {
+            VotingError::InvalidInput {
+                message: e.to_string(),
+            }
+        })
+    }
+
     fn build_mock_nu6_3_pczt(notes: &[NoteInfo]) -> GovernancePczt {
         build_governance_pczt(
             notes,
             &mock_nu6_3_params(),
             VotingNetwork::Regtest,
             &mock_fvk_bytes(),
-            &mock_receiving_key(),
+            &mock_receivers(&mock_receiving_key()).unwrap(),
             &mock_hotkey_address(),
             VotingNetwork::Regtest.network_type().coin_type(),
             &MOCK_SEED_FP,
@@ -1247,7 +1253,7 @@ mod tests {
             &mock_nu6_3_params(),
             VotingNetwork::Regtest,
             &mock_fvk_bytes(),
-            &mock_receiving_key(),
+            &mock_receivers(&mock_receiving_key()).unwrap(),
             &mock_hotkey_address(),
             VotingNetwork::Mainnet.network_type().coin_type(),
             &MOCK_SEED_FP,

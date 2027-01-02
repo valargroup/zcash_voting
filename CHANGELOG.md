@@ -6,6 +6,19 @@ and this workspace adheres to [Semantic Versioning](https://semver.org/spec/v2.0
 
 ## Unreleased
 
+### Changed
+
+- Zakura wallets count Ironwood notes unspent at the snapshot under the
+  original and registered switched keys. One-time receivers remain excluded.
+  Switched accounts require complete hybrid history through the wallet tip
+  for NU9 snapshots. The LRZ backend is unchanged.
+- All bundle policies combine original and switched notes before rounding.
+  The wallet keeps the largest-first order and starts a new bundle before
+  adding a third receiver (a viewing key paired with a scope).
+- The signing transaction still uses the original receiver. Signing preparation
+  rejects foreign accounts and bundles that require a third receiver. The
+  delegation verifying key stays the same as in 6.0.0-rc.0.
+
 ## v6.0.0-rc.0 (2027-01-01)
 
 See [Upgrading from 5.5](zcash_voting/README.md#upgrading-from-55) before

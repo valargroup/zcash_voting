@@ -113,7 +113,7 @@ The wallet MUST fix the following inputs before building TX1:
 | Snapshot height | The height at which eligible notes and witnesses were selected. NU6.3 MUST be active on the stored round network at this height. |
 | Legacy consensus branch ID argument | Ignored by delegation setup. Retained for source compatibility only; it selects neither eligible notes nor the TX1 signing branch. |
 | Account FVK | The 96-byte Ironwood-capable full viewing key of the account's original receiver. TX1 spends from it. |
-| Notes' receiving key | The full viewing key the eligible notes were received at. It has the account FVK's `ak` and `nk`. For an account that switched keys its `rivk` differs; otherwise it is the account FVK. Every note of a bundle MUST have the same one. |
+| Voting receivers | At most two distinct pairs of full viewing key and scope. All keys MUST share the original account's `ak` and `nk`. Original and switched notes can use the same scope. |
 | Seed fingerprint | The ZIP-32 fingerprint used by an external signer to select the correct seed. |
 | Account index | The ZIP-32 account index for the spending key. |
 | Voting hotkey address | A valid 43-byte raw Ironwood address on the same network. |
@@ -122,7 +122,7 @@ The wallet MUST fix the following inputs before building TX1:
 | VAN commitment | The commitment to the voting hotkey, delegated weight, round, and blinding factor. |
 | Round name and weight | Display-only memo data. |
 
-The account FVK, notes' receiving key, account index, seed fingerprint,
+The account FVK, voting receivers, account index, seed fingerprint,
 network, selected notes, padding secrets, voting hotkey, and voting round ID
 MUST be taken from the same persisted delegation-bundle context. A wallet MUST
 NOT allow an external signer response to replace any of these values.
@@ -180,11 +180,12 @@ eligible notes first, in persisted bundle order, then fills the remaining
 slots with the exact synthetic padding notes used by the proof.
 
 For every padding slot, the wallet samples a fresh valid `rho` and a fresh
-valid `rseed`, constructs a note under the notes' receiving key, and computes
-its extracted note commitment. Padding never uses the account FVK when the two
-keys differ: the proof checks every slot, real or padding, against the notes'
-receiving key. The wallet persists these padding secrets because
-the proof must reconstruct the same notes.
+valid `rseed` and computes the synthetic note commitment. Use
+`DelegationReceivers::new` with the ordered notes. When two viewing keys
+are present, padding uses the first note's key and scope. With a single key,
+padding always uses its external receiver. The wallet MUST persist the
+padding secrets and reuse them in the same slots for PIR, signing and proving.
+The order within each bundle is ascending note position.
 
 Let `cmx[0]` through `cmx[4]` be the canonical 32-byte encodings of the
 extracted commitments in that exact slot order. Implementations MUST NOT sort
@@ -208,8 +209,10 @@ the same voting-round field element used in the VAN and ZKP #1.
 The same seven inputs always produce the same `rho_signed`. Local voting hotkey
 delegation derives its VAN blinding from the hotkey secret, network, round
 parameters, bundle index, and real note identities. Restoring or reusing all of
-those inputs with `recoverable_bundle_policy_v1()` reproduces the same VAN. The
-policy pins the complete bundle shape, including the 25,000 ZEC addition
+those inputs with the same bundle policy reproduces the same VAN. Use
+`recoverable_bundle_policy_v1()` for both setup and recovery. Every policy
+limits each proof to two receivers. The recoverable policy also pins
+the complete bundle shape, including the 25,000 ZEC addition
 threshold used for canonical ZIP-318 notes. A fresh voting database may
 generate different padding notes, so rebuilding the delegation can produce a
 different `rho_signed` and PCZT even though it reconstructs the same VAN. That

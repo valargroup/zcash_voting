@@ -17,7 +17,7 @@ fn signing_request(receiving_key: &ProofViewingKey) -> Result<GovernancePczt, Vo
         &mock_nu6_3_params(),
         VotingNetwork::Regtest,
         &mock_fvk_bytes(),
-        receiving_key,
+        &mock_receivers(receiving_key)?,
         &mock_hotkey_address(),
         VotingNetwork::Regtest.network_type().coin_type(),
         &MOCK_SEED_FP,
@@ -103,5 +103,10 @@ fn receiving_key_of_another_account_is_refused() {
     let error = signing_request(&other_account)
         .err()
         .expect("a receiving key with another ak and nk must be refused");
-    assert!(error.to_string().contains("share ak and nk"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("inconsistent delegation account"),
+        "{error}"
+    );
 }
